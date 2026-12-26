@@ -156,12 +156,12 @@ function setMode(player) {
   const stunned = player.stunUntil>frame.tick;
   label('current', stunned ? '기절 중' : names[player.mode] + ' 중');
   for (const button of buttons) button.setAttribute('aria-pressed', String(button.dataset.mode === player.mode));
-  const remaining = Math.ceil(((frame.evadeReady ?? 0) - frame.tick) * rules.tickMs / 1000);
-  $('evadeTime').parentElement.disabled = !active || stunned || remaining > 0;
-  label('evadeTime', remaining > 0 ? remaining + '초 후 가능' :
-    rules.evadeSeconds + '초 · 쿨 ' + rules.evadeCooldownSeconds + '초');
+  label('killBonus', frame.kills ? frame.kills + '킬 · 공격력 +' + frame.kills * rules.attackPerKill : '');
   for(const button of buttons){
-    if(button.dataset.mode==='evade')continue;
+    if(button.dataset.mode==='evade'){
+      button.disabled = !active || stunned;
+      continue;
+    }
     const left=Math.ceil(((frame[button.dataset.mode+'Ready']||0)-frame.tick)*rules.tickMs/1000);
     button.querySelector('small').textContent=left>0?'기술 '+left+'초':'기술 준비';
   }
@@ -1349,7 +1349,7 @@ function showRecord(state, previous) {
   const record = state.record;
   $('stats').hidden = !record;
   if (record) {
-    label('personal', '내 현자 #' + me + ' · 전투 기록');
+    label('personal', '내 현자 #' + me + ' · 전투 기록 · ' + state.kills + '킬');
     label('rank', (record.tied ? '공동 ' : '') + record.rank + '위');
     label('duration', record.seconds + '초');
     label('dealt', record.dealt);
@@ -1586,7 +1586,6 @@ function connect() {
       label('current','기절 중');
     } else if (msg.type === 'ack' && msg.status === 'applied' && active) {
       const mine = frame.loadout || frame.players.find(p => p.id === me);
-      frame.evadeReady = msg.evadeReady;
       mine.mode = msg.mode;
       mine.seq = msg.seq;
       setMode(mine);

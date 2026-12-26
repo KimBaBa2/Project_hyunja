@@ -54,7 +54,9 @@ test('a disconnected fighter fights to zero HP and cannot act again', () => {
   a.augment=b.augment='hwasan';
   for (let i=0; i<=RULES.windup; i++) game.step();
   assert.equal(a.hp, 0);
-  assert.equal(b.hp, RULES.maxHp - 6);
+  assert.equal(b.hp, RULES.maxHp);
+  assert.equal(b.kills, 1);
+  assert.equal(b.received, 6);
   assert.equal(game.choose(a, choose('evade', 1)), 'out');
   assert.equal(game.snapshot().alive, 1);
 });

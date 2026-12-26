@@ -18,7 +18,7 @@ const tenths = value => Math.round((value ?? 0) * 10);
 function encodeFrame({tick, alive, players, hits, swings, cues = [], walls = [], images = []}, self, rules) {
   const view = new DataView(new ArrayBuffer(headerBytes + players.length * playerBytes +
     hits.length * hitBytes + swings.length * swingBytes + cues.length * cueBytes +
-    (walls.length + images.length) * spotBytes));
+    (walls.length + images.length) * spotBytes + (self.kills ? 1 : 0)));
   view.setUint32(0, tick);
   view.setUint8(4, alive);
   view.setUint16(5, self.id);
@@ -88,6 +88,8 @@ function encodeFrame({tick, alive, players, hits, swings, cues = [], walls = [],
     view.setUint16(at + 2, Math.round(image.y));
     at += spotBytes;
   }
+  // Only the owner sees this counter. One optional byte covers all 149 opponents.
+  if (self.kills) view.setUint8(at, self.kills);
   return view.buffer;
 }
 
@@ -137,7 +139,8 @@ function decodeFrame(data, rules, info, names) {
   }
   for (let count = view.getUint8(18); count > 0; count--, at += spotBytes)
     images.push({x:view.getUint16(at), y:view.getUint16(at + 2)});
-  return {...info, type:'state', targetNames:info.targets?.map(id => names[id]),
+  const kills = at < view.byteLength ? view.getUint8(at) : 0;
+  return {...info, type:'state', kills, targetNames:info.targets?.map(id => names[id]),
     tick, alive:view.getUint8(4), players, hits, swings, cues, walls, images};
 }
 

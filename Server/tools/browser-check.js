@@ -82,6 +82,14 @@ try {
   await see(a,'current','선택 완료');
   assert.ok(await a.locator('#picker').isHidden());
   await see(wall,'tick','확정 2명');
+  // Fix both loadouts so random parries, shields and bonus damage cannot change the guard check.
+  await Promise.all([a,b].map(async (page,i)=>{
+    for (const id of ['H05','H09','H11','H15','HU2']) {
+      await page.locator('#choices [data-choice='+id+']').tap({timeout:15000});
+      await see(page,'current','선택 완료');
+    }
+    await page.locator('[data-zone='+(i ? 'D' : 'A')+']').tap({timeout:15000});
+  }));
   // Observe the first steps before the fighters meet and stop walking.
   await Promise.all([wall,a,b].map(page => page.waitForFunction(() =>
     dust.length > 0 && dustSheet.naturalHeight > 0 &&
@@ -94,14 +102,14 @@ try {
   await wall.waitForFunction(()=>frame.players.find(p=>p.id===1).mode==='guard');
   const guardTick = await wall.evaluate(()=>frame.tick);
   for (const page of [wall,a,b]) {
-    await page.waitForFunction(t=>frame.hits.some(h=>h.tick>t && h.from===2 && h.to===1 && h.damage===2),guardTick);
+    await page.waitForFunction(t=>frame.hits.some(h=>h.tick>t && h.from===2 && h.to===1 && [3,4].includes(h.damage)),guardTick);
   }
   await b.locator('[data-mode=guard]').tap();
   await see(b,'current','수비');
   await Promise.all([wall,a,b].map(async p=>{
     await p.waitForFunction(()=>frame.players.every(p=>p.mode==='guard'));
-    const hits = await p.evaluate(t=>frame.hits.filter(h=>h.tick>t),guardTick);
-    assert.ok(hits.length && hits.every(h=>h.from===2 && h.to===1 && [2,3].includes(h.damage)), JSON.stringify(hits));
+    const hits = await p.evaluate(t=>frame.hits.filter(h=>h.tick>t && h.from!==0),guardTick);
+    assert.ok(hits.length && hits.every(h=>h.from===2 && h.to===1 && [3,4].includes(h.damage)), JSON.stringify(hits));
     await p.waitForFunction(()=>!slashes.length && frame.hits.length>0);
   }));
   const health = await a.locator('#hp').textContent();
@@ -123,15 +131,29 @@ try {
   await see(a, 'current', '수비');
   await see(wall,'count','2 / 2');
   await a.goto('about:blank');
-  await b.locator('[data-mode=evade]').tap();
-  await see(b, 'current', '회피');
   const evade = b.locator('[data-mode=evade]');
-  assert.ok(await evade.isDisabled());
-  await see(b, 'current', '공격');
+  assert.equal(await evade.locator('small').textContent(),'거리 확보');
+  await evade.tap();
+  await see(b, 'current', '회피');
+  await wall.waitForFunction(()=>frame.players.some(p=>p.id===2 && p.mode==='evade'));
+  const evadeTick = await wall.evaluate(()=>frame.tick);
   await b.reload();
+  await see(b, 'current', '회피');
+  // Wait beyond the former three-second return, then switch away and back immediately.
+  await wall.waitForFunction(t=>(frame.tick-t)*rules.tickMs>3000,evadeTick);
+  assert.equal(await wall.evaluate(()=>frame.players.find(p=>p.id===2).mode),'evade');
+  assert.equal(await evade.getAttribute('aria-pressed'),'true');
+  await b.locator('[data-mode=attack]').tap();
   await see(b, 'current', '공격');
-  assert.ok(await evade.isDisabled());
-  await b.waitForSelector('[data-mode=evade]:enabled', {timeout:11000});
+  assert.ok(await evade.isEnabled());
+  await evade.tap();
+  await see(b, 'current', '회피');
+  await wall.waitForFunction(()=>frame.players.some(p=>p.id===2 && p.mode==='evade'));
+  const resumeTick = await wall.evaluate(()=>frame.tick);
+  await b.locator('[data-mode=attack]').tap();
+  await see(b, 'current', '공격');
+  await wall.waitForFunction(([tick,hp])=>frame.hits.some(h=>
+    h.tick>tick && h.from===2 && h.to===1 && h.hp<hp),[resumeTick,parseInt(health)],{timeout:15000});
   await a.goto(url);
   await see(a, 'name', '#1');
   await see(a, 'current', '수비');
@@ -139,8 +161,8 @@ try {
   console.log('Socket retry, refresh and return to same fighter with auto-combat damage OK');
   await b.reload();
   await see(b, 'current', '공격');
-  assert.ok(await a.locator('#ultimate').isDisabled());
-  await see(a,'ultimate','기능 구현 중');
+  await see(a,'ultimate','이십사수매화검법');
+  assert.ok(await a.locator('#ultimate').isEnabled());
   assert.ok(await a.locator('#augment').isDisabled());
   await see(wall,'tick','문파 2명');
   await Promise.all([a.reload(),b.reload()]);

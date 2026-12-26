@@ -26,28 +26,22 @@ test('waiting freezes time and distant guards stay unharmed at the edges', () =>
   assert.deepEqual(m.hits,[]);
 });
 
-test('evade expires at 3s and can restart exactly 10s after activation', () => {
+test('evade persists beyond ten seconds, with immediate manual exit and re-entry', () => {
   const m = new Match();
   const a = m.join(), b = m.join();
   m.choose(a,choose('guard'));
   step(m,7);
   assert.equal(m.choose(a,choose('evade',2)),'applied');
-  step(m,3*second-1);
-  assert.equal(a.mode,'evade');
-  assert.equal(m.choose(a,choose('evade',3)),'cooldown');
   assert.equal(m.choose(b,choose('evade')),'applied');
-  m.step();
-  assert.equal(a.mode,'guard');
-  assert.equal(nearby(m.snapshot(),a).evadeReady,7+10*second);
-  step(m,7*second-1);
-  assert.equal(b.mode,'attack');
-  assert.equal(m.choose(a,choose('evade',4)),'cooldown');
-  m.step();
-  assert.equal(m.choose(a,choose('evade',5)),'applied');
-  assert.equal(m.choose(a,choose('attack',6)),'applied');
-  step(m,3*second);
-  assert.equal(a.mode,'attack');
-  assert.equal(m.choose(a,choose('evade',7)),'cooldown');
+  step(m,11*second);
+  assert.equal(a.mode,'evade');
+  assert.equal(b.mode,'evade');
+  assert.equal(nearby(m.snapshot(),a).players.find(p=>p.id===a.id).mode,'evade');
+  for (const mode of ['evade','guard','evade','attack','evade']) {
+    assert.equal(m.choose(a,choose(mode,a.seq+1)),'applied');
+    m.step();
+    assert.equal(a.mode,mode);
+  }
 });
 
 test('fighters trade attacks at the map edge and the final state freezes', () => {
@@ -58,7 +52,8 @@ test('fighters trade attacks at the map edge and the final state freezes', () =>
   Object.assign(b,{x:1285, ready:0});
   step(m,1+RULES.windup);
   assert.equal(a.hp,0);
-  assert.equal(b.hp,294);
+  assert.equal(b.hp,b.maxHp);
+  assert.equal(b.received,6);
   assert.deepEqual(m.hits.map(h => [h.from,h.damage]),[[a.id,6],[b.id,5]]);
   assert.equal(m.result.winner,b.id);
   assert.equal(m.result.reason,'survivor');
@@ -81,7 +76,7 @@ for (const [hpA,hpB,reason,winner] of [[12,3,'survivor',1],[4,3,'health',1],[4,4
       step(m,1+RULES.windup);
       assert.equal(m.result.reason,reason);
       assert.equal(m.result.winner,winner);
-      assert.equal(a.hp, Math.max(0,hpA-6));
+      assert.equal(a.hp, reason==='survivor' ? a.maxHp : 0);
       assert.equal(a.rank,1);
       assert.equal(b.rank, winner ? 2 : 1);
       assert.equal(a.tied,!winner);
@@ -203,6 +198,7 @@ test('four phones, observer reconnect, target loss, result and a clean local-onl
     assert.equal(frame.result.victoryLine,'승리 대사 3');
     assert.equal(frame.result.reason,'health');
   }
+  assert.equal(end[3].kills,3); // Two early eliminations and the simultaneous final blow.
   assert.equal(end[1].record.rank,4);
   assert.equal(end[1].watching,0);
   assert.equal(await request(back,3),false);

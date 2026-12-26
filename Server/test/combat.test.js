@@ -92,14 +92,15 @@ test('a moving target cannot skip the advancing tip between ticks',()=>{
   assert.equal(b.x,469);
 });
 
-test('the final evade tick takes full damage before guard resumes',()=>{
+test('evade takes full damage until manually switched to guard',()=>{
   const m=new Match(), a=fighter(m,'shaolin'), b=fighter(m,'hwasan',450,300,'guard');
   step(m);
   choose(m,b,'evade');
-  m.tick = b.evadeUntil-3;
-  a.punch.due = b.evadeUntil-2;
+  a.punch.due = m.tick+1;
   step(m,3);
   assert.equal(b.hp,276);
+  assert.equal(b.mode,'evade');
+  choose(m,b,'guard');
   assert.equal(b.mode,'guard');
 });
 
@@ -139,7 +140,8 @@ test('same-tick poison and punch both land before push, even if one dies',()=>{
     step(m,24);
     if(reverse) b.hp=24;
     step(m);
-    assert.equal(a.hp,264);
+    assert.equal(a.hp,reverse ? a.maxHp : 264);
+    assert.equal(a.received,36);
     assert.equal(b.hp,reverse ? 0 : 276);
     assert.equal(b.x,reverse ? 480 : 516);
     assert.equal(b.poison.size,0);

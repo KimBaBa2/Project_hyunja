@@ -12,22 +12,23 @@ export const RULES = Object.freeze({
   width: arenaWidth, height: arenaHeight, sight: 300, capacity: 150, countdownSeconds: 5, zoneSeconds: 10, selectionRounds: 6, selectionSeconds: 10, nearbyEnemies: 12, augments,
   nameLimit: 12, lineLimit: 60,
   maxHp: 300, tickMs, speed: 5, reach:sword.reach, halfArc:sword.halfArc, windup:sword.windup,
-  evadeSeconds: 3, evadeCooldownSeconds: 10
+  attackPerKill: 2
 });
 const second = 1000 / RULES.tickMs;
 const strategies = new Set(['attack', 'guard', 'evade']);
 
-function applyDamage(target, amount) {
-  target.hp -= amount;
-  // Health damage wins over a shield block in the same tick, even if healed later.
-  if (amount > 0) target.impact = (target.impact & 12) | 2;
+function resolveDamage(hit, alive) {
+  const [source, target] = hit;
+  if (source) hit[2] += source.kills * RULES.attackPerKill;
+  if (target.cards.length) return fx.damage(hit, alive);
+  return hit[3] === 'rock' ? hit[2] : guardedDamage(target, hit[2]);
 }
 
-function startEvade(player, tick) {
-  player.resumeMode = player.mode;
-  player.mode = 'evade';
-  player.evadeUntil = tick + RULES.evadeSeconds * second;
-  player.evadeReady = tick + RULES.evadeCooldownSeconds * second;
+function applyDamage(source, target, amount, killers) {
+  target.hp -= amount;
+  if (!target.hp && source && source !== target) killers.push(source);
+  // Health damage wins over a shield block in the same tick, even if healed later.
+  if (amount > 0) target.impact = (target.impact & 12) | 2;
 }
 
 export class Match {
@@ -66,7 +67,7 @@ export class Match {
       x, y,
       target:null, turn:1, windup:null, swing:null, punch:null, thrust:null, poison:new Map(), sprayUntil:0, remainder:0,
       walkTicks: 0, ready: 0, watching: 0,
-      joined: this.tick, ended: null, rank: 0, tied: false, dealt: 0, environment: 0, stunUntil: 0
+      joined: this.tick, ended: null, rank: 0, tied: false, kills: 0, dealt: 0, environment: 0, stunUntil: 0
     };
     this.players.push(player);
     return player;
@@ -79,9 +80,7 @@ export class Match {
       const id = nextId++;
       const bot = this.join({id,nickname:'봇 ' + id});
       bot.bot = true;
-      const mode = modes[Math.floor(this.bots / augments.length) % modes.length];
-      if (mode === 'evade') startEvade(bot, this.tick);
-      else bot.mode = mode;
+      bot.mode = modes[Math.floor(this.bots / augments.length) % modes.length];
       this.bots++;
     }
   }
@@ -97,20 +96,14 @@ export class Match {
     if (this.result) return 'finished';
     if (message.seq <= player.seq) return 'stale';
     // Lobby choices can be revised freely. Only the final selection carries into tick zero.
-    const previous=player.mode;
-    if (message.mode === 'evade') {
-      if (this.tick < player.stunUntil) return 'stunned';
-      if (player.hp !== undefined && this.tick < player.evadeReady) return 'cooldown';
-      if (player.mode !== 'evade') startEvade(player, this.tick);
-    } else {
-      player.mode = message.mode;
-      if (player.hp === undefined) player.evadeReady = 0;
-    }
+    if (message.mode === 'evade' && this.tick < player.stunUntil) return 'stunned';
+    const previous = player.mode;
+    player.mode = message.mode;
     if (player.mode !== 'attack') {
       player.punch = null;
       player.windup = null;
     }
-    if (player.mode === 'evade') {
+    if (player.mode === 'evade' && previous !== player.mode) {
       player.sprayUntil = 0;
       for (const p of this.players) if (p.target === player && (!player.cards.length || player.augment==='tang')) p.target = null;
     }
@@ -177,16 +170,9 @@ export class Match {
       if (p.lastMove !== this.tick) p.walkTicks = 0;
     }
     this.hazards.resolve(this.tick,alive,attacks);
-    // Apply guard before the last tick of an evade restores the previous strategy.
-    for (const hit of attacks) {
-      if(hit[1].cards.length)hit[2]=fx.damage(hit,alive);
-      else if (hit[3]!=='rock') hit[2] = guardedDamage(hit[1],hit[2]);
-    }
-    for (const p of alive) {
-      if (p.mode === 'evade' && this.tick >= p.evadeUntil) p.mode = p.resumeMode;
-    }
+    for (const hit of attacks) hit[2] = resolveDamage(hit, alive);
     for(const p of alive)for(const extra of p.extra.splice(0)){
-      extra[2]=fx.damage(extra,alive);
+      extra[2] = resolveDamage(extra, alive);
       attacks.push(extra);
     }
     if (!attacks.length && !alive.some(p=>p.counter>=18)) {
@@ -196,10 +182,11 @@ export class Match {
     }
     // No elimination or victory decision until every simultaneous hit has landed.
     const before = new Map(alive.map(p => [p.id, p.hp]));
+    const killers = [];
     for (const [source, target, amount, kind,,,raw] of attacks) {
       if (!target.hp) continue;
       const damage = Math.min(target.hp,amount);
-      applyDamage(target, damage);
+      applyDamage(source, target, damage, killers);
       fx.record(target,source,damage,raw);
       if (source) source.dealt += damage;
       else target.environment += damage;
@@ -212,11 +199,17 @@ export class Match {
     fx.finish(alive);
     for(const p of alive)for(const [source,target,amount] of p.extra.splice(0)){
       if(!target.hp)continue;
-      const loss=Math.min(fx.damage([source,target,amount,undefined,undefined,'collision'],alive),target.hp);
-      applyDamage(target, loss);
+      const loss = Math.min(resolveDamage([source,target,amount,undefined,undefined,'collision'],alive),target.hp);
+      applyDamage(source, target, loss, killers);
       source.dealt+=loss;target.received+=loss;
       const hit={id:++this.event,tick:this.tick,from:p.id,to:target.id,damage:loss,hp:target.hp};
       this.tickHits.push(hit);this.hits.push(hit);
+    }
+    // Credit each lethal hit only after simultaneous attacks and counter collisions.
+    // A mutual elimination still counts as two kills, but never revives a fighter.
+    for (const killer of killers) {
+      killer.kills++;
+      if (killer.hp) killer.hp = killer.maxHp;
     }
     applyPushes(pushes);
     applyHazardPushes(attacks,RULES);
@@ -348,6 +341,6 @@ export function nearby(state, self) {
     const radius=effectRadius[c.kind];
     return radius===undefined || (focus && distance2(c,focus)<=(RULES.sight+radius)**2);
   });
-  return {...state, cues, evadeReady:self.evadeReady, hazards, players, hits, swings, watching, targets:live.map(p => p.id),
+  return {...state, cues, hazards, players, hits, swings, watching, targets:live.map(p => p.id),
     targetNames:live.map(p => p.nickname), record};
 }

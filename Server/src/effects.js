@@ -49,7 +49,8 @@ export function transition(p,mode,t){
   if(mode!=='evade' && p[mode+'Ready']>t)return;
   if(id==='S08'&&p.counterReady>t)return;
   if(mode!=='evade')p[mode+'Ready']=t+(mode==='guard'&&has(p,'H11')?120:160);
-  p.pendingSkills.push(id);
+  // Multiple mode changes in one server tick must not queue the same evade strike twice.
+  if (!p.pendingSkills.includes(id)) p.pendingSkills.push(id);
 }
 export function ultimate(p,t,alive){
   const id=p.cards[5];

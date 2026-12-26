@@ -158,7 +158,7 @@ export class Hazards {
       if (g.members.size!==2 || tick<g.weaponReady) continue;
       const batch = this.nextId+1;
       for (const p of g.members.keys()) {
-        if (p.mode!=='guard') continue;
+        if (p.mode!=='guard' && p.mode!=='evade') continue;
         const data = {id:++this.nextId,batch,start:tick,due:tick+weaponDelay,
           ...weaponPath(p,this.random,rules)};
         this.active.push({data,owner:g});

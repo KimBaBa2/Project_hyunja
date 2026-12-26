@@ -1,0 +1,83 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {Match, RULES} from '../src/match.js';
+import {ultimate} from '../src/effects.js';
+
+const decks = {
+  hwasan: 'H02 H06 H09 H10 H15 HU1',
+  shaolin: 'S01 S06 S08 S11 S15 SU3',
+  tang: 'T03 T04 T07 T10 T14 TU3'
+};
+
+function fight(...sects) {
+  const m = new Match({random:()=>0.4});
+  const players = sects.map((augment,i)=>Object.assign(m.join(), {
+    augment, cards:decks[augment].split(' '), x:600+36*i, y:450, root:1000, ready:1000
+  }));
+  m.tick = 20; // Skip opening skills and enable only the attacks under test.
+  return [m,...players];
+}
+
+test('only the lethal attacker heals after concurrent damage and gains +2 before guard and shield',()=>{
+  const [m,a,b,c] = fight('hwasan','hwasan','hwasan');
+  assert.equal(RULES.attackPerKill,2);
+  assert.deepEqual(m.players.map(p=>p.kills),[0,0,0]);
+  a.hp=70; b.hp=80; b.maxHp=320; c.hp=10;
+  a.target=b.target=c; c.target=b;
+  a.ready=b.ready=c.ready=0;
+  m.step();
+  assert.deepEqual(m.tickHits.map(h=>h.damage),[6,4,6]);
+  assert.deepEqual([a.kills,b.kills,c.kills],[0,1,0]);
+  assert.deepEqual([a.hp,b.hp,c.hp],[70,320,0]);
+  Object.assign(a,{mode:'guard',shield:2,shieldEnd:99});
+  b.ready=0;
+  m.step();
+  assert.equal(a.hp,68); // floor((6 + 2) * 0.6) - 2 = 2
+  assert.equal(a.shield,0);
+});
+
+test('simultaneous lethal attacks credit both kills without reviving either player',()=>{
+  const [m,a,b] = fight('hwasan','hwasan');
+  a.hp=b.hp=6;
+  a.ready=b.ready=0;
+  m.step();
+  assert.deepEqual([a.kills,b.kills,a.hp,b.hp],[1,1,0,0]);
+  assert.equal(m.result.reason,'draw');
+});
+
+test('poison can earn multiple kills with uncapped attack, without scaling later hits in the same tick',()=>{
+  const [m,p,a,b,c] = fight('tang','hwasan','hwasan','hwasan');
+  p.hp=30; p.kills=100; p.ready=0;
+  a.hp=5; b.hp=10; c.x=p.x+54;
+  for (const q of [a,b,c]) p.poison.set(q,{count:4,until:99});
+  m.step();
+  assert.deepEqual(m.tickHits.map(h=>h.damage),[5,10,272]); // T04 deals 72 + 100 * 2.
+  assert.deepEqual([p.kills,p.hp,p.dealt],[102,p.maxHp,287]);
+});
+
+test('a delayed ultimate gets the bonus and heals its caster on the final elimination',()=>{
+  const [m,p,q] = fight('hwasan','shaolin');
+  p.hp=15; p.kills=2; q.hp=28;
+  assert.equal(ultimate(p,m.tick,m.players),'applied');
+  for (let i=0;i<9;i++) m.step();
+  assert.deepEqual([p.dealt,p.kills,p.hp,q.hp],[28,3,p.maxHp,0]);
+  assert.equal(m.result.winner,p.id);
+});
+
+test('a Shaolin wall collision after ordinary damage grants the same kill reward',()=>{
+  const [m,p,q] = fight('shaolin','hwasan');
+  Object.assign(p,{hp:40,kills:1,mode:'guard',counter:17});
+  m.walls.push({x:p.x,y:p.y,until:100,owner:p.id});
+  q.ready=0; q.hp=26;
+  m.step();
+  assert.deepEqual(m.tickHits.map(h=>h.damage),[3,26]);
+  assert.deepEqual([p.kills,p.hp,q.hp],[2,p.maxHp,0]);
+});
+
+test('a fatal environmental sword grants no kill or healing',()=>{
+  const [m,a,b] = fight('hwasan','hwasan');
+  a.hp=70; b.mode='guard'; b.hp=9;
+  m.hazards.action(a,[b],m.tick);
+  for (let i=0;i<29;i++) m.step();
+  assert.deepEqual([b.hp,b.environment,a.kills,a.hp],[0,9,0,70]);
+});

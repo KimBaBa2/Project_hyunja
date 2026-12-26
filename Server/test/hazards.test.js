@@ -118,7 +118,7 @@ test('fixed red sites survive departures, hit bystanders once and disperse by 72
   assert.equal(b.environment,20);
   assert.equal(m.tickHits.filter(h=>h.to===b.id).length,1);
   assert.equal(choose(m,b,'evade'),'stunned');
-  assert.equal(b.evadeReady,undefined);
+  assert.equal(b.mode,'attack');
   choose(m,b,'attack');
   b.augment='hwasan';
   b.ready=0;
@@ -207,7 +207,31 @@ test('0/1/2 guarded fighters, not attack count; a shot blocked by C is consumed 
   assert.equal(m.event,1);
 });
 
-test('all six weapon and axis combinations use guard at impact, including final evade tick',()=>{
+test('evading fighters draw one fixed shot each only during a duel, sharing the guard cooldown',()=>{
+  for (const mode of ['attack','guard','evade']) {
+    const [m,a,b]=fixture(2);
+    a.cards=['H02','H06','H07','H10','H15','HU2'];
+    b.augment='shaolin';
+    choose(m,a,'evade');
+    choose(m,b,mode);
+    m.step();
+    assert.deepEqual(active(m),[]);
+    m.hazards.action(b,[a],m.tick);
+    m.step();
+    const shots=active(m);
+    // The fixture always sends vertical swords through the current x coordinates.
+    assert.deepEqual(shots.map(h=>h.x),mode==='attack'?[a.x]:[b.x,a.x]);
+    assert.ok(shots.every(h=>h.due===m.tick+20 && h.batch===shots[0].batch));
+    const x=a.x;
+    choose(m,b,'guard');
+    advance(m,4);
+    assert.notEqual(a.x,x);
+    assert.equal(active(m).at(-1).x,x);
+    assert.equal(active(m).length,shots.length);
+  }
+});
+
+test('all six weapon and axis combinations use guard at impact, evading takes full damage',()=>{
   for (const axis of [0,1,2]) for (const club of [false,true]) for (const guard of [false,true]) {
     const rolls=[(axis+.1)/3,0,0,club ? .8 : .1];
     if (axis!==2) rolls.splice(1,1);
@@ -222,21 +246,21 @@ test('all six weapon and axis combinations use guard at impact, including final 
     assert.equal(h.kind,club?'club':'sword');
     assert.equal(h.x===h.endX,axis===1);
     assert.equal(h.y===h.endY,axis===0);
-    if (!guard) Object.assign(a,{mode:'evade',evadeUntil:29,resumeMode:'guard'});
+    if (!guard) choose(m,a,'evade');
     const attacks=[];
     m.hazards.resolve(28,[a],attacks);
     assert.equal(attacks.length,0);
     // Keep the body stationary to isolate the impact/strategy boundary.
     m.tick=28;
-    if (!guard) b.mode='evade';
+    a.root=m.tick+2;
     m.step();
-    assert.equal(a.mode,'guard');
+    assert.equal(a.mode,guard?'guard':'evade');
     assert.equal(a.environment,club ? (guard?4:10) : (guard?6:15));
     assert.ok(Math.abs(Math.hypot(a.x-400,a.y-RULES.height/2)-(club?36:0))<1e-6);
   }
 });
 
-test('the last projectile starts the wait, persistent guard fires again at 200 ticks',()=>{
+test('the last projectile starts the wait, guard and evade are targeted again at 200 ticks',()=>{
   const [m,a,b]=fixture(2);
   m.hazards.action(a,[b],0);
   m.step();
@@ -252,6 +276,7 @@ test('the last projectile starts the wait, persistent guard fires again at 200 t
     m.step();
   }
   assert.equal(active(m).length,0);
+  choose(m,b,'evade');
   m.step();
   assert.equal(active(m).length,2);
 });

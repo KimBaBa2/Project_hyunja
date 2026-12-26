@@ -9,6 +9,18 @@ import { peer, ticket } from '../tools/peer.js';
 
 const {encodeFrame, decodeFrame} = globalThis.battleFrame;
 
+test('personal kills use zero or one byte after the last effect, through a full 150-player sweep', () => {
+  const self = {id:4, seq:2};
+  const state = {tick:90, alive:1, players:[], hits:[], swings:[], images:[{x:520,y:310}]};
+  for (const kills of [0, 1, RULES.capacity-1]) {
+    const data = encodeFrame(state,{...self,kills},RULES);
+    const view = decodeFrame(data,RULES,{},{});
+    assert.equal(data.byteLength,19+4+(kills ? 1 : 0));
+    assert.equal(view.kills,kills);
+    assert.deepEqual(view.images,state.images);
+  }
+});
+
 test('two impact ticks preserve all 16 player bytes, including no-card defaults', () => {
   const players = [];
   for (const previous of [0,1,2]) for (const current of [0,1,2]) {
@@ -76,6 +88,7 @@ test('a phone frame carries the same battle state as the full view through a ful
       const {tick, alive, players, hits:recent, swings, ...info} = nearby(state,self);
       const data = Buffer.from(encodeFrame({tick, alive, players, hits:recent, swings},self,RULES));
       const view = decodeFrame(data,RULES,info,names);
+      assert.equal(view.kills,self.kills);
       assert.deepEqual(view.swings,swings);
       assert.deepEqual([view.tick,view.alive,view.hits,view.targetNames],[tick,alive,recent,info.targetNames]);
       // Other fighters' request numbers and the bot flag are not shown on a phone.
@@ -178,7 +191,7 @@ test('unchanged details are not resent, and a slow phone skips to the newest sta
   assert.ok(frames >= 8);
   assert.equal(names,1);
   // New and expired warnings change info, flight progress alone must not.
-  const rareKeys=['phase','result','hazards','watching','targets','record','used','attackReady','guardReady','evadeReady'];
+  const rareKeys=['phase','result','hazards','watching','targets','record','used','attackReady','guardReady'];
   let previous=initial;
   for (const current of details) {
     assert.deepEqual(current.cards,initial.cards);

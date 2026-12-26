@@ -46,16 +46,35 @@ test('impact history separates shield and damage, merges simultaneous hits, and 
   assert.equal(strike(7),2);
   assert.equal(q.hp,292);
 });
-test('01 guard retry, evade and automatic return never refresh the same skill',()=>{
+test('01 guard retry and unrestricted evade transitions do not reset the guard skill',()=>{
   const [m,p]=setup('hwasan','shaolin');
   p.cards[3]='H12';
   const choose=mode=>m.choose(p,{type:'choose',mode,seq:p.seq+1});
   choose('guard');m.step();assert.equal(p.shield,8);
   p.shield=2;choose('attack');choose('guard');m.step();
   assert.equal(p.shield,2);
-  choose('evade');advance(m,60);assert.equal(p.mode,'guard');assert.equal(p.shield,0);
-  advance(m,100);assert.equal(choose('evade'),'cooldown');
-  advance(m,40);assert.equal(choose('evade'),'applied');
+  choose('evade');advance(m,60);assert.equal(p.mode,'evade');assert.equal(p.shield,0);
+  choose('guard');m.step();assert.equal(p.shield,0);
+  assert.equal(choose('evade'),'applied');
+});
+
+test('a repeated evade does not reset stealth or stack multiple entries in one tick',()=>{
+  const [m,p,q]=setup('tang','hwasan');
+  const choose=mode=>m.choose(p,{type:'choose',mode,seq:p.seq+1});
+  choose('evade');m.step();
+  const end=p.hidden;
+  advance(m,24);
+  assert.equal(p.mode,'evade');
+  assert.equal(fx.hidden(p),false);
+  q.target=p;
+  choose('evade');
+  assert.equal(q.target,p);
+  m.step();
+  assert.equal(p.hidden,end);
+  choose('attack');choose('evade');choose('guard');choose('evade');
+  assert.equal(p.pendingSkills.filter(id=>id==='T14').length,1);
+  m.step();
+  assert.ok(fx.hidden(p));
 });
 test('02 three attacks, three repeats and three charges stop at nine',()=>{
   const [m,p,q]=setup('hwasan','shaolin');
@@ -88,7 +107,7 @@ test('04 afterimage breaks lock without area immunity',()=>{
 });
 test('05 taunt keeps guard and evade unchanged',()=>{
   const [m,p,a,b,c]=setup('shaolin','tang','hwasan','hwasan');
-  c.x=480;p.cards[2]='S09';b.mode='guard';c.mode='evade';c.evadeUntil=99;
+  c.x=480;p.cards[2]='S09';b.mode='guard';c.mode='evade';
   m.choose(p,{type:'choose',mode:'guard',seq:1});m.step();
   assert.equal(a.target,p);assert.equal(b.mode,'guard');assert.equal(c.mode,'evade');
 });

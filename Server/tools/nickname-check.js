@@ -22,9 +22,9 @@ async function painted(page) {
 }
 
 // Count only character sprites. Text, HP bars and other fighters must stay legible.
-async function checkEvade(page,evading) {
+async function checkEvade(page,hidden) {
   await page.waitForFunction(expected=>frame.players.some(p=>
-    p.id===3 && p.mode===(expected ? 'evade' : 'guard') && p.hidden===expected),evading);
+    p.id===3 && p.mode==='evade' && p.hidden===expected),hidden);
   const alphas = await page.evaluate(()=>{
     const values = [];
     const original = ctx.drawImage;
@@ -36,7 +36,7 @@ async function checkEvade(page,evading) {
     return values;
   });
   assert.ok(alphas.length>=2);
-  assert.deepEqual(alphas.filter(a=>a!==1),evading ? [0.45] : []);
+  assert.deepEqual(alphas.filter(a=>a!==1),hidden ? [0.45] : []);
 }
 
 try {
@@ -82,6 +82,8 @@ try {
   self.hp = 1;
   Object.assign(near,{mode:'attack',target:self,ready:0});
   await wall.waitForFunction(()=>frame.alive===16);
+  await opponent.waitForFunction(()=>frame.kills===1 && document.getElementById('killBonus').textContent==='1킬 · 공격력 +2');
+  assert.equal(await runner.textContent('#killBonus'),'');
   assert.ok((await painted(wall)).some(([text])=>text==='현자2 #2'));
   await phone.waitForFunction(()=>frame.record);
   assert.ok(!(await painted(phone)).some(([,color])=>color==='#ffdf47'));
@@ -92,7 +94,7 @@ try {
     assert.equal((await painted(phone)).filter(([text])=>text.startsWith('#')).length,12);
     assert.ok((await phone.textContent('#name')).includes('관전 중 · 현자'+id));
   }
-  // Keep the runner at the edge so both phone cameras see the entire evade.
+  // Keep the runner at the edge so both phone cameras see the entire stealth effect.
   Object.assign(near,{x:RULES.width-120,y:300,mode:'guard',augment:'shaolin',hair:2});
   // With cards equipped only Tang's evade enters stealth.
   Object.assign(match.players[2],{x:RULES.width-60,y:300,mode:'guard',target:near,
