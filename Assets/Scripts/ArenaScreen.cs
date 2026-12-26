@@ -111,7 +111,7 @@ namespace Hyunja
         Welcome room;
         BattleState state;
         Texture2D qr, characters, attack, dustSheet, thrust, background;
-        Texture2D skillFist, skillGold, skillMint, skillWall, skillFan, skillRain, skillInk, skillPlum;
+        Texture2D skillFist, skillGold, skillMint, skillWall, skillFan, skillRain, skillInk, skillPlum, skillPlumBlink;
         // HU1 leaves the snapshot after eight ticks. Keep its original line through the petal tail.
         readonly List<Hazard> inkSlashes = new();
         const int InkFrames = 73;
@@ -211,6 +211,7 @@ namespace Hyunja
             skillRain = LoadSheet("SkillRain.png");
             skillInk = LoadSheet("SkillInkSlash.png");
             skillPlum = LoadSheet("SkillPlumSeal.png");
+            skillPlumBlink = LoadSheet("SkillPlumBlink.png");
             feed = new ArenaFeed(new Uri("ws://127.0.0.1:8788/screen"));
             font = Font.CreateDynamicFontFromOSFont(new[] {"Malgun Gothic", "Apple SD Gothic Neo", "Arial"}, 20);
         }
@@ -235,6 +236,7 @@ namespace Hyunja
             if (skillRain) Destroy(skillRain);
             if (skillInk) Destroy(skillInk);
             if (skillPlum) Destroy(skillPlum);
+            if (skillPlumBlink) Destroy(skillPlumBlink);
             inkSlashes.Clear();
             flurries.Clear();
             slashes.Clear();
@@ -457,6 +459,11 @@ namespace Hyunja
                 var center = fighters.TryGetValue(cue.owner, out var owner) ? Position(owner) : at;
                 switch (cue.kind)
                 {
+                    case "HU3":
+                        // 36 frames over the 12 server ticks before landing.
+                        int blinkFrame = (state.tick - cue.start) * 3 + (int)(elapsed * 60);
+                        SkillFrame(skillPlumBlink, 6, 6, blinkFrame, center, 240 * ArenaScale, .5f, .5f, 0, opacity);
+                        break;
                     case "HU2":
                         if (fighters.TryGetValue(cue.target, out var target))
                             SkillFrame(skillPlum, 6, 6, (int)(t * 30), Position(target), 128 * ArenaScale, .5f, .5f, 0, opacity);

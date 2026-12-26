@@ -15,6 +15,7 @@ const pages = new Map([
   ...skillSheets.map(file=>[file,[file.slice(1),'image/png']]),
   ['/phone', ['index.html', 'text/html']],
   ['/wall', ['screen.html', 'text/html']],
+  ['/SkillPlumBlink.webp', ['SkillPlumBlink.webp', 'image/webp']],
   ['/BG.webp', ['BG.webp', 'image/webp']],
   ['/Abata_run_sorim_1.png', ['Abata_run_sorim_1.png', 'image/png']],
   ['/Hair_run_sorim_2_2.png', ['Hair_run_sorim_2_2.png', 'image/png']],

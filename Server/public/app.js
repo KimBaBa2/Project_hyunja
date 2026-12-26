@@ -414,17 +414,18 @@ function drawDust(ox, oy, scale, r) {
   }
 }
 
-// Each sheet is the same PNG as the Unity Resources asset. Time comes from
+// Each sheet uses the same pixels as the Unity Resources asset. Time comes from
 // the server tick, never from the first snapshot that happened to arrive.
-function skillSheet(name, width, height, columns) {
+function skillSheet(name, width, height, columns, extension = 'png') {
   const image = new Image();
   image.onload = draw;
-  image.src = '/Skill' + name + '.png';
+  image.src = '/Skill' + name + '.' + extension;
   return {image, width, height, columns};
 }
 const skills = {
   ink:skillSheet('InkSlash',192,96,8),
   plum:skillSheet('PlumSeal',128,128,6),
+  blink:skillSheet('PlumBlink',176,176,6,'webp'),
   fist:skillSheet('Fist',160,100,12),
   gold:skillSheet('Gold',64,60,12),
   mint:skillSheet('Mint',64,60,12),
@@ -468,6 +469,10 @@ function drawSkills(positions,ox,oy,scale,r,crowded,now) {
     const owner = positions.get(c.owner);
     const cx = owner?.x ?? x, cy = owner?.y ?? y;
     switch (c.kind) {
+      case 'HU3':
+        // Three frames per tick. The sheet ends at the landing tick.
+        skillFrame(skills.blink,Math.floor((tick-c.start)*3),cx,cy,240*scale,.5,.5,0,alpha);
+        break;
       case 'HU2': {
         const target = positions.get(c.target);
         if (target) skillFrame(skills.plum,Math.floor(t*30),target.x,target.y,128*scale,.5,.5,0,alpha);

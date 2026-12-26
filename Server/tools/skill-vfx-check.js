@@ -29,6 +29,19 @@ for(let age=0;age<=120;age++){
   }
   if([8,12,16,54,60,63,74,120].includes(age))samples.set(age,structuredClone({...m.snapshot(),spectators:0}));
 }
+// Capture a real HU3 cast, including the first snapshot after landing.
+const blinkMatch=new Match();
+const blade=blinkMatch.join(),enemy=blinkMatch.join();
+Object.assign(blade,{x:600,y:400,augment:'hwasan',cards:['H01','H02','H03','H04','H14','HU3']});
+Object.assign(enemy,{x:690,y:400,augment:'shaolin'});
+blinkMatch.tick=300;
+assert.equal(ultimate(blade,blinkMatch.tick,blinkMatch.players),'applied');
+for(let age=0;age<=12;age++){
+  blinkMatch.tick++;
+  blade.y=400+age*4;
+  prepare(blinkMatch,blinkMatch.players,[]);
+  samples.set(300+age,structuredClone({...blinkMatch.snapshot(),spectators:0}));
+}
 for(const [age,s] of samples) await writeFile(dir+'/'+age+'.json',JSON.stringify(s));
 await writeFile(dir+'/rules.json',JSON.stringify({rules:RULES,url:'local'}));
 const game=await serve({port:0,screenPort:0});
@@ -104,14 +117,73 @@ try{
       assert.deepEqual(await replay(72),{ink:72});
       assert.deepEqual(await replay(73),{});
     }
+    for (const watching of [false,true]) {
+      const blink=age=>show(300+age,1,watching);
+      assert.deepEqual(await blink(0),{blink:0});
+      assert.deepEqual(await blink(5),{blink:15});
+      assert.deepEqual(await blink(5),{blink:15});
+      if(!watching) await page.screenshot({path:dir+'/blink-'+screen+'.png'});
+      assert.deepEqual(await blink(11),{blink:33});
+      assert.deepEqual(await blink(12),{});
+    }
+    // Two overlapping casts use independent clocks and centers. One caster
+    // is outside the nearby player list, so only its cue has coordinates.
+    const casts=await page.evaluate(()=>{
+      const draws=[],original=ctx.drawImage;
+      ctx.save();
+      ctx.resetTransform();
+      ctx.drawImage=function(image,x,y,w,h,...rest){
+        if(image===skills.blink.image){
+          const {e,f}=ctx.getTransform();
+          draws.push([y/h*skills.blink.columns+x/w,e,f]);
+        }
+        original.call(this,image,x,y,w,h,...rest);
+      };
+      try {
+        frame.cues=[{kind:'HU3',owner:1,start:frame.tick-2,x:0,y:0},
+                    {kind:'HU3',owner:3,start:frame.tick-6,x:90,y:80}];
+        const positions=new Map([[1,{x:50,y:40}]]);
+        drawSkills(positions,10,10,1,18,false,tickArrived);
+        drawSkills(positions,10,10,1,18,false,tickArrived+600);
+      } finally { ctx.drawImage=original; ctx.restore(); }
+      return draws;
+    });
+    assert.deepEqual(casts,[[6,50,40],[18,100,90]]);
     await page.close();
   }
   for(const name of ['Fist','Gold','Mint','Fan','Rain','Wall','InkSlash','PlumSeal']){
     const file='Skill'+name+'.png';
     assert.deepEqual(await readFile('public/'+file),await readFile('../Assets/Resources/'+file+'.bytes'));
   }
+  const png=await readFile('../Assets/Resources/SkillPlumBlink.png.bytes','base64');
+  const compare=await browser.newPage();
+  await compare.goto(game.url);
+  const matches=await compare.evaluate(async png=>{
+    const web=skills.blink.image,unity=new Image();
+    unity.src='data:image/png;base64,'+png;
+    await Promise.all([unity.decode(),web.decode()]);
+    // Canvas 2D rounds premultiplied colors differently for PNG and WebP.
+    // Read the straight RGBA bytes from textures instead.
+    const gl=document.createElement('canvas').getContext('webgl');
+    gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL,gl.NONE);
+    const pixels=image=>{
+      const texture=gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D,texture);
+      gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,image);
+      gl.bindFramebuffer(gl.FRAMEBUFFER,gl.createFramebuffer());
+      gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,texture,0);
+      const {naturalWidth:w,naturalHeight:h}=image;
+      const data=new Uint8Array(w*h*4);
+      gl.readPixels(0,0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,data);
+      return data;
+    };
+    const a=pixels(unity),b=pixels(web);
+    return [web,unity].every(i=>i.naturalWidth===6*176 && i.naturalHeight===6*176) &&
+      a.some(v=>v) && a.every((v,i)=>v===b[i]);
+  },png);
+  assert.ok(matches,'Plum Blink WebP differs from Unity sheet');
   assert.deepEqual(errors,[]);
-  console.log('Verified all eight sheets, burst/finisher frames, expiry, camera cut, repeated snapshot and Unity PNG parity');
+  console.log('Verified all nine sheets, burst/finisher frames, expiry, camera cut, repeated snapshot and Unity PNG parity');
 }finally{
   await browser?.close();
   game.close();
