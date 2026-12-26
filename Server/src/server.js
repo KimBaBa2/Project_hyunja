@@ -13,6 +13,8 @@ const pages = new Map([
   ['/phone', ['index.html', 'text/html']],
   ['/wall', ['screen.html', 'text/html']],
   ['/BG.webp', ['BG.webp', 'image/webp']],
+  ['/Abata_run_sorim_1.png', ['Abata_run_sorim_1.png', 'image/png']],
+  ['/Hair_run_sorim_2_2.png', ['Hair_run_sorim_2_2.png', 'image/png']],
   ['/sage.png', ['sage.png', 'image/png']],
   ['/foot-dust.png', ['foot-dust.png', 'image/png']],
   ['/thrust.png', ['thrust.png', 'image/png']],
@@ -92,6 +94,7 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
     let asset;
     if (entry) asset = pages.get(screen ? '/wall' : '/phone');
     else if (req.url === '/style.css' || req.url === '/app.js' || req.url === '/frame.js' ||
+             req.url === '/Abata_run_sorim_1.png' || req.url === '/Hair_run_sorim_2_2.png' ||
              req.url === '/sage.png' || req.url === '/attack.png' || req.url === '/foot-dust.png' ||
              req.url === '/thrust.png' || req.url === '/BG.webp') asset = pages.get(req.url);
     if (!qr || req.method !== 'GET' || !asset || req.headers.host !== expectedHost) {
@@ -181,6 +184,11 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
           }
           const player = member.player;
           const loadout = player || (member.nickname && !room.started ? member.loadout : null);
+          if (request?.type === 'custom') {
+            const status = room.customize(member, request, performance.now());
+            send(ws, {type:'customAck', status, hair:player?.hair});
+            return;
+          }
           if (request?.type === 'augment' || request?.type==='card') {
             const status = room.pick(member, request, performance.now());
             send(ws, {type:request.type==='card'?'cardAck':'augmentAck', status, augment:player?.augment, tick:match.tick});

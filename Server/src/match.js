@@ -9,7 +9,7 @@ import { Hazards, applyHazardPushes, inSight } from './hazards.js';
 
 // Distances are in world units. All simulation time is counted in server ticks.
 export const RULES = Object.freeze({
-  width: arenaWidth, height: arenaHeight, sight: 300, capacity: 150, countdownSeconds: 5, selectionRounds: 7, selectionSeconds: 10, nearbyEnemies: 12, augments,
+  width: arenaWidth, height: arenaHeight, sight: 300, capacity: 150, countdownSeconds: 5, customSeconds: 10, selectionRounds: 7, selectionSeconds: 10, nearbyEnemies: 12, augments,
   nameLimit: 12, lineLimit: 60,
   maxHp: 300, tickMs, speed: 5, reach:sword.reach, halfArc:sword.halfArc, windup:sword.windup,
   evadeSeconds: 3, evadeCooldownSeconds: 10
@@ -269,7 +269,7 @@ export class Match {
 
   snapshot() {
     const players = this.players.map(p => ({
-      id:p.id, nickname:p.nickname, x:Math.round(p.x), y:Math.round(p.y), hp:p.hp, mode:p.mode, augment:p.augment, online:p.online, seq:p.seq,
+      id:p.id, nickname:p.nickname, x:Math.round(p.x), y:Math.round(p.y), hp:p.hp, mode:p.mode, augment:p.augment, hair:p.hair ?? 0, online:p.online, seq:p.seq,
       aim:p.punch ? (Math.round(Math.atan2(p.punch.y,p.punch.x)*180/Math.PI)+360)%360 : -1,
       ...(p.cards.length?{reach:p.augment==='shaolin'?(p.punch?36*fx.length(p):p.punchSize?.r||108):
         p.augment==='tang'?(p.sprayUntil>this.tick?p.sprayRadius:36*fx.range(p)):36*fx.reach(p),

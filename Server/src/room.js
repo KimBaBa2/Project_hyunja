@@ -14,6 +14,7 @@ export class Room {
   members = new Map();
   deadline = null;
   selectionEnd = null;
+  customEnd = null;
   round = 0;
   notice = '';
   nextId = 1;
@@ -69,10 +70,28 @@ export class Room {
     return 'saved';
   }
 
+  assignAppearance(player) {
+    if (player.augment === 'shaolin' && player.hair === undefined)
+      player.hair = Math.random() < 0.5 ? 0 : 2;
+  }
+
+  customize(member, request, now) {
+    const player = member.player;
+    if (this.customEnd === null || now >= this.customEnd || player?.augment !== 'shaolin' ||
+        request?.type !== 'custom' || Object.keys(request).length !== 2 ||
+        ![0, 2].includes(request.hair)) return 'invalid';
+    player.hair = request.hair;
+    return 'applied';
+  }
+
   pick(member, request, now) {
     if (!member.player || this.selectionEnd === null || now >= this.selectionEnd) return 'invalid';
     const p = member.player;
-    if (!this.round) return this.match.augment(p,request);
+    if (!this.round) {
+      const status = this.match.augment(p,request);
+      if (status === 'applied') this.assignAppearance(p);
+      return status;
+    }
     if(request?.type!=='card' || request.round!==this.round ||
       !choices(p,this.round).some(c=>c.id===request.choice)) return 'invalid';
     if(p.cards.length===this.round) return p.cards.at(-1)===request.choice?'duplicate':'locked';
@@ -84,13 +103,23 @@ export class Room {
     // Keep broadcasting the room clock without advancing a single combat timer.
     if (this.selectionEnd !== null) {
       while (this.selectionEnd!==null && now >= this.selectionEnd) {
-        if(!this.round) this.match.assignSects();
+        if (!this.round) {
+          this.match.assignSects();
+          for (const player of this.match.players) this.assignAppearance(player);
+        }
         else for(const p of this.match.players){
           if(p.cards.length<this.round) p.cards.push(choices(p,this.round)[Math.floor((this.match.random??Math.random)()*3)].id);
         }
         this.round++;
-        this.selectionEnd = this.round===RULES.selectionRounds ? null : this.selectionEnd + RULES.selectionSeconds*1000;
+        if (this.round === RULES.selectionRounds) {
+          this.customEnd = this.selectionEnd + RULES.customSeconds * 1000;
+          this.selectionEnd = null;
+        } else this.selectionEnd += RULES.selectionSeconds * 1000;
       }
+      if (this.selectionEnd !== null) return;
+    }
+    if (this.customEnd !== null) {
+      if (now >= this.customEnd) this.customEnd = null;
       return;
     }
     if (this.started) return this.match.step();
@@ -133,6 +162,10 @@ export class Room {
       state.round = this.round;
       state.picked = this.match.players.filter(p=>this.round?p.cards.length===this.round:p.augment).length;
       state.remaining = Math.max(0, Math.ceil((this.selectionEnd - now) / 1000));
+    }
+    if (this.customEnd !== null) {
+      state.phase = 'custom';
+      state.remaining = Math.max(0, Math.ceil((this.customEnd - now) / 1000));
     }
     state.canJoin = this.waiting && !full;
     return {...state, entering, spectators};

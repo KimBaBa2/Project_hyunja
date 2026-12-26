@@ -63,14 +63,14 @@ test('a confirmed phone keeps its fighter offline and can reclaim it only with i
   room.start(0);
   room.step(5000);
   room.step(15000);
-  room.step(75000); room.step(75050);
+  room.step(85000); room.step(85050);
   assert.equal(original.player.online,false);
   assert.ok(original.player.x > 390);
   const other = room.enter('otherPhone');
-  assert.equal(room.save(other,profile('현자1'),15100),'closed');
+  assert.equal(room.save(other,profile('현자1'),85100),'closed');
   assert.equal(room.enter('phone1').player,original.player);
   assert.equal(original.player.online,true);
-  assert.equal(room.snapshot(15100).count,2);
+  assert.equal(room.snapshot(85100).count,2);
 });
 
 test('minimum, cancel after a nickname is cleared, reopen, and enforce the 150 name cap', () => {
@@ -117,11 +117,11 @@ for (const [hp,reason,line] of [[12,'survivor','최후의 현자'],[4,'health','
     match.players[1].hp=3;
     for (const p of match.players) Object.assign(p,{x:480,ready:0,augment:'hwasan'});
     room.step(15000);
-    room.step(75000);
+    room.step(85000);
     for(const p of match.players)p.cards=['H02','H05','H08','H11','H15','HU2'];
     assert.equal(match.hits.length,0);
-    room.step(75050);
-    const state = room.snapshot(75050);
+    room.step(85050);
+    const state = room.snapshot(85050);
     assert.equal(state.result.reason,reason);
     assert.equal(state.result.nickname,reason === 'draw' ? undefined : '승자');
     assert.equal(state.result.victoryLine,reason === 'draw' ? undefined : line);
