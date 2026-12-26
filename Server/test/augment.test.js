@@ -40,10 +40,10 @@ test('only three sects, one immutable pick; countdown, spectator and expired req
   assert.equal(room.pick(a,card,15030),'duplicate');
   room.step(25000);
   assert.equal(room.pick(a,card,25001),'invalid');
-  room.step(75000);
+  room.step(85000);
   assert.equal(a.player.cards[0],'H01');
   assert.ok(game.players.every(p=>p.cards.length===6));
-  room.step(75050);
+  room.step(85050);
   assert.equal(game.tick,1);
 });
 
@@ -58,8 +58,8 @@ test('everyone choosing early still leaves all clocks and players frozen for ten
   for(let now=5050; now<15000; now+=50) room.step(now);
   assert.deepEqual(room.snapshot(14999),{...before,remaining:1});
   assert.equal(before.phase,'selection');
-  room.step(75000);
-  assert.equal(room.snapshot(75000).phase,'battle');
+  room.step(85000);
+  assert.equal(room.snapshot(85000).phase,'battle');
 });
 
 test('wall and phones see one confirmed choice across retries, reconnect and rematch', async t => {

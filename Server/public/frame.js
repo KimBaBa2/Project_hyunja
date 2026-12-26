@@ -26,8 +26,8 @@ function encodeFrame({tick, alive, players, hits, swings}, self, rules) {
     view.setUint16(at + 2, p.x);
     view.setUint16(at + 4, p.y);
     view.setUint16(at + 6, p.hp);
-    // bits: 0-1 strategy, 2 online, 4-6 walk frame, 8-15 augment (0 = none)
-    view.setUint16(at + 8, frameModes.indexOf(p.mode) | p.online << 2 | p.walkFrame << 4 |
+    // bits: 0-1 strategy, 2 online, 3 hair #2, 4-6 walk frame, 8-15 augment (0 = none)
+    view.setUint16(at + 8, frameModes.indexOf(p.mode) | p.online << 2 | (p.hair === 2 ? 8 : 0) | p.walkFrame << 4 |
       rules.augments.findIndex(option => option.id === p.augment) + 1 << 8);
     // Aim fits in 9 bits, followed by poison and up to 63 remaining stun ticks.
     const stun = p.stunUntil > tick ? p.stunUntil-tick : 0;
@@ -66,7 +66,7 @@ function decodeFrame(data, rules, info, names) {
     const id = view.getUint16(at), bits = view.getUint16(at + 8);
     const cue = view.getUint16(at+10);
     const player = {stunUntil:cue>>10 ? tick+(cue>>10) : 0, aim:(cue & 511)-1, spraying:Boolean(cue & 512), id, nickname:names[id], x:view.getUint16(at + 2), y:view.getUint16(at + 4),
-      hp:view.getUint16(at + 6), mode:frameModes[bits & 3], online:Boolean(bits & 4),
+      hp:view.getUint16(at + 6), mode:frameModes[bits & 3], online:Boolean(bits & 4), hair:bits & 8 ? 2 : 0,
       walkFrame:bits >> 4 & 7, augment:rules.augments[(bits >> 8) - 1]?.id ?? ''};
     // Only the owner needs a confirmed request number.
     if (id === self) player.seq = view.getUint32(7);

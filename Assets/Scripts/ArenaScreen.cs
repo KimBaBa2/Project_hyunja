@@ -27,7 +27,7 @@ namespace Hyunja
 
     [Serializable] internal class Fighter
     {
-        public int id = 0, x = 0, y = 0, hp = 0, walkFrame = 0;
+        public int id = 0, x = 0, y = 0, hp = 0, walkFrame = 0, hair = 0;
         public string mode = "", augment = "", nickname = "";
         public int aim = -1, stunUntil = 0;
         public bool spraying;
@@ -102,7 +102,7 @@ namespace Hyunja
         ArenaFeed feed;
         Welcome room;
         BattleState state;
-        Texture2D qr, sage, attack, dustSheet, thrust, background;
+        Texture2D qr, sage, sorim, hair2, attack, dustSheet, thrust, background;
         const float DustSeconds = 0.3f;
         readonly List<(Vector2 center, double start)> dust = new();
         AugmentOption fist;
@@ -149,6 +149,8 @@ namespace Hyunja
             background = LoadSheet("BG.png");
             background.filterMode = FilterMode.Bilinear;
             sage = LoadSheet("Sage.png");
+            sorim = LoadSheet("Abata_run_sorim_1.png");
+            hair2 = LoadSheet("Hair_run_sorim_2_2.png");
             attack = LoadSheet("Attack.png");
             dustSheet = LoadSheet("FootDust.png");
             thrust = LoadSheet("Thrust.png");
@@ -162,6 +164,8 @@ namespace Hyunja
             feed = null;
             if (background) Destroy(background);
             if (sage) Destroy(sage);
+            if (sorim) Destroy(sorim);
+            if (hair2) Destroy(hair2);
             if (attack) Destroy(attack);
             if (dustSheet) Destroy(dustSheet);
             dust.Clear();
@@ -679,7 +683,7 @@ namespace Hyunja
             string detail = state.bots > 0 ? $"봇 {state.bots}명 포함" : "연결됨";
             Label(875, 63, 520, $"{count}    ·    {detail}", 24, Mint, TextAnchor.MiddleRight);
             Box(44, 150, 1008, 700, Panel);
-            Label(67, 162, 440, state.phase == "selection" ? (state.round == 0 ? "문파 선택" : $"카드 선택 {state.round}/6") + $" · {state.remaining}초" : $"진행 {state.tick * room.rules.tickMs / 1000}초", 17, Dim);
+            Label(67, 162, 440, state.phase == "custom" ? $"외형 변경 · {state.remaining}초" : state.phase == "selection" ? (state.round == 0 ? "문파 선택" : $"카드 선택 {state.round}/6") + $" · {state.remaining}초" : $"진행 {state.tick * room.rules.tickMs / 1000}초", 17, Dim);
             Label(824, 162, 70, "공격", 17, Red);
             Label(900, 162, 70, "수비", 17, Mint);
             Label(976, 162, 70, "회피", 17, Blue);
@@ -735,8 +739,11 @@ namespace Hyunja
                     GUI.color = new Color(2.8f, 2.5f, 2.2f, 1f);
                 }
                 if (!struck && p.mode == "evade") GUI.color = new Color(1f, 1f, 1f, .45f);
-                GUI.DrawTextureWithTexCoords(new Rect(x-r, y-r, 2*r, 2*r), sage,
-                    new Rect(pose.walkFrame / 6f, 0, 1f / 6f, 1));
+                var bounds = new Rect(x-r, y-r, 2*r, 2*r);
+                var uv = new Rect(pose.walkFrame / 6f, 0, 1f / 6f, 1);
+                bool isSorim = p.augment == "shaolin";
+                GUI.DrawTextureWithTexCoords(bounds, isSorim ? sorim : sage, uv);
+                if (isSorim && p.hair == 2) GUI.DrawTextureWithTexCoords(bounds, hair2, uv);
                 GUI.color = Color.white;
                 if (p.hp <= 0) continue;
                 if (p.stunUntil > state.tick)

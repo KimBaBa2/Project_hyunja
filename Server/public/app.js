@@ -12,6 +12,19 @@ background.src = '/BG.webp';
 const sage = new Image();
 sage.onload = draw;
 sage.src = '/sage.png';
+const sorim = new Image(), hair2 = new Image();
+sorim.onload = hair2.onload = draw;
+sorim.src = '/Abata_run_sorim_1.png';
+hair2.src = '/Hair_run_sorim_2_2.png';
+
+if (!wall) {
+  for (const option of document.querySelectorAll('[data-hair]')) {
+    option.onclick = () => {
+      if (frame?.phase === 'custom' && ws.readyState === WebSocket.OPEN)
+        ws.send(JSON.stringify({type:'custom', hair:Number(option.dataset.hair)}));
+    };
+  }
+}
 const attack = new Image();
 attack.onload = draw;
 attack.src = '/attack.png';
@@ -640,12 +653,16 @@ function draw() {
     }
     ctx.save();
     if (!impact && p.mode === 'evade') ctx.globalAlpha = 0.45;
-    if (sage.naturalWidth) {
+    const body = p.augment === 'shaolin' && sorim.naturalWidth ? sorim : sage;
+    if (body.naturalWidth) {
       ctx.imageSmoothingEnabled = false;
       const size = Math.round(r * 2);
       if (impact) ctx.filter = 'brightness(3) saturate(0.4)';
-      ctx.drawImage(sage, (impact?.pose ?? p.walkFrame ?? 0) * 32, 0, 32, 32,
-        Math.round(x-r), Math.round(y-r), size, size);
+      const sx = (impact?.pose ?? p.walkFrame ?? 0) * 32;
+      const dx = Math.round(x-r), dy = Math.round(y-r);
+      ctx.drawImage(body, sx, 0, 32, 32, dx, dy, size, size);
+      if (body === sorim && p.hair === 2 && hair2.naturalWidth)
+        ctx.drawImage(hair2, sx, 0, 32, 32, dx, dy, size, size);
       if (impact) ctx.filter = 'none';
     } else {
       ctx.beginPath(); ctx.arc(x,y,r,0,2*Math.PI); ctx.fillStyle = impact ? '#fff' : color; ctx.fill();
@@ -929,6 +946,7 @@ function update(state) {
     document.querySelector('.arena').hidden = lobby;
     document.querySelector('.vitals').hidden = lobby;
   }
+  if (!wall) $('appearance').hidden = true;
   if (lobby) {
     if (!wall && !previous && state.editable && !state.registered && !$('nickname').value) restoreName();
     showLobby(state);
@@ -940,7 +958,8 @@ function update(state) {
   const focus = wall ? null : state.players.find(p => p.id === id);
   const count = wall ? state.players.filter(p => p.hp && p.augment).length : 0;
   const selecting = state.phase === 'selection';
-  label('tick', selecting ? (state.round ? state.round+'/6회 · 확정 '+state.picked+'명' : wall ? '문파 확정 ' + count + '명' : '전투 준비') + ' · ' + state.remaining + '초' : '진행 ' + Math.floor(state.tick * rules.tickMs / 1000) + '초' +
+  const custom = state.phase === 'custom';
+  label('tick', custom ? '외형 변경 · '+state.remaining+'초' : selecting ? (state.round ? state.round+'/6회 · 확정 '+state.picked+'명' : wall ? '문파 확정 ' + count + '명' : '전투 준비') + ' · ' + state.remaining + '초' : '진행 ' + Math.floor(state.tick * rules.tickMs / 1000) + '초' +
     (count ? ' · 문파 ' + count + '명' : ''));
   label('count', '생존 ' + state.alive + ' / ' + state.count + '명');
   label('notice', !wall && !state.watching && !state.result ?
@@ -965,6 +984,20 @@ function update(state) {
       if (active || canAugment) enable(false);
       showRecord(state, previous);
     } else {
+      if (custom) {
+        enable(false);
+        const editable = focus?.augment === 'shaolin';
+        document.querySelector('.controls').hidden = true;
+        $('appearance').hidden = false;
+        $('hairOptions').hidden = !editable;
+        label('appearanceTitle', editable ? '소림 · 머리 선택' : '전투 시작 대기');
+        label('appearanceTime', state.remaining+'초');
+        label('appearanceHint', editable ? '시간이 끝나면 선택한 모습으로 전투를 시작합니다.' : '현재 문파의 외형은 그대로 유지됩니다.');
+        for (const option of $('hairOptions').children)
+          option.setAttribute('aria-pressed', String(Number(option.dataset.hair) === focus?.hair));
+        draw();
+        return;
+      }
       if(selecting && state.round){
         enable(false,state.cards.length<state.round);
         cardPicker(state,previous);
