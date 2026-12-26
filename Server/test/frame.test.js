@@ -9,6 +9,28 @@ import { peer, ticket } from '../tools/peer.js';
 
 const {encodeFrame, decodeFrame} = globalThis.battleFrame;
 
+test('H09 uses two bits per fighter and blade without growing a 150-player frame',()=>{
+  const m=new Match({fullRoster:true});
+  m.fillWithBots(300);
+  const state=m.snapshot();
+  const plain=state.players.map(p=>({...p,shield:31,reach:204.7,width:204.7,hidden:true,impact:10}));
+  const blades=plain.map((p,i)=>({from:p.id,x:123,y:456,tick:state.tick,angle:-45,
+    reach:72,width:1638.3,strong:true,...(i%4===0&&{followUp:true})}));
+  const size=encodeFrame({...state,players:plain,swings:blades},m.players[0],RULES).byteLength;
+  state.players=plain.map((p,i)=>({...p,augment:RULES.augments[i%3].id,force:i%4}));
+  state.swings=blades.map((s,i)=>i%4?{...s,force:4-i%4}:s);
+  const bytes=encodeFrame(state,m.players[0],RULES);
+  assert.equal(state.players.length,150);
+  assert.equal(bytes.byteLength,size);
+  const view=decodeFrame(bytes,RULES,{},{});
+  assert.deepEqual(view.swings,state.swings);
+  for(const [i,p] of view.players.entries()){
+    assert.equal(p.force??0,i%4);
+    for(const key of ['augment','impact','hidden','shield','width','reach'])
+      assert.equal(p[key],state.players[i][key]);
+  }
+});
+
 test('Sword Veil uses two bytes plus four per parry, even for the last visible player',()=>{
   const m=new Match();
   for(let i=0;i<16;i++)m.join({id:300+i});

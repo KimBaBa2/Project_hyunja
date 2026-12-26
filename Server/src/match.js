@@ -278,6 +278,7 @@ export class Match {
   snapshot() {
     const players = this.players.map(p => ({
       id:p.id, nickname:p.nickname, x:Math.round(p.x), y:Math.round(p.y), hp:p.hp, impact:p.impact, mode:p.mode, augment:p.augment, hair:p.hair ?? 0, online:p.online, seq:p.seq,
+      ...(p.hp && !this.result && p.charged>this.tick && p.stored && {force:p.stored}),
       aim:p.punch ? (Math.round(Math.atan2(p.punch.y,p.punch.x)*180/Math.PI)+360)%360 : -1,
       ...(p.cards.length?{reach:p.augment==='shaolin'?(p.punch?36*fx.length(p):p.punchSize?.r||108):
         p.augment==='tang'?(p.sprayUntil>this.tick?p.sprayRadius:36*fx.range(p)):36*fx.reach(p),

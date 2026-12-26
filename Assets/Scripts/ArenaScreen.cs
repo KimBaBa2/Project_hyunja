@@ -29,7 +29,7 @@ namespace Hyunja
     {
         public int id = 0, x = 0, y = 0, hp = 0, impact = 0, walkFrame = 0, hair = 0;
         public string mode = "", augment = "", nickname = "";
-        public int aim = -1, stunUntil = 0;
+        public int aim = -1, stunUntil = 0, force = 0;
         public float reach = 0, width = 0;
         public bool hidden = false;
         public bool spraying;
@@ -41,6 +41,7 @@ namespace Hyunja
         public int from = 0, tick = 0, x = 0, y = 0;
         public float angle = 0;
         public bool thrust, strong, followUp;
+        public int force;
         public float reach, width;
     }
 
@@ -119,7 +120,10 @@ namespace Hyunja
         BattleState state;
         Texture2D qr, characters, attack, attackStrong, dustSheet, thrust, background;
         Texture2D skillFist, skillGold, skillMint, skillWall, skillFan, skillRain, skillInk, skillPlum, skillPlumBlink;
-        Texture2D veilBack, veilFront, parry;
+        Texture2D veilBack, veilFront, parry, forceStack, forceCombo;
+        const int ForceFrames = 33;
+        readonly Dictionary<int, double[]> forceMarks = new();
+        readonly List<(Swing blade, double start)> forceCombos = new();
         // HU1 leaves the snapshot after eight ticks. Keep its original line through the petal tail.
         readonly List<Hazard> inkSlashes = new();
         const int InkFrames = 73;
@@ -295,6 +299,8 @@ namespace Hyunja
             veilBack = LoadSheet("SkillVeilBack.png");
             veilFront = LoadSheet("SkillVeilFront.png");
             parry = LoadSheet("SkillParry.png");
+            forceStack = LoadSheet("SkillForceStack.png");
+            forceCombo = LoadSheet("SkillForceCombo.png");
             feed = new ArenaFeed(new Uri("ws://127.0.0.1:8788/screen"));
             font = Font.CreateDynamicFontFromOSFont(new[] {"Malgun Gothic", "Apple SD Gothic Neo", "Arial"}, 20);
         }
@@ -324,6 +330,8 @@ namespace Hyunja
             if (veilBack) Destroy(veilBack);
             if (veilFront) Destroy(veilFront);
             if (parry) Destroy(parry);
+            if (forceStack) Destroy(forceStack);
+            if (forceCombo) Destroy(forceCombo);
             ResetEffects();
             fighters.Clear();
             if (qr) Destroy(qr);
@@ -341,6 +349,9 @@ namespace Hyunja
         {
             // A hidden Game view can stop repainting while snapshots keep arriving.
             double now = Time.unscaledTimeAsDouble;
+            for (int i = forceCombos.Count - 1; i >= 0; i--)
+                if ((now - forceCombos[i].start) * 30 >= ForceFrames) forceCombos.RemoveAt(i);
+
             for (int i = slashes.Count - 1; i >= 0; i--)
                 if (now - slashes[i].start >= SlashSeconds) slashes.RemoveAt(i);
 
@@ -455,6 +466,8 @@ namespace Hyunja
             inkSlashes.Clear();
             flurries.Clear();
             slashes.Clear();
+            forceCombos.Clear();
+            forceMarks.Clear();
             impacts.Clear();
             sources.Clear();
             motions.Clear();
@@ -495,6 +508,15 @@ namespace Hyunja
                         inkSlashes.Add(cue);
             }
 
+            // An initial snapshot restores mature blossoms. Only animate newly gained stacks.
+            foreach (var p in next.players)
+            {
+                if (p.force == 0) { forceMarks.Remove(p.id); continue; }
+                if (!forceMarks.TryGetValue(p.id, out var starts))
+                    forceMarks[p.id] = starts = new double[3];
+                int held = !transition && fighters.TryGetValue(p.id, out var prev) ? prev.force : 0;
+                for (int i = held; i < p.force; i++) starts[i] = transition ? now - 1 : now;
+            }
             receivedAt = now;
             fighters.Clear();
             foreach (var p in next.players) fighters[p.id] = p;
@@ -516,7 +538,9 @@ namespace Hyunja
                 }
                 if (swing.thrust) continue;
                 float age = (next.tick - swing.tick) * room.rules.tickMs / 1000f;
-                if (age < SlashSeconds)
+                if (swing.force > 0)
+                    forceCombos.Add((swing, now - age));
+                else if (age < SlashSeconds)
                     slashes.Add((new Vector2(swing.x, swing.y), swing.angle, now - age, swing.reach, swing.strong));
             }
 
@@ -575,11 +599,12 @@ namespace Hyunja
         // Sheets are shared with the canvas client. Anchor at the graph's feet or shoulder,
         // and select a frame directly from the server clock so reconnects cannot retrigger it.
         static void SkillFrame(Texture2D sheet, int columns, int rows, int index, Vector2 center,
-            float width, float pivotX, float pivotY, float angle, float opacity)
+            float width, float pivotX, float pivotY, float angle, float opacity, bool mirror = false)
         {
             if (index < 0 || index >= columns * rows) return;
             var saved = GUI.matrix;
             if (angle != 0) GUIUtility.RotateAroundPivot(angle, center);
+            if (mirror) GUIUtility.ScaleAroundPivot(new Vector2(-1, 1), center);
             float height = width * sheet.height * columns / (sheet.width * rows);
             var rect = new Rect(center.x - width * pivotX, center.y - height * pivotY, width, height);
             var uv = new Rect(index % columns / (float)columns, (rows - 1 - index / columns) / (float)rows,
@@ -588,6 +613,29 @@ namespace Hyunja
             GUI.DrawTextureWithTexCoords(rect, sheet, uv);
             GUI.color = Color.white;
             GUI.matrix = saved;
+        }
+
+        // The 22-unit stack and 36-unit combo graphs use the same center and face left.
+        void DrawForceCombos(bool dense, float r)
+        {
+            foreach (var (blade, start) in forceCombos)
+            {
+                int i = (int)((Time.unscaledTimeAsDouble - start) * 30);
+                if (i >= ForceFrames) continue;
+                var center = dense && markers.TryGetValue(blade.from, out var mark)
+                    ? mark : ScreenPoint(blade.x, blade.y);
+                bool right = Mathf.Abs(blade.angle) <= 90;
+                SkillFrame(forceCombo, 11, 9, (blade.force-1)*ForceFrames+i, center, 7.2f*r, .5f, .5f,
+                    right ? blade.angle : blade.angle+180, compact ? .82f : 1, right);
+            }
+        }
+
+        float ForceGap(Fighter p)
+        {
+            if (p.force > 0) return 16;
+            foreach (var combo in forceCombos)
+                if (combo.blade.from == p.id) return 16;
+            return 0;
         }
 
         void DrawVeils(bool dense, bool front)
@@ -940,14 +988,15 @@ namespace Hyunja
                 if (option.id == p.augment) augment = option.name;
             text.fontSize = 15;
             float width = text.CalcSize(new GUIContent(tag)).x + 8;
-            var top = new Rect(Mathf.Clamp(x-width/2, 68, 1028-width), y-67, width, 36);
+            float head = y-ForceGap(p);
+            var top = new Rect(Mathf.Clamp(x-width/2, 68, 1028-width), head-67, width, 36);
             var bottom = new Rect(x-36, y+24, 72, augment.Length == 0 ? 19 : 40);
             if (LabelFits(top) && LabelFits(bottom))
             {
                 occupied.Add(top);
                 occupied.Add(bottom);
-                BattleText(top.x, y-54, width, tag, 15, Color.white);
-                BattleText(x-40, y-71, 80, p.hp.ToString(), 14, color);
+                BattleText(top.x, head-54, width, tag, 15, Color.white);
+                BattleText(x-40, head-71, 80, p.hp.ToString(), 14, color);
                 BattleText(x-50, y+19, 100, mode, 15, color);
                 if (augment.Length > 0) BattleText(x-38, y+41, 76, augment, 15, Gold);
                 return;
@@ -1342,6 +1391,7 @@ namespace Hyunja
                 DrawCrowdLinks();
                 lighting.DrawShadows();
             }
+            DrawForceCombos(dense, crowded ? 16 : 19);
             DrawVeils(dense, false);
             lighting.DrawBodies();
             DrawVeils(dense, true);
@@ -1373,6 +1423,13 @@ namespace Hyunja
                     y = mark.y;
                 }
                 int r = crowded ? 16 : 19;
+                if (forceMarks.TryGetValue(p.id, out var starts))
+                    for (int i = 0; i < p.force; i++)
+                    {
+                        int frame = Mathf.Min(19, (int)((Time.unscaledTimeAsDouble-starts[i])*30));
+                        SkillFrame(forceStack, 10, 6, 20*i+frame, new Vector2(x,y), 4.4f*r,
+                            .5f, .5f, 0, 1, facingRight.Contains(p.id));
+                    }
                 if (p.stunUntil > state.tick)
                 {
                     mode = "기절";
@@ -1383,10 +1440,11 @@ namespace Hyunja
                 if (state.alive > DetailLimit) continue;
                 if (crowded && hasAugment)
                     Box(x+r-4, y-r, 5, 5, p.augment == "hwasan" ? Red : p.augment == "shaolin" ? Gold : Mint);
-                Box(x-r-5, y-r-11, 2*r+10, 7, Navy);
-                Box(x-r-4, y-r-10, (2*r+8)*p.hp / (float)room.rules.maxHp, 5, color);
+                float head = y-r-ForceGap(p);
+                Box(x-r-5, head-11, 2*r+10, 7, Navy);
+                Box(x-r-4, head-10, (2*r+8)*p.hp / (float)room.rules.maxHp, 5, color);
                 if (crowded)
-                    DrawNumber(p.id, x, y-r-33);
+                    DrawNumber(p.id, x, head-33);
                 else
                     FighterLabel(p, x, y, mode, color);
             }
