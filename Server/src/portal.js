@@ -1,17 +1,27 @@
+import { createHmac } from 'node:crypto';
 import { portalSigner } from './portal-sign.js';
 
 export const portalUrl = 'https://hyunja-arena.gywkd77.chatgpt.site';
 
-export async function createPortal(sign, request = fetch) {
+// The process secret stays on the PC. The private relay receives only a rotating proof.
+export function hostGrant(secret, now = Date.now()) {
+  return createHmac('sha256',Buffer.from(secret,'hex'))
+    .update('hyunja-host-v1:'+Math.floor(now/30000)).digest('hex');
+}
+
+export async function createPortal(sign, request = fetch, adminCode, report = () => {}) {
   const start = Date.now();
   sign ??= await portalSigner();
   if (!sign) return;
-  let announced = false, admin = false;
+  let paused = false, announced = false, admin = false;
   let url, mode, timer, seq = 0, stopped = false, failed = false;
 
   async function publish() {
     const current = ++seq;
-    const body = JSON.stringify({start,seq:current,url,mode,signedAt:Date.now(),...(admin ? {admin:true} : {})});
+    const signedAt = Date.now();
+    const access = admin && adminCode && mode !== 'offline'
+      ? {admin:true,grant:hostGrant(adminCode,signedAt)} : {};
+    const body = JSON.stringify({start,seq:current,url,mode,signedAt,...access});
     let status;
     try {
       const signature = await sign(body);
@@ -26,16 +36,19 @@ export async function createPortal(sign, request = fetch) {
     } catch { /* Retry on the next heartbeat without logging credentials. */ }
 
     // Changes can overtake a slow heartbeat. Only the newest response matters.
-    if (current !== seq || stopped) return;
+    if (current !== seq || stopped || paused) return;
     if (status === 409) {
       stopped = true;
       clearInterval(timer);
-      console.warn('다른 서버가 고정 QR을 사용 중입니다. 이 경기에는 직통 주소를 사용하세요.');
+      report('superseded');
+      console.warn('다른 서버가 고정 QR을 사용 중입니다.');
     } else if (status === 200 || status === 204) {
+      report('connected');
       if (failed || !announced) console.log('고정 QR 홈페이지 연결 완료', portalUrl);
       announced = true;
       failed = false;
     } else if (!failed) {
+      report('retrying');
       failed = true;
       console.warn(status === 503 ? '인터넷 대기실 연결 대기 중. 10초마다 다시 확인합니다.' :
         '홈페이지 등록 실패. 10초마다 다시 시도합니다. 공용 화면의 직통 주소를 사용하세요.');
@@ -43,10 +56,20 @@ export async function createPortal(sign, request = fetch) {
   }
 
   return {
+    pause() {
+      if (paused || stopped) return;
+      paused = true;
+      clearInterval(timer);
+      timer = undefined;
+      mode = 'offline';
+      report('retrying');
+      if (url) return publish();
+    },
+    resume() { paused = false; },
     update(nextUrl, state, managed = false) {
       admin = managed;
       const nextMode = state.standby ? 'standby' : state.result ? 'result' : state.canJoin ? 'join' : 'watch';
-      if (stopped || (nextUrl === url && nextMode === mode)) return;
+      if (paused || stopped || (nextUrl === url && nextMode === mode)) return;
       url = nextUrl;
       mode = nextMode;
       if (!timer) timer = setInterval(publish, 10000);

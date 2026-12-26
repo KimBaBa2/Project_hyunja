@@ -33,7 +33,8 @@ async function update(request, env) {
   if (![start,seq,signedAt].every(Number.isSafeInteger) || start <= 0 || start > signedAt ||
       seq < 1 || Math.abs(now-signedAt) > ttl ||
       !['join','watch','result','offline','standby'].includes(mode) ||
-      (mode === 'standby' && data.admin !== true) || !allowed(url,env.ARENA_ORIGIN)) return empty(400);
+      (mode === 'standby' && data.admin !== true) ||
+      (data.admin && mode !== 'offline' && !/^[a-f0-9]{64}$/.test(data.grant || '')) || !allowed(url,env.ARENA_ORIGIN)) return empty(400);
   // A delayed heartbeat or shutdown must never replace a newer session.
   for (let attempt = 0; attempt < 3; attempt++) {
     const item = await env.BUCKET.get(key);
@@ -50,55 +51,50 @@ async function update(request, env) {
       } catch { return empty(503); }
     }
     const onlyIf = item ? {etagMatches:item.etag} : {etagDoesNotMatch:'*'};
-    const state = {start,seq,url:mode === 'offline' ? null : url,mode,admin:data.admin === true,expires:now + ttl};
+    const state = {start,seq,url:mode === 'offline' ? null : url,mode,
+      grant:data.admin === true && mode !== 'offline' ? data.grant : null,expires:now + ttl};
     if (await env.BUCKET.put(key,JSON.stringify(state),{onlyIf})) return empty(204);
   }
   return empty(409);
 }
 
 // Only the signed PC endpoint can receive host requests. Never persist the roster in R2.
-function hostCookie(value) {
-  return {'set-cookie':'__Secure-hyunja-host='+value+'; Path=/api/admin; Secure; HttpOnly; SameSite=Strict; Max-Age='+(value ? 21600 : 0)};
-}
-
 async function manage(request,env) {
-  const reply = (status, data = {}, extra = {}) => Response.json(data,{status,headers:{...headers,...extra}});
   if (request.method !== 'POST') return empty(405);
   if (request.headers.get('origin') !== new URL(request.url).origin ||
       request.headers.get('content-type') !== 'application/json') return empty(403);
+  // Sites Dispatch authenticates visitors. Never trust an email or role from the JSON payload.
+  const uid = request.headers.get('oai-authenticated-user-id');
+  const email = request.headers.get('oai-authenticated-user-email');
+  if (!uid || !email) return empty(401);
+  if (!env.ARENA_OWNER_EMAIL || email.toLowerCase() !== env.ARENA_OWNER_EMAIL) return empty(403);
   if (Number(request.headers.get('content-length') || Infinity)>512) return empty(413);
   let input;
   try { input = await request.json(); } catch { return empty(400); }
   const {action,round,required} = input || {};
-  if (action === 'logout') return reply(200,{},hostCookie(''));
-  if (!['login','status','open','start','next'].includes(action)) return empty(400);
-  const login = action === 'login';
-  const payload = {action:login ? 'status' : action};
-  if (payload.action !== 'status') {
+  if (!['status','open','start','next','close'].includes(action)) return empty(400);
+  const payload = {action};
+  if (action !== 'status') {
     if (typeof round !== 'string' || !round || round.length>100) return empty(400);
     payload.round = round;
-    if (action !== 'start') {
+    if (action === 'open' || action === 'next') {
       if (!Number.isInteger(required) || required < 2 || required > 150) return empty(400);
       payload.required = required;
     }
   }
   const item = await env.BUCKET.get(key);
   const match = item && await item.json();
-  if (!match?.admin || match.expires <= Date.now() || !allowed(match.url,env.ARENA_ORIGIN)) return empty(503);
-  const cookie = /(?:^|;\s*)__Secure-hyunja-host=(\d+)\.([0-9a-f]{20})(?:;|$)/.exec(request.headers.get('cookie') || '');
-  const code = login ? input.code : Number(cookie?.[1]) === match.start ? cookie[2] : null;
-  if (typeof code !== 'string' || !/^[0-9a-f]{20}$/.test(code)) return reply(401,{},hostCookie(''));
+  if (!match?.grant || match.expires <= Date.now() || !allowed(match.url,env.ARENA_ORIGIN)) return empty(503);
   try {
     const upstream = await fetch(new URL('/host',match.url).href,{
       method:'POST',redirect:'error',signal:AbortSignal.timeout(5000),
-      headers:{'Content-Type':'application/json',Authorization:'Bearer '+code},
+      headers:{'Content-Type':'application/json',Authorization:'Bearer '+match.grant},
       body:JSON.stringify(payload)
     });
-    if (upstream.status === 401) return reply(401,{},hostCookie(''));
     if (upstream.status !== 200) return empty([400,409,429].includes(upstream.status) ? upstream.status : 502);
     const state = await upstream.json();
     if (typeof state.round !== 'string' || !Array.isArray(state.roster)) return empty(502);
-    return reply(200,state,login ? hostCookie(match.start+'.'+code) : {});
+    return Response.json(state,{headers});
   } catch { return empty(502); }
 }
 

@@ -12,25 +12,23 @@
 <body>
   <header>
     <a class="brand" href="/" aria-label="현자 배틀로얄 홈"><b aria-hidden="true">賢</b>현자 배틀로얄</a>
-    <nav><a href="/">참가 화면</a><button id="logout" hidden>로그아웃</button></nav>
+    <nav><a href="/">참가 화면</a><a href="/signout-with-chatgpt?return_to=%2Fadmin" target="_top" id="logout" hidden>로그아웃</a></nav>
   </header>
   <main>
     <section class="card" id="console">
       <div class="heading"><h1>경기 관리</h1><span id="phase">진행자 전용</span></div>
       <p id="message" role="status">PC 서버를 확인하고 있습니다.</p>
-      <form id="login" hidden>
-        <label for="code">진행자 코드</label>
-        <input id="code" type="password" placeholder="PC에 표시된 코드 20자리" spellcheck="false" autocomplete="off" maxlength="40" required>
-        <button type="submit" class="primary">관리자 로그인</button>
-        <aside><h2>경기를 열려면</h2>
+      <div id="login" hidden>
+        <a class="primary" id="signin" href="/signin-with-chatgpt?return_to=%2Fadmin" target="_top">ChatGPT로 로그인</a>
+        <aside><h2>경기를 여는 순서</h2>
           <ol>
-            <li>진행자 PC에서 <b>Run-Admin.cmd</b>를 실행하세요.</li>
-            <li>고정 QR 연결이 완료되면 터미널의 진행자 코드를 위에 입력하세요.</li>
-            <li>시작에 필요한 인원을 정하고 대기실을 여세요.</li>
+            <li>행사장 PC에서 Windows에 로그인하세요. 게임 서버가 자동으로 대기합니다.</li>
+            <li>이 페이지에서 진행자 계정으로 로그인하세요.</li>
+            <li>최소 인원을 확인하고 <b>방 개설</b>을 누르세요. 참가자에게는 고정 QR을 공유하세요.</li>
           </ol>
-          <p>경기 중에는 PC 서버를 켜 두세요. 참가자에게는 참가 QR만 공유하세요.</p>
+          <p>게임 중에는 진행자 PC가 절전 상태에 들어가지 않게 해 주세요.</p>
         </aside>
-      </form>
+      </div>
       <div id="panel" hidden>
         <div id="stats">
           <div>참가 확정<strong id="count"></strong></div>
@@ -45,6 +43,7 @@
         </div>
         <p id="hint"></p>
         <button id="command" class="primary"></button>
+        <button id="endRoom" hidden>방 닫기</button>
         <div id="attendees" hidden>
           <h2>참가자 명단</h2>
           <p id="empty">닉네임을 저장한 참가자가 여기에 표시됩니다.</p>

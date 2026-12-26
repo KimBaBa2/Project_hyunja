@@ -1339,13 +1339,13 @@ function showWall(state) {
   const waiting = state.phase === 'waiting' && !state.standby;
   $('invite').hidden = !!state.result;
   $('closed').hidden = !state.result;
-  $('next').hidden = !state.result;
+  $('next').hidden = !roomKey || !state.result;
   $('fill').hidden = !allowBots || !waiting || state.count === rules.capacity;
   $('botSetup').hidden = !allowBots || !waiting || state.bots !== rules.capacity;
   if ($('botSetup').hidden && $('botDialog').open) $('botDialog').close();
   label('bots',state.bots ? '봇 ' + state.bots + '명 포함' : '');
-  $('start').hidden = !waiting;
-  $('start').disabled = !waiting || state.count < state.required;
+  $('start').hidden = !roomKey || !waiting;
+  $('start').disabled = !roomKey || !waiting || state.count < state.required;
   label('start', state.count < state.required ? state.required + '명 모이면 시작 가능' : '게임 시작');
   label('spectators', '관전 ' + state.spectators + '명');
   $('link').hidden = !!state.standby;
@@ -1626,7 +1626,7 @@ function connect() {
       return;
     }
     const reason = {
-      4001:'다른 탭에서 참가 중입니다', 4002:'전장 정원이 찼습니다'
+      4001:'다른 탭에서 참가 중입니다', 4002:'전장 정원이 찼습니다', 4005:'대기실이 닫혔습니다. 새 경기에는 QR로 다시 참가하세요.'
     }[event.code];
     if (reason) {
       stopped = true;

@@ -8,7 +8,7 @@ import { Match, RULES } from './match.js';
 import {ultimate} from './effects.js';
 import { cards } from './cards.js';
 import { Room } from './room.js';
-import { handleHost, hostStatus } from './admin.js';
+import { createHostHandler, hostStatus } from './admin.js';
 import { portalUrl } from './portal.js';
 import '../public/frame.js';
 
@@ -54,15 +54,19 @@ async function listen(server, port) {
 
 export async function serve({port = 8787, screenPort = 8788, publicOrigin, openTunnel, portal,
     adminCode, standby = false, fullRoster = standby, match = new Match({fullRoster})} = {}) {
-  if ((standby || adminCode !== undefined) && (typeof adminCode !== 'string' || !/^[0-9a-f]{20}$/.test(adminCode)))
-    throw new Error('관리자 코드가 필요합니다.');
+  if ((standby || adminCode !== undefined) && (typeof adminCode !== 'string' || !/^[0-9a-f]{64}$/.test(adminCode)))
+    throw new Error('서버 인증 키가 필요합니다.');
   const allowBots = match.fullRoster && !adminCode && !publicOrigin && !openTunnel;
   // Only previously issued links can lead to a fresh session. Never forward old sockets.
   const retired = new Set();
-  const lobbyId = randomBytes(12).toString('hex');
+  const host = adminCode && createHostHandler(adminCode,manage);
+  let lobbyId = randomBytes(12).toString('hex');
   let key, path, adminRound, rotating = false;
   let room = new Room(match);
   const connections = new Map();
+  // Space for one observer per player. Keep confirmed seats even during a disconnect.
+  const phoneLimit = RULES.capacity * 2, screenLimit = 8;
+  let screens = 0;
   const sockets = new WebSocketServer({noServer: true, maxPayload: 512, perMessageDeflate: false});
   let origin, qr, timer, heartbeat;
 
@@ -84,18 +88,26 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
     return state;
   }
 
-  async function nextRound(expectedKey, required = match.required) {
-    if (rotating || !match.result || expectedKey !== key) return false;
+  async function nextRound(expectedKey, required = match.required, closing = false) {
+    if (rotating || standby || expectedKey !== key || (!match.result && !(closing && room.waiting))) return false;
     rotating = true;
     try {
       await invite();
+      if (closing) {
+        standby = true;
+        retired.clear();
+        lobbyId = randomBytes(12).toString('hex');
+      }
       match = new Match({fullRoster:required === RULES.capacity});
       match.required = required;
       connections.clear();
       room = new Room(match);
       portal?.update(origin + path, snapshot(), !!adminCode);
       // A new socket also renews the Unity welcome/QR. Old inputs lose ownership first.
-      for (const ws of sockets.clients) ws.close(ws.member ? 4003 : 4004, 'New round');
+      for (const ws of sockets.clients) {
+        if (closing && ws.member) ws.close(4005, 'Room closed');
+        else ws.close(ws.member ? 4003 : 4004, 'New round');
+      }
       return true;
     } finally {
       rotating = false;
@@ -112,10 +124,10 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
       adminRound = randomBytes(12).toString('hex');
       broadcast();
     } else if (action === 'start') {
-      if (standby || !room.start(performance.now())) return null;
+      if (standby || match.result || !room.start(performance.now())) return null;
       broadcast();
-    } else if (action === 'next') {
-      if (!await nextRound(key,required)) return null;
+    } else if (action === 'next' || action === 'close') {
+      if (!await nextRound(key,required,action === 'close')) return null;
     }
     return hostStatus(adminRound,snapshot());
   }
@@ -132,7 +144,7 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
       if (req.url === '/host-ready' && req.method === 'GET')
         return res.writeHead(200,{'Content-Type':'text/plain'}).end('ready');
       if (req.url === '/host')
-        return handleHost(req,res,adminCode,manage).catch(() => res.writeHead(500).end());
+        return host(req,res).catch(() => res.writeHead(500).end());
       if (standby) return res.writeHead(404).end('Waiting for the host.');
     }
     if (!screen && qr && req.method === 'GET' && req.headers.host === expectedHost && retired.has(req.url)) {
@@ -177,14 +189,37 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
         : !standby && origin && req.url === path + '/play' && token && req.headers.origin === origin &&
           req.headers.host === new URL(origin).host;
       if (!qr || !allowed) return socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+      const refuse = () => socket.end('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n');
+      if (screen) {
+        if (screens >= screenLimit) return refuse();
+      } else {
+        // Include sockets closing after a replacement but leave room for a full reconnect.
+        if (sockets.clients.size >= phoneLimit + RULES.capacity + screenLimit) return refuse();
+        const existing = room.members.get(token);
+        if (!existing?.nickname && !existing?.online) {
+          const disconnected = room.roster.reduce((n,m) => m.online ? n : n+1,0);
+          if (connections.size + disconnected >= phoneLimit) return refuse();
+        }
+        // Discard only inactive, unregistered sessions when their pool fills.
+        if (!existing && room.members.size >= phoneLimit) {
+          for (const [id,member] of room.members) {
+            if (member.online || member.nickname) continue;
+            room.members.delete(id);
+            break;
+          }
+        }
+      }
       sockets.handleUpgrade(req, socket, head, ws => {
         ws.on('error', () => ws.terminate());
         ws.on('pong', () => { ws.active = true; });
         ws.active = true;
         if (screen) {
-          send(ws, {type:'welcome', key, qr, url:origin + path, rules:RULES, allowBots,
+          screens++;
+          ws.once('close', () => { screens--; });
+          send(ws, {type:'welcome', key:adminCode ? undefined : key, qr, url:origin + path, rules:RULES, allowBots,
             botCards:allowBots ? cards.map(({id,name,sect,round}) => ({id,name,sect,round})) : undefined});
           send(ws, snapshot());
+          if (adminCode) return; // Display sockets never accept commands in hosted games.
           ws.on('message', (data, binary) => {
             if (standby || binary || ws.readyState !== WebSocket.OPEN) return;
             let message;
@@ -261,7 +296,7 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
           send(ws, {type:'ack', status, seq:strategy?.seq,
             rejectedSeq:status==='stunned' ? request.seq : undefined, mode:strategy?.mode, tick:match.tick});
         });
-        send(ws, {type:'welcome', key, lobbyId, id:member.id, rules:RULES,
+        send(ws, {type:'welcome', key:adminCode ? undefined : key, lobbyId, id:member.id, rules:RULES,
           nickname:member.nickname, victoryLine:member.victoryLine});
         sendView(ws, room.snapshot(performance.now()));
       });
@@ -295,6 +330,29 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
       if (!ws.member) send(ws, state);
       else if (connections.get(ws.member) === ws) sendView(ws, state);
     }
+  }
+
+  function reconnectTunnel(nextOrigin) {
+    if (!openTunnel || typeof nextOrigin !== 'string' ||
+        !/^https:\/\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.trycloudflare\.com$/.test(nextOrigin))
+      throw new Error('유효한 Quick Tunnel 주소가 필요합니다.');
+    origin = nextOrigin;
+    if (portal) {
+      portal.resume?.();
+      portal.update(origin + path,snapshot(),!!adminCode);
+    } else {
+      return QRCode.toBuffer(origin + path,{margin:4,scale:6,errorCorrectionLevel:'M'}).then(image=>{
+        qr = image.toString('base64');
+        refreshDisplays();
+      });
+    }
+    refreshDisplays();
+    return true;
+  }
+
+  function refreshDisplays() {
+    // Renew only the display welcome, keeping all players and their match intact.
+    for (const ws of sockets.clients) if (!ws.member) ws.close(4004, 'New tunnel');
   }
 
   function close() {
@@ -350,7 +408,7 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
       }
     }, 5000);
     return {get url() { return origin + path; }, local, screen:'ws://' + display.host + '/screen',
-      restart:() => nextRound(key), close};
+      restart:() => nextRound(key), reconnectTunnel, close};
   } catch (error) {
     close();
     throw error;

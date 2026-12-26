@@ -5,18 +5,20 @@ const phases = {
   selection:'무공 선택', zone:'구역 선택', battle:'전투 중', finished:'경기 종료'
 };
 const commands = {standby:'open',waiting:'start',finished:'next'};
-const labels = {open:'경기 열기',start:'게임 시작',next:'다음 경기 열기'};
+const labels = {open:'방 개설',start:'게임 시작',next:'다음 경기 열기',close:'방 닫기'};
 let state, poll, busy, pending, queued;
 function message(text, error=false) {
   $('message').textContent = text;
   $('message').classList.toggle('error',error);
 }
-function reset() {
+function reset(signedIn=false) {
   state = null;
   dialog.close();
   $('roster').replaceChildren();
   $('phase').textContent = '진행자 전용';
-  $('panel').hidden = $('invite').hidden = $('logout').hidden = true;
+  $('panel').hidden = $('invite').hidden = true;
+  $('logout').hidden = !signedIn;
+  $('signin').hidden = signedIn;
   $('login').hidden = false;
 }
 function presets() {
@@ -28,7 +30,7 @@ function display(s) {
     $('required').value = s.required;
     presets();
   }
-  if (dialog.open && (pending.round !== s.round || pending.action !== commands[s.phase] ||
+  if (dialog.open && (pending.round !== s.round || (pending.action === 'close' ? !['waiting','finished'].includes(s.phase) : pending.action !== commands[s.phase]) ||
       (pending.action === 'start' && s.count < s.required))) dialog.close();
   state = s;
   $('login').hidden = true;
@@ -53,6 +55,8 @@ function display(s) {
     finished:s.winner ? '우승자 · '+s.winner : '경기가 종료되었습니다.'
   };
   $('hint').textContent = hints[s.phase];
+  $('endRoom').hidden = !['waiting','finished'].includes(s.phase);
+  $('endRoom').disabled = false;
   $('command').hidden = !action;
   $('command').disabled = action === 'start' && missing > 0;
   $('command').textContent = labels[action] || '';
@@ -77,22 +81,19 @@ async function request(input) {
   }
   clearTimeout(poll);
   busy = action;
-  $('login').querySelector('button').disabled = action === 'login';
-  if (action !== 'status') $('command').disabled = true;
+  if (action !== 'status') $('command').disabled = $('endRoom').disabled = true;
+  let retry = true;
   try {
     const result = await fetch('/api/admin',{
       method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(input),
       signal:AbortSignal.timeout(7500),redirect:'error',cache:'no-store'
     });
-    if (action === 'logout' && result.ok) {
-      reset();
-      message('로그아웃했습니다. 경기는 그대로 진행됩니다.');
-      return;
-    }
-    if (result.status === 401) {
-      reset();
-      if (action === 'login') message('코드를 확인하세요. 서버를 다시 켜면 코드가 바뀝니다.',true);
-      else message('PC 서버가 연결되었습니다. 진행자 코드를 입력하세요.');
+    if (result.status === 401 || result.status === 403) {
+      const denied = result.status === 403;
+      reset(denied);
+      retry = false;
+      message(denied ? '관리 권한이 없는 계정입니다. 로그아웃 후 진행자 계정으로 로그인하세요.' :
+        '홈페이지 소유자 계정으로 로그인해 주세요.',denied);
       return;
     }
     if (result.status === 409) {
@@ -100,8 +101,8 @@ async function request(input) {
       return;
     }
     if (result.status === 503) {
-      reset();
-      message('관리할 서버를 기다리고 있습니다. PC에서 연결이 완료되면 자동으로 확인합니다.');
+      reset(true);
+      message('진행자 로그인 완료 · PC 서버 연결을 기다립니다. Windows에 로그인한 뒤 인터넷 연결이 준비되면 자동으로 갱신됩니다.');
       return;
     }
     if (!result.ok) throw Error();
@@ -109,33 +110,19 @@ async function request(input) {
     message('');
   } catch {
     if (!state) reset();
-    $('command').disabled = true;
-    message(action === 'logout' ? '로그아웃하지 못했습니다. 다시 시도하세요.' :
-      '서버 응답을 확인하지 못했습니다. 다음 갱신까지 기다려 주세요.', true);
+    $('command').disabled = $('endRoom').disabled = true;
+    message('서버 응답을 확인하지 못했습니다. 다음 갱신까지 기다려 주세요.', true);
   } finally {
     busy = false;
-    $('login').querySelector('button').disabled = false;
     if (queued) {
       const next = queued;
       queued = null;
       request(next);
-    } else if (!document.hidden && (state || action !== 'logout')) {
+    } else if (!document.hidden && retry) {
       poll = setTimeout(()=>request({action:'status'}),state ? 2000 : 6000);
     }
   }
 }
-$('login').onsubmit = event => {
-  event.preventDefault();
-  const code = $('code').value.replace(/[-\s]/g,'').toLowerCase();
-  if (!/^[a-f0-9]{20}$/.test(code)) {
-    message('코드의 영문과 숫자 20자리를 입력하세요. 하이픈은 생략해도 됩니다.',true);
-    return;
-  }
-  if (!busy || busy === 'status') {
-    $('code').value = '';
-    request({action:'login',code});
-  }
-};
 $('required').oninput = presets;
 for (const button of document.querySelectorAll('[data-n]')) button.onclick = () => {
   $('required').value = button.dataset.n;
@@ -149,6 +136,10 @@ $('command').onclick = () => {
     if (!$('required').reportValidity()) return;
     pending.required = $('required').valueAsNumber;
   }
+  if (action === 'open') {
+    request(pending);
+    return;
+  }
   $('question').textContent = labels[action];
   $('explain').textContent = action === 'start' ?
     '지금 참가 접수를 마감하고 5초 뒤 무공 선택을 시작할까요?' :
@@ -161,7 +152,13 @@ $('confirm').onclick = () => {
   dialog.close();
   request(pending);
 };
-$('logout').onclick = () => request({action:'logout'});
+$('endRoom').onclick = () => {
+  pending = {round:state.round,action:'close'};
+  $('question').textContent = '방 닫기';
+  $('explain').textContent = '현재 경기의 참가 명단과 결과를 지우고 모든 연결을 종료할까요? PC 서버는 다음 방을 열 수 있도록 대기합니다.';
+  $('confirm').textContent = '방 닫기';
+  dialog.showModal();
+};
 document.addEventListener('visibilitychange',()=>{
   if (document.hidden) clearTimeout(poll);
   else request({action:'status'});

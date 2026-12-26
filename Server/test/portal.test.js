@@ -109,3 +109,24 @@ test('a slow signature cannot overwrite shutdown', async () => {
   await initial;
   assert.deepEqual(sent,['offline']);
 });
+
+test('a lost tunnel revokes the previous address until the replacement is ready',async t=>{
+  t.mock.timers.enable({apis:['setInterval']});
+  const sent = [];
+  const portal = await createPortal(sign,async (_,options)=>{
+    sent.push(JSON.parse(options.body));
+    return {status:204};
+  },'11'.repeat(32));
+  await portal.update(origin,{canJoin:true},true);
+  await portal.pause();
+  await portal.update(origin,{canJoin:false},true);
+  t.mock.timers.tick(30000);
+  await setImmediate();
+  assert.deepEqual(sent.map(s=>s.mode),['join','offline']);
+  assert.equal(sent[1].grant,undefined);
+  portal.resume();
+  await portal.update('https://new.trycloudflare.com',{canJoin:false},true);
+  assert.equal(sent[2].mode,'watch');
+  assert.equal(sent[2].url,'https://new.trycloudflare.com');
+  await portal.close();
+});
