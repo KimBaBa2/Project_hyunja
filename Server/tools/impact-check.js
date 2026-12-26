@@ -98,17 +98,69 @@ async function inspect(page, states, capture = false) {
   if (capture) await page.screenshot({path:'../Logs/browser/strike.png'});
   assert.equal((await page.evaluate(()=>paint(149))).impacts,at.impacts);
   const release = await page.evaluate(()=>paint(150));
-  assert.equal(release.impacts,0);
+  assert.equal(release.impacts,at.impacts); // pose has released, rebound is still running
   assert.equal(release.shake,at.shake);
   const rest = await page.evaluate(()=>paint(200));
   assert.deepEqual(rest.offset,[0,0]);
   assert.equal(rest.shake,0);
   assert.equal(rest.slashes,at.slashes);
+  assert.equal((await page.evaluate(()=>paint(319))).impacts,at.impacts);
+  assert.equal((await page.evaluate(()=>paint(320))).impacts,0);
   for (const ms of [400,450]) {
     const end = await page.evaluate(t=>paint(t),ms);
     assert.deepEqual([end.shake,end.slashes,end.impacts],[0,0,0]);
   }
   return [at.slashes,at.impacts,at.shake];
+}
+
+// Sample what was actually drawn, including the sprite transform, not the health bar.
+async function checkRebound(page, state, own) {
+  const samples = await page.evaluate(state=>{
+    frame = null;
+    let clock = 0;
+    performance.now = () => clock;
+    update(state);
+    const next = structuredClone(state);
+    next.tick += 2;
+    const victim = next.players.find(p=>p.id===2);
+    victim.impact = 6; // shield, then health damage
+    victim.hp -= 4;
+    const original = lighting.sprite;
+    const draws = [];
+    let time;
+    lighting.sprite = function(c,layers,pose,at,x,y,size,flash) {
+      original.apply(this,arguments);
+      if (at.x !== victim.x || at.y !== victim.y) return;
+      const t = c.getTransform(), dpr = canvas.width/canvas.clientWidth;
+      const center = t.transformPoint(new DOMPoint(x+size/2,y+size/2));
+      const pixels = c.getImageData(Math.round(center.x)-8,Math.round(center.y)-8,16,16).data;
+      let tinted = 0;
+      for (let i=0;i<pixels.length;i+=4) {
+        if (pixels[i]===(flash===1?141:255) && pixels[i+1]===(flash===1?229:255) && pixels[i+2]===255) tinted++;
+      }
+      draws.push({time,flash:flash||0,sx:t.a/dpr,sy:t.d/dpr,tinted});
+    };
+    try {
+      for (time of [0,40,50,90,170,270,280,290]) {
+        clock = 100+time;
+        if (time===0 || time===280) update(next);
+        else if (time===290) {
+          const overlapping=structuredClone(next);
+          overlapping.tick++;
+          overlapping.players.find(p=>p.id===2).impact=8; // already displayed
+          update(overlapping);
+        } else draw();
+      }
+    } finally { lighting.sprite=original; }
+    return draws;
+  },state);
+  assert.deepEqual(samples.map(d=>d.flash),[1,0,2,0,0,0,0,0]);
+  assert.ok(samples[0].tinted>15 && samples[2].tinted>15,JSON.stringify(samples));
+  const strength = own ? 1 : .5;
+  for (const [i,x,y] of [[0,.08,-.08],[2,.2,-.2],[4,-.1,.15],[5,0,0]]) {
+    assert.ok(Math.abs(samples[i].sx-1-x*strength)<.002 && Math.abs(samples[i].sy-1-y*strength)<.002,
+      JSON.stringify(samples[i]));
+  }
 }
 
 const game = await serve({port:0,screenPort:0});
@@ -129,6 +181,9 @@ try {
   assert.deepEqual(await inspect(phone,view(fan,2),true),[1,3,1.1]);
   assert.deepEqual(await inspect(phone,view(fan,0,2)),[1,3,0]);
   assert.deepEqual(await inspect(phone,view(miss,1)),[1,0,0]);
+  await checkRebound(phone,view(fan,2)[0],true);
+  await checkRebound(phone,view(fan,1)[0],false);
+  await checkRebound(wall,fan[0],false);
   const movingView = view(moving,2);
   assert.deepEqual(await inspect(phone,movingView),[1,1,1.1]);
   const positions = await phone.evaluate(([before,after])=>{
@@ -193,7 +248,7 @@ try {
     return [...first, slashes.length,impacts.size,shake];
   },{previous,current,watch});
   assert.deepEqual(baseline,[0,0,null,0,0,null]);
-  console.log('Hwasan area strike, Shaolin, Tang, miss, victim-only shake, 50/100 ms timing, grouped damage, repeat, reconnect and cut passed');
+  console.log('Hwasan area strike, Shaolin, Tang, miss, victim-only shake, shield and white pixels, 50/100/220 ms timing, bounded rebound, grouped damage, repeat, reconnect and cut passed');
 } finally {
   await browser?.close();
   game.close();

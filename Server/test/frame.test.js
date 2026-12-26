@@ -9,6 +9,21 @@ import { peer, ticket } from '../tools/peer.js';
 
 const {encodeFrame, decodeFrame} = globalThis.battleFrame;
 
+test('two impact ticks preserve all 16 player bytes, including no-card defaults', () => {
+  const players = [];
+  for (const previous of [0,1,2]) for (const current of [0,1,2]) {
+    for (const cards of [false,true]) players.push({
+      id:players.length+1, mode:'evade', impact:previous*4+current,
+      ...(cards ? {reach:204.7,width:204.7,hidden:true,shield:31} : {})
+    });
+  }
+  const data = encodeFrame({tick:90,alive:18,players,hits:[],swings:[]},players[0],RULES);
+  assert.equal(data.byteLength,19+16*players.length);
+  const result = decodeFrame(data,RULES,{},{}).players;
+  for (const [i,p] of players.entries())
+    for (const key of ['impact','reach','width','shield','hidden']) assert.equal(result[i][key],p[key]);
+});
+
 test('a frame preserves a signed windup and completed swing after 255, 256 or 300 hits', () => {
   const self = {id:403,seq:44};
   const swings = Array.from({length:150},(_,i)=>[

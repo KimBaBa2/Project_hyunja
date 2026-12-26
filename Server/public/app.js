@@ -323,7 +323,7 @@ if (wall) {
 }
 
 // Gameplay stays on the server. Only the sprite pose and the local camera pause here.
-const hitStopMs = 50, shakeMs = 100;
+const hitStopMs = 50, flashMs = 32, reboundMs = 120, impactMs = 220, shakeMs = 100;
 const impacts = new Map();
 let shake = null;
 
@@ -355,18 +355,46 @@ function updateEffects(state, now) {
     if (age < slashMs) slashes.push({reach:s.reach,x:s.x, y:s.y, angle:s.angle * Math.PI / 180, start:now-age});
   }
 
-  // The phone only has three recent hit records in a crowded arena. HP includes all hits.
   const before = new Map(frame.players.map(p=>[p.id,p]));
   for (const p of state.players) {
     const prev = before.get(p.id);
-    if (!prev || p.hp >= prev.hp) continue;
+    if (!prev) {
+      impacts.delete(p.id);
+      continue;
+    }
+    // A packet may contain two strikes. Ignore the older pair if already shown.
+    const older = state.tick - frame.tick > 1 ? p.impact >> 2 : 0;
+    const current = p.impact & 3;
+    const first = older || current || (prev.hp > p.hp ? 2 : 0);
+    if (!first) continue;
+    const second = older && current;
     const origin = glide.get(p.id);
     if (origin) origin.hold = hitStopMs;
-    impacts.set(p.id,{until:now+hitStopMs, pose:prev.walkFrame});
-    if (!wall && !state.watching && state.selfId === p.id) {
-      shake = {start:now, strength:shakeStrength(prev.hp - p.hp)};
+    const own = !wall && !state.watching && state.selfId === p.id;
+    const last = now + (second ? rules.tickMs : 0);
+    impacts.set(p.id,{start:now,last,first,second,own,pose:prev.walkFrame});
+    if (own && (first === 2 || second === 2)) {
+      shake = {start:first === 2 ? now : last, strength:shakeStrength(prev.hp - p.hp)};
     }
   }
+}
+
+// Scale around the feet, never the UI or collision bounds. Each impulse starts
+// from the original dimensions so rapid hits cannot multiply the deformation.
+function impactPose(hit,now) {
+  const follow = hit.second && now >= hit.last;
+  const age = now - (follow ? hit.last : hit.start);
+  const kind = follow ? hit.second : hit.first;
+  const power = (hit.own ? 1 : .5) * (kind === 1 ? .4 : 1);
+  const rising = age < reboundMs;
+  const t = rising ? age/reboundMs : (age-reboundMs)/(impactMs-reboundMs);
+  const ease = t*t*(3-2*t);
+  return {
+    flash:age < flashMs ? kind : 0,
+    pose:age < hitStopMs ? hit.pose : null,
+    sx:1 + power*(rising ? .2-.3*ease : -.1*(1-ease)),
+    sy:1 + power*(rising ? -.2+.35*ease : .15*(1-ease))
+  };
 }
 
 function updateDust(state, previous) {
@@ -676,7 +704,7 @@ function draw() {
   const top = wall && w > 600 ? 40 : 58;
   ctx.rect(0, top, w, Math.max(0, h - top - 46));
   ctx.clip();
-  if (shake) {
+  if (shake && now >= shake.start) {
     const t = (now - shake.start) / shakeMs;
     const amplitude = 3 * shake.strength * (1 - t) ** 2;
     ctx.translate(amplitude * Math.cos(t * 4 * Math.PI), amplitude * Math.sin(t * 3 * Math.PI));
@@ -764,7 +792,7 @@ function draw() {
   }
   drawDust(ox, oy, scale, r);
   const swingWarning = drawSwings(ox, oy, scale, now, crowded);
-  for (const [id,impact] of impacts) if (now >= impact.until) impacts.delete(id);
+  for (const [id,impact] of impacts) if (now - impact.last >= impactMs) impacts.delete(id);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.strokeStyle = '#081324ed';
@@ -775,23 +803,20 @@ function draw() {
   const focusColor = frame.watching ? '#75d6ff' : '#ffdf47';
   const labels = wall ? [] : phoneLabels(players, positions, focusId, r, w, h, top, focusColor);
   for (const p of wall ? players : players.reverse()) {
-    const impact = impacts.get(p.id);
+    const hit = impacts.get(p.id);
+    const impact = hit && impactPose(hit,now);
     if (!p.hp && p.id !== focusId && !impact) continue;
     const {x,y} = positions.get(p.id);
     if (!wall && (x < -r || x > w+r || y < top-r || y > h-46+r)) continue;
     const color = p.hp ? colors[p.mode] : '#8898ad';
-    if (impact) {
-      // A visible flash also on mobile browsers without canvas filter support.
-      ctx.save();
-      ctx.beginPath();
-      ctx.roundRect(x-r-2,y-r-2,r*2+4,r*2+4,4);
-      ctx.strokeStyle = '#fff';
-      ctx.lineWidth = 2;
-      ctx.stroke();
-      ctx.restore();
-    }
     ctx.save();
-    if (!impact && (p.hidden??(p.mode === 'evade'))) ctx.globalAlpha = 0.45;
+    if (impact) {
+      const foot = y + r*.875;
+      ctx.translate(x,foot);
+      ctx.scale(impact.sx,impact.sy);
+      ctx.translate(-x,-foot);
+    }
+    if (!impact?.flash && (p.hidden??(p.mode === 'evade'))) ctx.globalAlpha = 0.45;
     const styles = appearances[p.augment];
     const selected = styles?.[p.hair] ?? styles?.[0] ?? basicAppearance;
     const layers = selected.every(loaded) ? selected :
@@ -799,12 +824,10 @@ function draw() {
     if (loaded(layers[0])) {
       ctx.imageSmoothingEnabled = false;
       const size = Math.round(r * 2);
-      if (impact) ctx.filter = 'brightness(3) saturate(0.4)';
       lighting.sprite(ctx, layers, impact?.pose ?? p.walkFrame ?? 0, world.get(p.id),
-        Math.round(x-r), Math.round(y-r), size, impact);
-      if (impact) ctx.filter = 'none';
+        Math.round(x-r), Math.round(y-r), size, impact?.flash);
     } else {
-      ctx.beginPath(); ctx.arc(x,y,r,0,2*Math.PI); ctx.fillStyle = impact ? '#fff' : color; ctx.fill();
+      ctx.beginPath(); ctx.arc(x,y,r,0,2*Math.PI); ctx.fillStyle = impact?.flash === 1 ? '#8de5ff' : impact?.flash ? '#fff' : color; ctx.fill();
     }
     ctx.restore();
     if (p.stunUntil>frame.tick) {

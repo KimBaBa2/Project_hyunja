@@ -43,7 +43,8 @@ function encodeFrame({tick, alive, players, hits, swings, cues = [], walls = [],
     const stun = p.stunUntil > tick ? p.stunUntil-tick : 0;
     view.setUint16(at + 10, (p.aim+1) | p.spraying << 9 | stun << 10);
     // The bits above reach and width carry the hidden flag and a shield of up to 31.
-    view.setUint16(at + 12, tenths(p.reach) | (p.hidden ? 1 : 0) << 11);
+    // Bits 12..15 hold two ticks of feedback (0 none, 1 shield, 2 damage).
+    view.setUint16(at + 12, tenths(p.reach) | (p.hidden ? 1 : 0) << 11 | (p.impact & 15) << 12);
     view.setUint16(at + 14, tenths(p.width) | (p.shield ?? 0) << 11);
     at += playerBytes;
   }
@@ -101,7 +102,8 @@ function decodeFrame(data, rules, info, names) {
     // Only the owner needs a confirmed request number.
     if (id === self) player.seq = view.getUint32(7);
     const reach = view.getUint16(at + 12), width = view.getUint16(at + 14);
-    if (reach) Object.assign(player, {reach:(reach & 2047) / 10, width:(width & 2047) / 10,
+    player.impact = reach >> 12;
+    if (reach & 2047) Object.assign(player, {reach:(reach & 2047) / 10, width:(width & 2047) / 10,
       shield:width >> 11, hidden:Boolean(reach & 2048)});
     players.push(player);
   }

@@ -322,6 +322,8 @@ export function damage(hit,list){
   value=Math.floor(scaled/100);
   const absorbed=Math.min(p.shield,value);
   p.shield-=absorbed;value-=absorbed;
+  // Expiry, parry and immunity never count as a successful shield absorption.
+  if(absorbed && !value && !(p.impact & 2))p.impact |= 1;
   return type==='execute'&&p.hp-value<=p.maxHp*.05?p.hp:value;
 }
 export function finish(list){
