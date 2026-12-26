@@ -1199,6 +1199,18 @@ new ResizeObserver(() => {
 function showOutcome(result) {
   $('outcome').hidden = !result;
   if (!result) return;
+  const {topKills, topDamage} = result;
+  $('leaders').hidden = !topKills && !topDamage;
+  $('topKills').hidden = !topKills;
+  $('topDamage').hidden = !topDamage;
+  if (topKills) {
+    label('killer', topKills.nickname);
+    label('kills', topKills.value + '킬');
+  }
+  if (topDamage) {
+    label('dealer', topDamage.nickname);
+    label('damage', topDamage.value.toLocaleString('ko-KR'));
+  }
   label('winner', result.winner ? result.nickname + ' #' + result.winner + ' 우승' : '무승부');
   $('quote').hidden = !result.victoryLine;
   label('quote', result.victoryLine ? '“' + result.victoryLine + '”' : '');

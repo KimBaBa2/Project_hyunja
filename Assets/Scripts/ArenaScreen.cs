@@ -63,11 +63,18 @@ namespace Hyunja
         public int id = 0, hp = 0;
     }
 
+    [Serializable] internal class RoundLeader
+    {
+        public string nickname = "";
+        public int value = 0;
+    }
+
     [Serializable] internal class RoundResult
     {
         public int winner = 0;
         public string reason = "", nickname = "", victoryLine = "";
         public Finalist[] finalists = Array.Empty<Finalist>();
+        public RoundLeader topKills = null, topDamage = null;
     }
 
     [Serializable] internal class LobbyMember
@@ -643,16 +650,29 @@ namespace Hyunja
                 Label(1076, 575, 320, $"관전 {state.spectators}명", 16, Mint, TextAnchor.MiddleCenter);
         }
 
+        void DrawLeader(float x, float y, string category, RoundLeader leader, string unit)
+        {
+            Box(x, y, 400, 56, Panel);
+            Label(x + 14, y + 12, 74, category, 17, Mint);
+            Label(x + 88, y + 12, 212, leader.nickname, 17, Color.white, TextAnchor.MiddleCenter);
+            Label(x + 300, y + 12, 86, $"{leader.value:N0}{unit}", 17, Gold, TextAnchor.MiddleRight);
+        }
+
         void DrawResult()
         {
             var result = state.result;
             string title = result.winner == 0 ? "무승부" : $"{result.nickname} #{result.winner} 우승";
             string reason = result.reason == "survivor" ? "마지막까지 살아남은 현자입니다" :
                 result.reason == "draw" ? "동시 탈락 · 직전 최고 체력 동률" : "동시 탈락 · 직전 체력으로 결정";
-            Box(108, 312, 880, 396, Navy);
+            bool hasKills = result.topKills?.value > 0;
+            bool hasDamage = result.topDamage?.value > 0;
+            bool hasLine = !string.IsNullOrEmpty(result.victoryLine);
+            bool hasFinalists = result.finalists.Length > 0;
+            float reasonY = hasLine ? 590 : 507;
+            float leadersY = reasonY + (hasFinalists ? 104 : 52);
+            Box(108, 312, 880, hasKills || hasDamage ? leadersY + 80 - 312 : 396, Navy);
             Label(108, 342, 880, "경기 종료", 19, Mint, TextAnchor.MiddleCenter);
             Label(108, 396, 880, title, 39, Gold, TextAnchor.MiddleCenter);
-            bool hasLine = !string.IsNullOrEmpty(result.victoryLine);
             if (hasLine)
             {
                 text.fontSize = 24;
@@ -661,8 +681,12 @@ namespace Hyunja
                 GUI.Label(new Rect(142, 460, 812, 122), "“" + result.victoryLine + "”", text);
                 text.wordWrap = false;
             }
-            Label(108, hasLine ? 590 : 507, 880, reason, 22, Color.white, TextAnchor.MiddleCenter);
-            if (result.finalists.Length == 0) return;
+            Label(108, reasonY, 880, reason, 22, Color.white, TextAnchor.MiddleCenter);
+            if (hasKills)
+                DrawLeader(hasDamage ? 134 : 348, leadersY, "최다 킬", result.topKills, "킬");
+            if (hasDamage)
+                DrawLeader(hasKills ? 562 : 348, leadersY, "최다 딜", result.topDamage, "");
+            if (!hasFinalists) return;
             string values = "탈락 직전 체력";
             for (int i = 0; i < Mathf.Min(3, result.finalists.Length); i++)
             {

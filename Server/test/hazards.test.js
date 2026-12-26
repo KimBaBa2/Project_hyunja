@@ -298,6 +298,8 @@ test('both guards can be hit without ordinary attacks, no environmental credit o
   advance(m,29);
   assert.equal(m.result.reason,'draw');
   assert.deepEqual([a.environment,b.environment,a.dealt,b.dealt],[5,5,0,0]);
+  assert.equal(m.result.topKills,undefined);
+  assert.equal(m.result.topDamage,undefined);
   assert.equal(nearby(m.snapshot(),a).record.environment,5);
   assert.equal(active(m).length,0);
   assert.equal(m.hazards.groups.size,0);

@@ -149,6 +149,13 @@ aside { display:flex; flex-direction:column; justify-content:space-between; gap:
 .wall #winner { font-size:clamp(32px,5vw,74px) }
 #reason { font-size:14px; color:#d6e4f5; white-space:pre-line; line-height:1.75; word-break:keep-all }
 .wall #reason { font-size:clamp(14px,1.5vw,23px) }
+#leaders { display:flex; justify-content:center; flex-wrap:wrap; gap:6px 12px; width:100%; font-size:13px }
+#leaders > div { display:flex; align-items:center; justify-content:space-between; gap:.6em;
+  width:min(100%,23em); padding:.5em .8em; border-radius:9px; background:#152741 }
+#leaders b { color:var(--sea); white-space:nowrap }
+#leaders span { overflow-wrap:anywhere; font-weight:700 }
+#leaders strong { color:var(--amber); white-space:nowrap }
+.wall #leaders { font-size:clamp(14px,1.25vw,22px) }
 #closed { padding:22px; flex:1; display:flex; align-items:center; justify-content:center;
   border:1px solid var(--edge); background:#152741; flex-direction:column; border-radius:16px; text-align:center }
 #summary { margin-top:8px; font-size:clamp(24px,2vw,34px); letter-spacing:-.04em }

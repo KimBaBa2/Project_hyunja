@@ -17,6 +17,15 @@ export const RULES = Object.freeze({
 const second = 1000 / RULES.tickMs;
 const strategies = new Set(['attack', 'guard', 'evade']);
 
+function roundLeader(players, stat) {
+  const best = players.reduce((a, b) => {
+    if (a[stat] !== b[stat]) return a[stat] > b[stat] ? a : b;
+    if (a.rank !== b.rank) return a.rank < b.rank ? a : b;
+    return a.id < b.id ? a : b;
+  });
+  if (best[stat] > 0) return {nickname:best.nickname || '#' + best.id, value:best[stat]};
+}
+
 function resolveDamage(hit, alive) {
   const [source, target] = hit;
   if (source) hit[2] += source.kills * RULES.attackPerKill;
@@ -247,7 +256,11 @@ export class Match {
       const draw = finalists[0].hp === finalists[1].hp;
       this.result = {reason:draw ? 'draw' : 'health', winner:draw ? 0 : finalists[0].id, finalists};
     }
-    if (this.result) this.hazards = new Hazards();
+    if (this.result) {
+      this.hazards = new Hazards();
+      this.result.topKills = roundLeader(this.players, 'kills');
+      this.result.topDamage = roundLeader(this.players, 'dealt');
+    }
     if (this.result?.winner) {
       const winner = alive.find(p => p.id === this.result.winner);
       this.result.nickname = winner.nickname;

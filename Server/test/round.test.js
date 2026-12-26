@@ -57,6 +57,8 @@ test('fighters trade attacks at the map edge and the final state freezes', () =>
   assert.deepEqual(m.hits.map(h => [h.from,h.damage]),[[a.id,6],[b.id,5]]);
   assert.equal(m.result.winner,b.id);
   assert.equal(m.result.reason,'survivor');
+  assert.deepEqual(m.result.topKills,{nickname:'#2',value:1});
+  assert.deepEqual(m.result.topDamage,{nickname:'#1',value:6});
   assert.equal(m.choose(b,choose('guard')), 'finished');
   assert.equal(m.join(),null);
   const final = m.snapshot();
@@ -76,6 +78,8 @@ for (const [hpA,hpB,reason,winner] of [[12,3,'survivor',1],[4,3,'health',1],[4,4
       step(m,1+RULES.windup);
       assert.equal(m.result.reason,reason);
       assert.equal(m.result.winner,winner);
+      assert.deepEqual(m.result.topKills,{nickname:'#1',value:1});
+      if (reason === 'draw') assert.deepEqual(m.result.topDamage,{nickname:'#1',value:4});
       assert.equal(a.hp, reason==='survivor' ? hpA - 6 + 150 : 0);
       assert.equal(a.rank,1);
       assert.equal(b.rank, winner ? 2 : 1);
@@ -84,6 +88,18 @@ for (const [hpA,hpB,reason,winner] of [[12,3,'survivor',1],[4,3,'health',1],[4,4
     }
   });
 }
+
+test('a bot with a better survival rank wins both ties over a lower player id', () => {
+  const m = new Match();
+  const a = m.join({nickname:'현자'}), b = m.join({nickname:'봇 2'});
+  for (const p of m.players) Object.assign(p,{augment:'hwasan',x:480,y:300,ready:0});
+  Object.assign(a,{hp:3});
+  Object.assign(b,{hp:4,bot:true,dealt:1});
+  step(m,1+RULES.windup);
+  assert.deepEqual([a.rank,b.rank,a.kills,b.kills,a.dealt,b.dealt],[2,1,1,1,4,4]);
+  assert.deepEqual(m.result.topKills,{nickname:'봇 2',value:1});
+  assert.deepEqual(m.result.topDamage,{nickname:'봇 2',value:4});
+});
 
 test('simultaneous attacks on one tick use the HP of all and only the final survivors', () => {
   const m = new Match();
@@ -197,6 +213,8 @@ test('four phones, observer reconnect, target loss, result and a clean local-onl
     assert.equal(frame.result.nickname,'현자3');
     assert.equal(frame.result.victoryLine,'승리 대사 3');
     assert.equal(frame.result.reason,'health');
+    assert.deepEqual(frame.result.topKills,{nickname:'현자3',value:3});
+    assert.equal(frame.result.topDamage.value,Math.max(...match.players.map(p => p.dealt)));
   }
   assert.equal(end[3].kills,3); // Two early eliminations and the simultaneous final blow.
   assert.equal(end[1].record.rank,4);
