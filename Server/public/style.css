@@ -48,7 +48,6 @@ button small { display:block; font-size:12px; font-weight:600; opacity:.8; margi
 #picker { width:min(360px,92vw); max-height:94dvh; padding:22px; border:1px solid #45617c;
   border-radius:20px; color:var(--ink); background:#101f36; text-align:left }
 #picker::backdrop { background:#060e1dcc }
-#pickerCountdown { color:var(--amber); font-weight:700; margin-bottom:8px }
 #picker h2 { font-size:22px }
 #pickerHint { font-size:14px; color:#c8d8ec; margin:6px 0 16px; word-break:keep-all }
 #choices { display:grid; gap:8px }
@@ -185,8 +184,7 @@ dd { font-weight:700; font-size:18px; margin:2px 0 0 }
 .phone:has(#lobby:not([hidden])) { display:flex; flex-direction:column; min-height:0; height:auto }
 .phone #lobby { gap:24px; padding-block:clamp(8px,6vh,64px) 12px }
 .phone:has(#lobby:not([hidden])) .controls { width:100% }
-.controls.augment-only > :not(.skills), .controls.augment-only #ultimate { display:none }
-.controls.augment-only .skills { grid-template-columns:1fr }
+.phone:has(#lobby:not([hidden])) .skills { display:none }
 .phone .lobby-title h2 { font-size:30px }
 .phone .lobby-title p { font-size:15px; line-height:1.6 }
 #profile { padding:20px; background:#12243c; border:1px solid #304861; border-radius:18px }

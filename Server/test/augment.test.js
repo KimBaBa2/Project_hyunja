@@ -91,6 +91,12 @@ test('wall and phones see one confirmed choice across retries, reconnect and rem
   await request(a,pick('power'),'invalid');
   assert.equal(await a.profile('하늘'),'saved');
   assert.equal(await b.profile('구름'),'saved');
+  await request(a,pick('power'),'invalid');
+  const starting = wall.start();
+  await a.until(m=>m.phase==='countdown');
+  await request(a,pick('armor'),'invalid');
+  await starting;
+  assert.ok(match.players.every(p=>!p.augment));
   await request(a,{...pick('power'),id:b.id},'invalid');
   await request(a,pick('power'),'applied');
   await request(a,pick('power'),'duplicate');
@@ -100,8 +106,6 @@ test('wall and phones see one confirmed choice across retries, reconnect and rem
   await back.ready;
   assert.equal(back.id,a.id);
   await request(back,pick('haste'),'locked');
-  assert.equal((await back.until(m=>m.registered)).loadout.augment,'power');
-  await wall.start();
   const spectator = peer(game.url,await ticket(game.url));
   await spectator.ready;
   await request(spectator,pick('armor'),'invalid');
@@ -118,5 +122,5 @@ test('wall and phones see one confirmed choice across retries, reconnect and rem
   await next.ready;
   assert.equal(await next.profile('하늘'),'saved');
   assert.equal((await next.until(m=>m.registered)).loadout.augment,'');
-  await request(next,pick('armor'),'applied');
+  await request(next,pick('armor'),'invalid');
 });

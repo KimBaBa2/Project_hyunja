@@ -426,11 +426,9 @@ function showLobby(state) {
   } else {
     $('profile').hidden = !state.editable;
     const strategy = state.registered && state.required === rules.capacity;
-    document.querySelector('.controls').hidden = !state.registered;
-    document.querySelector('.controls').classList.toggle('augment-only', !strategy);
-    enable(strategy, state.registered);
+    document.querySelector('.controls').hidden = !strategy;
+    enable(strategy, false);
     if (strategy) setMode(state.loadout);
-    if (state.registered) showAugment(state.loadout.augment);
     label('stage', state.editable ? '참가 대기실' : '관전 대기실');
     let hint = state.registered ? '진행자가 시작하면 5초 뒤 전투에 들어갑니다.' :
       '닉네임을 입력하면 참가가 확정됩니다. 승리 대사는 우승할 때만 공개됩니다.';
@@ -507,8 +505,6 @@ function update(state) {
     document.querySelector('.log').hidden = lobby;
   } else {
     me = state.selfId;
-    $('pickerCountdown').hidden = state.phase !== 'countdown';
-    if (state.phase === 'countdown') label('pickerCountdown', '게임 시작 ' + state.remaining + '초 전');
     document.querySelector('.arena').hidden = lobby;
     document.querySelector('.vitals').hidden = lobby;
   }
@@ -538,7 +534,6 @@ function update(state) {
     '　−' + h.damage + '　체력 ' + h.hp).join('\n') || (wall ? '최근 타격이 없습니다' : ''));
   showOutcome(state.result);
   if (!wall) {
-    document.querySelector('.controls').classList.remove('augment-only');
     const observing = !me || !!state.record;
     label('name', focus ? (state.watching ? '관전 중 · ' : '') + focus.nickname + ' #' + id :
       state.result ? '경기 종료' : '관전 모드');
@@ -551,7 +546,7 @@ function update(state) {
     document.querySelector('.controls').hidden = observing;
     document.querySelector('.records').hidden = !observing || (!me && !!state.result);
     if (observing) {
-      if (canAugment) enable(false);
+      if (active) enable(false);
       showRecord(state, previous);
     } else {
       enable(true);
