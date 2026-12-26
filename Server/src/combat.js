@@ -2,8 +2,8 @@
 const unit = 36;
 export const tickMs = 50;
 const ticks = ms => ms / tickMs;
-const sword = {id:'hwasan', name:'화산파', reach:2*unit, period:ticks(300), damage:6,
-  effect:'적 한 명을 선회하며 0.3초마다 피해 6'};
+export const sword = {id:'hwasan', name:'화산파', reach:2*unit, period:ticks(300), damage:6,
+  windup:ticks(100), halfArc:85, effect:'선회하며 0.1초 예고 후 전방 170도 안의 적 모두에게 피해 6'};
 const fist = {id:'shaolin', name:'소림', reach:3*unit, width:unit, period:ticks(1200), damage:24,
   effect:'0.3초 조준 후 직선 피해 24와 밀어내기'};
 const fan = {id:'tang', name:'사천당가', reach:2.4*unit, period:ticks(600), damage:36,
@@ -50,7 +50,7 @@ function direction(p,target) {
 // Compute all destinations from pre-move positions, including for orbiting fighters.
 export function planMove(p,alive,rules) {
   const target = acquire(p,alive);
-  if (!target || p.mode==='guard' || p.punch) return;
+  if (!target || p.mode==='guard' || p.punch || p.windup) return;
   const {x,y,distance} = direction(p,target);
   let forward = Math.min(rules.speed,distance), sideways = 0;
   if (p.mode==='evade') {
@@ -65,6 +65,28 @@ export function planMove(p,alive,rules) {
     if (distance<=reach) return;
   }
   return [p,clamp(p.x+x*forward-y*sideways,rules.width),clamp(p.y+y*forward+x*sideways,rules.height)];
+}
+
+const arcCos = Math.cos(sword.halfArc * Math.PI / 180);
+
+function prepareSwing(p, target, tick) {
+  const dx = target.x - p.x, dy = target.y - p.y;
+  // A coincident target is always in range. Give the visual a stable facing.
+  const angle = dx || dy ? Math.atan2(dy, dx) * 180 / Math.PI : p.id < target.id ? 0 : 180;
+  return {from:p.id, tick:tick + sword.windup, x:p.x, y:p.y, angle:Math.round(angle * 100) / 100};
+}
+
+function slash(p, swing, alive, attacks) {
+  const radians = swing.angle * Math.PI / 180;
+  const ux = Math.cos(radians), uy = Math.sin(radians);
+  for (const target of alive) {
+    if (target === p) continue;
+    const dx = target.x - swing.x, dy = target.y - swing.y;
+    const d2 = dx * dx + dy * dy;
+    // Include the apex and both edges, even with floating point roundoff.
+    if (d2 > sword.reach ** 2 + 1e-9 || dx * ux + dy * uy + 1e-9 < Math.sqrt(d2) * arcCos) continue;
+    attacks.push([p,target,sword.damage]);
+  }
 }
 
 function strike(p,alive,attacks,pushes) {
@@ -91,6 +113,15 @@ export function expirePoison(p,tick) {
 }
 
 export function resolveAttack(p,alive,tick,attacks,pushes,threshold) {
+  // Hold the announced sector. Resolve all current occupants together, before knockback.
+  if (p.windup) {
+    if (tick >= p.windup.tick) {
+      p.swing = p.windup;
+      p.windup = null;
+      slash(p,p.swing,alive,attacks);
+    }
+    return;
+  }
   if (p.punch) {
     if (tick>=p.punch.due) strike(p,alive,attacks,pushes);
     return;
@@ -116,7 +147,7 @@ export function resolveAttack(p,alive,tick,attacks,pushes,threshold) {
     }
   } else if (p.mode==='attack' && target && target.mode!=='evade') {
     if (p.augment===sword.id && distance2(p,target)<=sword.reach**2+epsilon) {
-      attacks.push([p,target,sword.damage]);
+      p.windup = prepareSwing(p,target,tick);
       p.ready = tick+sword.period;
     } else if (p.augment===fist.id && distance2(p,target)<=fist.reach**2+epsilon) {
       const {x,y} = direction(p,target);

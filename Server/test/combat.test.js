@@ -18,17 +18,18 @@ test('sword hits once per cycle while circling, locks a tie by ID, chases and dr
   assert.equal(a.target,b);
   assert.notEqual(a.y,300);
   const turn=a.turn;
-  c.x=405;
-  step(m);
+  c.x=395;
+  assert.equal(m.hits.length,0);
+  step(m,RULES.windup);
   choose(m,a,'guard');
   step(m);
   choose(m,a,'attack');
-  step(m,3);
+  step(m,4);
   assert.equal(a.target,b);
   assert.equal(a.turn,turn);
   assert.equal(m.hits.length,1);
   step(m);
-  assert.deepEqual(m.hits.map(h=>[h.to,h.tick]),[[b.id,1],[b.id,7]]);
+  assert.deepEqual(m.hits.map(h=>[h.to,h.tick]),[[b.id,3],[b.id,9]]);
   assert.ok(Math.abs(Math.hypot(a.x-b.x,a.y-b.y)-64.8)<0.5);
   b.x=650;
   const before=a.x;
@@ -146,7 +147,7 @@ test('poison is per pair, not per victim. Expiry happens before an equal-time pu
   c.hp=1;
   choose(m,a,'attack');
   Object.assign(a,{x:c.x,y:c.y,augment:'hwasan',target:c,ready:0});
-  step(m);
+  step(m,1+RULES.windup);
   assert.equal(c.hp,0);
   assert.equal(b.poison.has(c),false);
 });
@@ -186,7 +187,7 @@ test('five-stack comparison is separate; 3/36 and 5/60 keep equal sustained dama
 
 test('guard carries fractional damage, no automatic counter on the fifth hit',()=>{
   const m=new Match(), a=fighter(m,'hwasan'), b=fighter(m,'shaolin',464,300,'guard');
-  step(m,25);
+  step(m,25+RULES.windup);
   assert.equal(b.hp,288);
   assert.equal(a.hp,300);
   assert.equal(m.hits.length,5);
@@ -232,6 +233,8 @@ test('two guards can hold without a timeout and resume combat on attack',()=>{
   step(m,120000/RULES.tickMs);
   assert.deepEqual([m.result,a.hp,b.hp,m.event],[null,300,300,0]);
   choose(m,a,'attack');
+  step(m,RULES.windup);
+  assert.equal(b.hp,300);
   step(m);
   assert.equal(b.hp,298);
 });

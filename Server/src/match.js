@@ -1,5 +1,5 @@
 import {
-  augments, tickMs, distance2, assignSects, planMove, expirePoison,
+  augments, sword, tickMs, distance2, assignSects, planMove, expirePoison,
   resolveAttack, guardedDamage, applyPushes
 } from './combat.js';
 
@@ -7,7 +7,7 @@ import {
 export const RULES = Object.freeze({
   width: 960, height: 600, sight: 300, capacity: 150, countdownSeconds: 5, selectionSeconds: 10, nearbyEnemies: 12, augments,
   nameLimit: 12, lineLimit: 60,
-  maxHp: 300, tickMs, speed: 5,
+  maxHp: 300, tickMs, speed: 5, reach:sword.reach, halfArc:sword.halfArc, windup:sword.windup,
   evadeSeconds: 3, evadeCooldownSeconds: 10
 });
 const second = 1000 / RULES.tickMs;
@@ -54,7 +54,7 @@ export class Match {
       id: id ?? index + 1, nickname, victoryLine, hp: RULES.maxHp, mode: 'attack', augment: '', seq: 0, online: true,
       x: !this.fullRoster && index < 2 ? 390 + index * 180 : Math.round(RULES.width / 2 + radius * Math.cos(angle)),
       y: !this.fullRoster && index < 2 ? 300 : Math.round(RULES.height / 2 + radius * Math.sin(angle)),
-      target:null, turn:1, punch:null, poison:new Map(), sprayUntil:0, remainder:0,
+      target:null, turn:1, windup:null, swing:null, punch:null, poison:new Map(), sprayUntil:0, remainder:0,
       walkTicks: 0, ready: 0, watching: 0,
       joined: this.tick, ended: null, rank: 0, tied: false, dealt: 0
     };
@@ -94,7 +94,10 @@ export class Match {
       player.mode = message.mode;
       if (player.hp === undefined) player.evadeReady = 0;
     }
-    if (player.mode !== 'attack') player.punch = null;
+    if (player.mode !== 'attack') {
+      player.punch = null;
+      player.windup = null;
+    }
     if (player.mode === 'evade') {
       player.sprayUntil = 0;
       for (const p of this.players) if (p.target === player) p.target = null;
@@ -181,6 +184,7 @@ export class Match {
     }
     for (const p of out) {
       p.punch = null;
+      p.windup = null;
       p.poison.clear();
       p.ended = this.tick;
       p.rank = survivors.length + 1;
@@ -220,7 +224,15 @@ export class Match {
       walkFrame: p.hp && !this.result && p.walkTicks ? Math.floor((p.walkTicks - 1) * RULES.tickMs / 100) % 6 : 0,
       bot:p.bot
     }));
-    return {type:'state', tick:this.tick, count:players.length,
+    // The next warning can overlap the last 100 ms of a 300 ms blade.
+    const swings = [];
+    for (const {swing,windup} of this.players) {
+      if (swing && (this.tick - swing.tick) * tickMs < 300)
+        swings.push({...swing,x:Math.round(swing.x),y:Math.round(swing.y)});
+      if (windup && !this.result)
+        swings.push({...windup,x:Math.round(windup.x),y:Math.round(windup.y)});
+    }
+    return {type:'state', tick:this.tick, count:players.length, swings,
       required:this.required, bots:this.bots,
       phase:this.result ? 'finished' : players.length < this.required ? 'waiting' : 'battle',
       result:this.result, canJoin:this.canJoin,
@@ -252,11 +264,14 @@ export function nearby(state, self) {
     hits = state.hits.filter(h => h.to === focus.id || h.from === focus.id ||
       (ids.has(h.from) && ids.has(h.to)));
   }
+  const visible = new Set(players.map(p => p.id));
+  const swings = state.swings.filter(s => visible.has(s.from) ||
+    (focus && distance2(s,focus) <= sword.reach ** 2));
   const record = self.rank ? {
     rank:self.rank, tied:self.tied, dealt:self.dealt, received:RULES.maxHp - self.hp,
     seconds:Math.floor((self.ended - self.joined) / second)
   } : null;
   const live = !self.hp && !state.result ? state.players.filter(p => p.hp) : [];
-  return {...state, evadeReady:self.evadeReady, players, hits, watching, targets:live.map(p => p.id),
+  return {...state, evadeReady:self.evadeReady, players, hits, swings, watching, targets:live.map(p => p.id),
     targetNames:live.map(p => p.nickname), record};
 }

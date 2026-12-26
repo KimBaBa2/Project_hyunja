@@ -183,26 +183,49 @@ if (wall) {
   });
 }
 
-// A snapshot repeats recent hits. The first view after joining or switching
-// spectators establishes a baseline, and only subsequent hits start a swing.
-function updateSlashes(state) {
-  if (!frame || state.watching !== frame.watching || state.phase !== 'battle') {
-    slashes.length = 0;
+// Gameplay stays on the server. Only the sprite pose and the local camera pause here.
+const hitStopMs = 50, shakeMs = 100;
+const impacts = new Map();
+let shake = null;
+
+function shakeStrength(damage) {
+  if (damage <= 2) return 0.5;
+  if (damage <= 5) return 0.5 + (damage - 2) / 6;
+  if (damage <= 10) return 1 + (damage - 5) / 10;
+  return Math.min(2, 1.5 + (damage - 10) / 20);
+}
+
+function resetEffects() {
+  slashes.length = 0;
+  impacts.clear();
+  shake = null;
+}
+
+function updateEffects(state, now) {
+  // Welcome, rematch and spectator cuts establish a baseline, never replay history.
+  if (!frame || state.watching !== frame.watching || state.selfId !== frame.selfId ||
+      state.tick < frame.tick || !['battle','finished'].includes(state.phase)) {
+    resetEffects();
     return;
   }
-  const now = performance.now();
-  const previousId = frame.hits.at(-1)?.id ?? 0;
-  let fighters;
-  for (const hit of state.hits) {
-    if (!hit.from || hit.id <= previousId || hit.tick <= frame.tick) continue;
-    const age = (state.tick - hit.tick) * rules.tickMs;
-    if (age >= slashMs) continue;
-    fighters ??= new Map(state.players.map(p => [p.id,p]));
-    const from = fighters.get(hit.from), to = fighters.get(hit.to);
-    if (!from || !to || from.augment !== 'hwasan') continue;
-    const dx = to.x - from.x, dy = to.y - from.y;
-    const angle = dx || dy ? Math.atan2(dy,dx) : from.id < to.id ? 0 : Math.PI;
-    slashes.push({x:(from.x + to.x)/2, y:(from.y + to.y)/2, angle, start:now-age});
+  if (state.tick === frame.tick || frame.phase !== 'battle') return;
+  for (const s of state.swings) {
+    if (s.tick <= frame.tick || s.tick > state.tick) continue;
+    const age = (state.tick - s.tick) * rules.tickMs;
+    if (age < slashMs) slashes.push({x:s.x, y:s.y, angle:s.angle * Math.PI / 180, start:now-age});
+  }
+
+  // The phone only has three recent hit records in a crowded arena. HP includes all hits.
+  const before = new Map(frame.players.map(p=>[p.id,p]));
+  for (const p of state.players) {
+    const prev = before.get(p.id);
+    if (!prev || p.hp >= prev.hp) continue;
+    const origin = glide.get(p.id);
+    if (origin) origin.hold = hitStopMs;
+    impacts.set(p.id,{until:now+hitStopMs, pose:prev.walkFrame});
+    if (!wall && !state.watching && state.selfId === p.id) {
+      shake = {start:now, strength:shakeStrength(prev.hp - p.hp)};
+    }
   }
 }
 
@@ -238,10 +261,28 @@ function drawDust(ox, oy, scale, r) {
   }
 }
 
-function drawSlashes(ox, oy, scale, radius) {
-  const now = performance.now();
+function drawSwings(ox, oy, scale, now, crowded) {
+  const radius = rules.reach * scale;
+  const half = rules.halfArc * Math.PI / 180;
+  let warning = false;
+  for (const s of frame.swings) {
+    if (s.tick <= frame.tick || now - arrived >= (s.tick - frame.tick) * rules.tickMs) continue;
+    warning = true;
+    const x = ox + s.x * scale, y = oy + s.y * scale;
+    const angle = s.angle * Math.PI / 180;
+    ctx.beginPath();
+    ctx.moveTo(x,y);
+    ctx.arc(x,y,radius,angle-half,angle+half);
+    ctx.closePath();
+    ctx.fillStyle = crowded ? 'rgba(255,126,73,.045)' : 'rgba(255,126,73,.15)';
+    ctx.strokeStyle = crowded ? 'rgba(255,194,105,.42)' : '#ffc169';
+    ctx.lineWidth = crowded ? 1 : 1.5;
+    ctx.fill();
+    ctx.stroke();
+  }
   const cell = attack.naturalHeight;
-  const size = radius * 3;
+  // The blade is 53 pixels from the centre of a 128 px cell. Scale to world reach.
+  const size = radius * 128 / 53;
   for (let i = slashes.length - 1; i >= 0; i--) {
     const slash = slashes[i];
     const progress = (now - slash.start) / slashMs;
@@ -255,15 +296,18 @@ function drawSlashes(ox, oy, scale, radius) {
     ctx.translate(ox + slash.x * scale, oy + slash.y * scale);
     ctx.rotate(slash.angle);
     ctx.imageSmoothingEnabled = false;
+    ctx.globalAlpha = crowded ? 0.58 : 1;
     ctx.drawImage(attack, index*cell, 0, cell, cell, -size/2, -size/2, size, size);
     ctx.restore();
   }
+  return warning;
 }
 
 // States arrive every 100 ms. Cover that gap instead of jumping, the camera included.
 function position(p) {
   const from = glide.get(p.id);
-  const left = from ? Math.max(0, 1 - (performance.now() - arrived) / 100) : 0;
+  const left = from ? Math.min(1,Math.max(0,(arrived + 100 - performance.now()) /
+    (100 - (from.hold ?? 0)))) : 0;
   return {x:p.x + (from?.x - p.x || 0) * left, y:p.y + (from?.y - p.y || 0) * left};
 }
 
@@ -271,6 +315,15 @@ function position(p) {
 function phoneLabels(players, positions, focusId, r, w, h, top, focusColor) {
   const labels = [];
   const occupied = [{cx:w/2,cy:h/2,half:r+8,height:r+13}];
+  // In a melee, another name must not cover the flash, damage or sect below a fighter.
+  const alive = players.filter(p=>p.hp);
+  if (alive.length <= 6) {
+    for (const p of alive) {
+      const {x,y} = positions.get(p.id);
+      occupied.push({cx:x,cy:y,half:r+3,height:r+6});
+      occupied.push({cx:x,cy:y+r+25,half:36,height:17});
+    }
+  }
   for (const p of players) {
     if (!p.hp) continue;
     const {x,y} = positions.get(p.id);
@@ -297,26 +350,34 @@ function phoneLabels(players, positions, focusId, r, w, h, top, focusColor) {
         const side = x < w/2 ? -1 : 1;
         // Try nearby rows as well when several fighters share one position.
         const origin = cy;
-        let slot;
+        let slot, best = Infinity;
         for (const row of [0,-1,1,-2,2,3]) {
           cy = origin + row*22;
           if (cy < top+10 || cy > h-56) continue;
-          slot = [0,1,-1,2,-2,3,-3,4,-4].map(i => cx + side*i*(2*half+3))
-            .find(center => center >= half && center <= w-half && !overlaps(center));
-          if (slot !== undefined) break;
+          const center = [0,1,-1,2,-2,3,-3,4,-4].map(i => cx + side*i*(2*half+3))
+            .find(c => c >= half && c <= w-half && !overlaps(c));
+          if (center === undefined) continue;
+          const distance = (center-x)**2 + (cy-y)**2;
+          if (distance < best) {
+            slot = {cx:center,cy};
+            best = distance;
+          }
+          if (alive.length > 6) break;
         }
-        if (slot === undefined) continue;
-        cx = slot;
+        if (!slot) continue;
+        ({cx,cy} = slot);
       }
     }
     occupied.push({cx,cy,half,height:10});
-    labels.push({text,font,color,half,cx,cy,primary,x});
+    labels.push({text,font,color,half,cx,cy,primary,x,y});
   }
   return labels;
 }
 
 function draw() {
   if (!frame || frame.phase === 'waiting' || frame.phase === 'countdown') return;
+  const now = performance.now();
+  if (shake && now - shake.start >= shakeMs) shake = null;
   const w = canvas.clientWidth, h = canvas.clientHeight;
   const focusId = frame.watching || me;
   const world = new Map(frame.players.map(p => [p.id, position(p)]));
@@ -340,6 +401,11 @@ function draw() {
   const top = wall && w > 600 ? 40 : 58;
   ctx.rect(0, top, w, Math.max(0, h - top - 46));
   ctx.clip();
+  if (shake) {
+    const t = (now - shake.start) / shakeMs;
+    const amplitude = 3 * shake.strength * (1 - t) ** 2;
+    ctx.translate(amplitude * Math.cos(t * 4 * Math.PI), amplitude * Math.sin(t * 3 * Math.PI));
+  }
   const grid = Math.max(16, (wall ? 80 : 40) * scale);
   ctx.fillStyle = '#162b44';
   ctx.fillRect(ox, oy, rules.width * scale, rules.height * scale);
@@ -386,27 +452,49 @@ function draw() {
     ctx.setLineDash([]);
   }
   drawDust(ox, oy, scale, r);
-  drawSlashes(ox, oy, scale, r);
+  const warning = drawSwings(ox, oy, scale, now, crowded);
+  for (const [id,impact] of impacts) if (now >= impact.until) impacts.delete(id);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
+  // Keep text legible where the white blade crosses another fighter.
+  ctx.strokeStyle = '#081324';
+  ctx.lineWidth = 3;
+  ctx.lineJoin = 'round';
+  const battleText = (value,x,y) => {
+    if (slashes.length) ctx.strokeText(value,x,y);
+    ctx.fillText(value,x,y);
+  };
   const players = wall ? frame.players : [...frame.players].sort((a,b) =>
     Number(b.id === focusId) - Number(a.id === focusId));
   const focusColor = frame.watching ? '#75d6ff' : '#ffdf47';
   const labels = wall ? [] : phoneLabels(players, positions, focusId, r, w, h, top, focusColor);
   for (const p of wall ? players : players.reverse()) {
-    if (!p.hp && p.id !== focusId) continue;
+    const impact = impacts.get(p.id);
+    if (!p.hp && p.id !== focusId && !impact) continue;
     const {x,y} = positions.get(p.id);
     if (!wall && (x < -r || x > w+r || y < top-r || y > h-46+r)) continue;
     const color = p.hp ? colors[p.mode] : '#8898ad';
+    if (impact) {
+      // A visible flash also on mobile browsers without canvas filter support.
+      ctx.save();
+      ctx.beginPath();
+      ctx.roundRect(x-r-2,y-r-2,r*2+4,r*2+4,4);
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.restore();
+    }
     ctx.save();
-    if (p.mode === 'evade') ctx.globalAlpha = 0.45;
+    if (!impact && p.mode === 'evade') ctx.globalAlpha = 0.45;
     if (sage.naturalWidth) {
       ctx.imageSmoothingEnabled = false;
       const size = Math.round(r * 2);
-      ctx.drawImage(sage, (p.walkFrame ?? 0) * 32, 0, 32, 32,
+      if (impact) ctx.filter = 'brightness(3) saturate(0.4)';
+      ctx.drawImage(sage, (impact?.pose ?? p.walkFrame ?? 0) * 32, 0, 32, 32,
         Math.round(x-r), Math.round(y-r), size, size);
+      if (impact) ctx.filter = 'none';
     } else {
-      ctx.beginPath(); ctx.arc(x,y,r,0,2*Math.PI); ctx.fillStyle = color; ctx.fill();
+      ctx.beginPath(); ctx.arc(x,y,r,0,2*Math.PI); ctx.fillStyle = impact ? '#fff' : color; ctx.fill();
     }
     ctx.restore();
     const tag = '#' + p.id;
@@ -420,7 +508,7 @@ function draw() {
     if (crowded && wall) {
       ctx.fillStyle = '#f1f7ff';
       ctx.font = 'bold 9px sans-serif';
-      ctx.fillText(tag, x, y-r-18);
+      battleText(tag, x, y-r-18);
     } else if (!crowded) {
       ctx.font = 'bold ' + (wall ? 14 : 12) + 'px sans-serif';
       ctx.fillStyle = '#f1f7ff';
@@ -428,21 +516,32 @@ function draw() {
         const title = p.nickname ? p.nickname + ' ' + tag : tag;
         const half = ctx.measureText(title).width/2 + 3;
         const labelY = Math.max(top+8,y-r-38);
-        ctx.fillText(title, Math.max(half, Math.min(w-half,x)), labelY);
+        battleText(title, Math.max(half, Math.min(w-half,x)), labelY);
         ctx.fillStyle = color;
-        ctx.fillText(String(p.hp), x, labelY+16);
+        battleText(String(p.hp), x, labelY+16);
       }
       ctx.fillStyle = color;
       const status = !p.hp ? '탈락' : names[p.mode] + (p.online ? '' : ' · 자동');
-      ctx.fillText(!wall && p.hp && p.id !== focusId ? status + ' · ' + p.hp : status,x,y+r+16);
+      const caption = !wall && p.hp && p.id !== focusId ? status + ' · ' + p.hp : status;
+      const margin = ctx.measureText(caption).width / 2 + 4;
+      battleText(caption,Math.max(margin,Math.min(w-margin,x)),y+r+16);
       const selected = augments.get(p.augment);
       if (p.hp && selected) {
         ctx.fillStyle = '#ffd380';
-        ctx.fillText(selected.name, x, y+r+34);
+        battleText(selected.name, x, y+r+34);
       }
     }
   }
-  for (const {text,font,color,half,cx,cy,primary,x} of labels.reverse()) {
+  for (const {text,font,color,half,cx,cy,primary,x,y} of labels.reverse()) {
+    if (!crowded && Math.abs(cx-x) > r) {
+      const a = Math.atan2(cy-y,cx-x);
+      ctx.beginPath();
+      ctx.moveTo(cx,cy);
+      ctx.lineTo(x + r*Math.cos(a),y + r*Math.sin(a));
+      ctx.strokeStyle = '#91adcc';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
     ctx.fillStyle = '#081324ed';
     ctx.beginPath();
     ctx.roundRect(cx-half,cy-10,half*2,20,5);
@@ -460,7 +559,7 @@ function draw() {
   }
   ctx.restore();
   const moving = frame.players.some(p => world.get(p.id).x !== p.x || world.get(p.id).y !== p.y);
-  if ((moving || dust.length || slashes.length) && !animation) {
+  if ((moving || dust.length || warning || slashes.length || impacts.size || shake) && !animation) {
     animation = requestAnimationFrame(() => {
       animation = 0;
       draw();
@@ -625,12 +724,12 @@ function showRecord(state, previous) {
 }
 
 function update(state) {
-  updateSlashes(state);
   const previous = frame;
   // A new spectator target is a camera cut, not a movement.
   glide = new Map(previous && previous.watching === state.watching ? previous.players.map(p => [p.id, {...position(p), walkFrame:p.walkFrame}]) : []);
   arrived = performance.now();
   updateDust(state, previous);
+  updateEffects(state, arrived);
   frame = state;
   const lobby = state.phase === 'waiting' || state.phase === 'countdown';
   if (credits.open && state.phase !== 'waiting') credits.close();
@@ -713,6 +812,7 @@ function connect() {
       rules = msg.rules;
       setupAugments();
       roomKey = msg.key;
+      resetEffects();
       frame = null;
       me = msg.id;
       attempt = 0;
@@ -764,6 +864,7 @@ function connect() {
   };
   socket.onclose = event => {
     if (socket !== ws) return;
+    resetEffects();
     enable(false);
     pending.clear();
     if (wall) { $('qr').hidden = true; $('link').removeAttribute('href'); label('link', ''); }
@@ -814,6 +915,7 @@ setInterval(() => {
   if (stopped) return;
   if (Date.now() - lastUpdate > 6000 && ws.readyState !== WebSocket.CLOSED) {
     // A mobile network change may leave a half-open socket for minutes.
+    resetEffects();
     enable(false);
     pending.clear();
     status('다시 연결 중');

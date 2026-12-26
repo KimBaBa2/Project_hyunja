@@ -2,16 +2,20 @@
 // so both ends always share one layout. Names travel as positions in these lists.
 const frameModes = ['attack', 'guard', 'evade'];
 
-// Header 13 bytes, then 12 bytes per fighter and 13 per hit.
-function encodeFrame({tick, alive, players, hits}, self, rules) {
-  const view = new DataView(new ArrayBuffer(13 + players.length * 12 + hits.length * 13));
+// A single swing can produce many hits. Recent hit count needs two bytes even
+// in a 16-player room. Each fighter may have both a previous blade and a new warning.
+const headerBytes = 16, playerBytes = 12, hitBytes = 13, swingBytes = 9;
+function encodeFrame({tick, alive, players, hits, swings}, self, rules) {
+  const view = new DataView(new ArrayBuffer(headerBytes + players.length * playerBytes +
+    hits.length * hitBytes + swings.length * swingBytes));
   view.setUint32(0, tick);
   view.setUint8(4, alive);
   view.setUint16(5, self.id);
   view.setUint32(7, self.seq);
   view.setUint8(11, players.length);
-  view.setUint8(12, hits.length);
-  let at = 13;
+  view.setUint16(12, hits.length);
+  view.setUint16(14, swings.length);
+  let at = headerBytes;
   for (const p of players) {
     // Ids count lobby visitors, so they can pass 255 even with 150 fighters.
     view.setUint16(at, p.id);
@@ -23,7 +27,7 @@ function encodeFrame({tick, alive, players, hits}, self, rules) {
       rules.augments.findIndex(option => option.id === p.augment) + 1 << 8);
     // 0 = no telegraph, 1..360 = fixed angle + 1; bit 9 marks a poison pulse.
     view.setUint16(at + 10, (p.aim+1) | p.spraying << 9);
-    at += 12;
+    at += playerBytes;
   }
   for (const h of hits) {
     view.setUint32(at, h.id);
@@ -32,7 +36,15 @@ function encodeFrame({tick, alive, players, hits}, self, rules) {
     view.setUint16(at + 7, h.to);
     view.setUint16(at + 9, h.damage);
     view.setUint16(at + 11, h.hp);
-    at += 13;
+    at += hitBytes;
+  }
+  for (const s of swings) {
+    view.setUint16(at, s.from);
+    view.setInt8(at + 2, s.tick - tick); // positive during windup
+    view.setUint16(at + 3, s.x);
+    view.setUint16(at + 5, s.y);
+    view.setInt16(at + 7, Math.round(s.angle * 100));
+    at += swingBytes;
   }
   return view.buffer;
 }
@@ -42,9 +54,9 @@ function decodeFrame(data, rules, info, names) {
   // The browser delivers an ArrayBuffer, Node a Buffer that views a larger one.
   const view = new DataView(data.buffer ?? data, data.byteOffset ?? 0, data.byteLength);
   const tick = view.getUint32(0), self = view.getUint16(5);
-  const players = [], hits = [];
-  let at = 13;
-  for (let i = view.getUint8(11); i > 0; i--, at += 12) {
+  const players = [], hits = [], swings = [];
+  let at = headerBytes;
+  for (let i = view.getUint8(11); i > 0; i--, at += playerBytes) {
     const id = view.getUint16(at), bits = view.getUint16(at + 8);
     const cue = view.getUint16(at+10);
     const player = {aim:(cue & 511)-1, spraying:Boolean(cue & 512), id, nickname:names[id], x:view.getUint16(at + 2), y:view.getUint16(at + 4),
@@ -54,12 +66,16 @@ function decodeFrame(data, rules, info, names) {
     if (id === self) player.seq = view.getUint32(7);
     players.push(player);
   }
-  for (let i = view.getUint8(12); i > 0; i--, at += 13) {
+  for (let i = view.getUint16(12); i > 0; i--, at += hitBytes) {
     hits.push({id:view.getUint32(at), tick:tick - view.getUint8(at + 4), from:view.getUint16(at + 5),
       to:view.getUint16(at + 7), damage:view.getUint16(at + 9), hp:view.getUint16(at + 11)});
   }
+  for (let i = view.getUint16(14); i > 0; i--, at += swingBytes) {
+    swings.push({from:view.getUint16(at), tick:tick + view.getInt8(at + 2),
+      x:view.getUint16(at + 3), y:view.getUint16(at + 5), angle:view.getInt16(at + 7) / 100});
+  }
   return {...info, type:'state', targetNames:info.targets?.map(id => names[id]),
-    tick, alive:view.getUint8(4), players, hits};
+    tick, alive:view.getUint8(4), players, hits, swings};
 }
 
 globalThis.battleFrame = {encodeFrame, decodeFrame};

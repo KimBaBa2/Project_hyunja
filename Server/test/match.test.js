@@ -21,7 +21,7 @@ test('wait, chase, block on the server tick, do not repair earlier damage', () =
   b.augment='hwasan';
   game.choose(a, choose('guard', 1));
   const before = a.hp;
-  game.step();
+  for (let i=0; i<=RULES.windup; i++) game.step();
   assert.equal(a.hp, before - 2);
   assert.equal(game.hits.at(-1).damage, 2);
   assert.equal(b.hp, RULES.maxHp);
@@ -51,7 +51,7 @@ test('a disconnected fighter fights to zero HP and cannot act again', () => {
   a.hp = 1;
   a.x=450; b.x=510;
   a.augment=b.augment='hwasan';
-  game.step();
+  for (let i=0; i<=RULES.windup; i++) game.step();
   assert.equal(a.hp, 0);
   assert.equal(b.hp, RULES.maxHp - 6);
   assert.equal(game.choose(a, choose('evade', 1)), 'out');

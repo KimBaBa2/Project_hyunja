@@ -7,6 +7,40 @@ import { peer, ticket } from '../tools/peer.js';
 
 const {encodeFrame, decodeFrame} = globalThis.battleFrame;
 
+test('a frame preserves a signed windup and completed swing after 255, 256 or 300 hits', () => {
+  const self = {id:403,seq:44};
+  const swings = Array.from({length:150},(_,i)=>[
+    {from:i+300,tick:102,x:432,y:127,angle:-168.93},
+    {from:i+300,tick:97,x:200,y:420,angle:180}
+  ]).flat();
+  for (const count of [255,256,300]) {
+    const hits = Array.from({length:count}, (_,i) =>
+      ({id:i+1,from:2,to:self.id,tick:97,damage:1,hp:300-i-1}));
+    const frame = encodeFrame({tick:100,alive:16,players:[],hits,swings},self,RULES);
+    const result = decodeFrame(frame,RULES,{},{});
+    assert.deepEqual(result.hits,hits);
+    assert.deepEqual(result.swings,swings);
+  }
+});
+
+test('the warning and the committed swing survive encoding and a skipped update', () => {
+  const m = new Match();
+  const a = m.join(), b = m.join();
+  Object.assign(a,{x:400,ready:0,augment:'hwasan'});
+  Object.assign(b,{x:430,augment:'shaolin',mode:'guard'});
+  let warning;
+  for (let i=0; i<5; i++) {
+    m.step();
+    const local = nearby(m.snapshot(),a);
+    const data = encodeFrame(local,a,RULES);
+    const view = decodeFrame(data,RULES,{},{});
+    warning ??= local.swings[0];
+    assert.equal(warning.tick,3);
+    assert.deepEqual(view.swings,[warning]);
+    assert.equal(view.players.find(p=>p.id===b.id).hp,i<2 ? 300 : 298);
+  }
+});
+
 test('a phone frame carries the same battle state as the full view through a full round', () => {
   const m = new Match({fullRoster:true});
   m.join({id:70,nickname:'현자'});
@@ -22,9 +56,10 @@ test('a phone frame carries the same battle state as the full view through a ful
     if (m.tick % 20) continue;
     const state = m.snapshot();
     for (const self of m.players) {
-      const {tick, alive, players, hits:recent, ...info} = nearby(state,self);
-      const data = Buffer.from(encodeFrame({tick, alive, players, hits:recent},self,RULES));
+      const {tick, alive, players, hits:recent, swings, ...info} = nearby(state,self);
+      const data = Buffer.from(encodeFrame({tick, alive, players, hits:recent, swings},self,RULES));
       const view = decodeFrame(data,RULES,info,names);
+      assert.deepEqual(view.swings,swings);
       assert.deepEqual([view.tick,view.alive,view.hits,view.targetNames],[tick,alive,recent,info.targetNames]);
       // Other fighters' request numbers and the bot flag are not shown on a phone.
       assert.deepEqual(view.players.map(({seq,...p})=>p),players.map(({seq,bot,...p})=>p));

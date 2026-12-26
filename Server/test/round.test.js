@@ -56,7 +56,7 @@ test('fighters trade attacks at the map edge and the final state freezes', () =>
   for (const p of m.players) p.augment='hwasan';
   Object.assign(a,{x:790, ready:0, hp:5});
   Object.assign(b,{x:755, ready:0});
-  m.step();
+  step(m,1+RULES.windup);
   assert.equal(a.hp,0);
   assert.equal(b.hp,294);
   assert.deepEqual(m.hits.map(h => [h.from,h.damage]),[[a.id,6],[b.id,5]]);
@@ -78,7 +78,7 @@ for (const [hpA,hpB,reason,winner] of [[12,3,'survivor',1],[4,3,'health',1],[4,4
       Object.assign(a,{hp:hpA, x:480, ready:0, online:false});
       Object.assign(b,{hp:hpB, x:480, ready:0});
       if (reverse) m.players.reverse();
-      m.step();
+      step(m,1+RULES.windup);
       assert.equal(m.result.reason,reason);
       assert.equal(m.result.winner,winner);
       assert.equal(a.hp, Math.max(0,hpA-6));
@@ -96,14 +96,14 @@ test('simultaneous attacks on one tick use the HP of all and only the final surv
   for (const p of m.players) p.augment='hwasan';
   Object.assign(d,{x:a.x, y:a.y, hp:1});
   a.ready=0;
-  m.step();
+  step(m,1+RULES.windup);
   assert.equal(d.rank,5);
   Object.assign(a,{x:760,y:300,hp:3,ready:0});
   Object.assign(b,{x:775,y:300,hp:3,ready:0});
   Object.assign(c,{x:850,y:300,hp:5,ready:0});
   Object.assign(e,{x:860,y:300,hp:3,ready:0});
   a.target=b; b.target=a; c.target=e; e.target=c;
-  m.step();
+  step(m,1+RULES.windup);
   assert.equal(m.result.winner,c.id);
   assert.equal(m.result.finalists.length,4);
   assert.deepEqual(m.players.map(p=>p.rank),[2,2,1,5,2]);
@@ -119,7 +119,7 @@ test('spectator can only see and follow a survivor and must reselect when that s
   Object.assign(b,{x:720});
   Object.assign(c,{x:710,y:300});
   Object.assign(d,{x:30,y:300,ready:0});
-  m.step();
+  step(m,1+RULES.windup);
   assert.equal(m.canJoin,false);
   assert.equal(m.watch(a,watch(a.id)),false);
   assert.equal(m.watch(a,watch(999)),false);
@@ -132,7 +132,7 @@ test('spectator can only see and follow a survivor and must reselect when that s
   assert.equal(b.mode,'attack');
   Object.assign(b,{x:c.x,hp:1});
   c.ready=0;
-  m.step();
+  step(m,1+RULES.windup);
   assert.equal(a.watching,0);
   assert.equal(m.watch(a,watch(b.id)),false);
   assert.equal(m.watch(a,watch(d.id)),true);

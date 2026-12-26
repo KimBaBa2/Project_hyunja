@@ -14,7 +14,7 @@ namespace Hyunja
 
     [Serializable] internal class ArenaRules
     {
-        public int width = 0, height = 0, maxHp = 0, tickMs = 0;
+        public int width = 0, height = 0, maxHp = 0, tickMs = 0, reach = 0, halfArc = 0;
         public AugmentOption[] augments = Array.Empty<AugmentOption>();
     }
 
@@ -31,6 +31,12 @@ namespace Hyunja
         public int aim = -1;
         public bool spraying;
         public bool online = false;
+    }
+
+    [Serializable] internal class Swing
+    {
+        public int from = 0, tick = 0, x = 0, y = 0;
+        public float angle = 0;
     }
 
     [Serializable] internal class Hit
@@ -69,6 +75,7 @@ namespace Hyunja
         public RoundResult result = null;
         public Fighter[] players = Array.Empty<Fighter>();
         public Hit[] hits = Array.Empty<Hit>();
+        public Swing[] swings = Array.Empty<Swing>();
     }
 
     public sealed class ArenaScreen : MonoBehaviour
@@ -90,7 +97,11 @@ namespace Hyunja
         readonly List<(Vector2 center, double start)> dust = new();
         const float SlashSeconds = 0.3f;
         readonly List<(Vector2 center, float angle, double start)> slashes = new();
+        const double HitStopSeconds = 0.05;
         readonly Dictionary<int, Fighter> fighters = new();
+        readonly Dictionary<int, (Fighter pose, double until)> impacts = new();
+        readonly List<Rect> occupied = new();
+        double receivedAt;
         GUIStyle text;
         Font font;
         bool connected;
@@ -139,6 +150,8 @@ namespace Hyunja
             if (dustSheet) Destroy(dustSheet);
             dust.Clear();
             slashes.Clear();
+            impacts.Clear();
+            fighters.Clear();
             if (qr) Destroy(qr);
             if (font) Destroy(font);
             text = null;
@@ -165,6 +178,8 @@ namespace Hyunja
                 state = null;
                 dust.Clear();
                 slashes.Clear();
+                impacts.Clear();
+                fighters.Clear();
                 room = JsonUtility.FromJson<Welcome>(greeting);
                 if (qr) Destroy(qr);
                 qr = new Texture2D(2, 2, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point };
@@ -174,7 +189,7 @@ namespace Hyunja
             {
                 var next = JsonUtility.FromJson<BattleState>(frame);
                 UpdateDust(next, now);
-                UpdateSlashes(next);
+                UpdateEffects(next, now);
                 state = next;
             }
         }
@@ -209,52 +224,83 @@ namespace Hyunja
             }
         }
 
-        void UpdateSlashes(BattleState next)
+        void UpdateEffects(BattleState next, double now)
         {
-            // The first snapshot after a welcome includes history from before we connected.
-            if (state == null || next.phase != "battle")
+            if (state == null || next.tick < state.tick ||
+                (next.phase != "battle" && next.phase != "finished"))
             {
                 slashes.Clear();
-                return;
+                impacts.Clear();
             }
-            int previousId = state.hits.Length == 0 ? 0 : state.hits[^1].id;
-            if (next.hits.Length == 0 || next.hits[^1].id <= previousId) return;
-            fighters.Clear();
-            foreach (var p in next.players)
-                fighters[p.id] = p;
-
-            double now = Time.unscaledTimeAsDouble;
-            foreach (var hit in next.hits)
+            else if (next.tick == state.tick) return;
+            else if (state.phase == "battle")
             {
-                if (hit.from == 0 || hit.id <= previousId || hit.tick <= state.tick) continue;
-                float age = (next.tick - hit.tick) * room.rules.tickMs / 1000f;
-                if (age >= SlashSeconds || !fighters.TryGetValue(hit.from, out var from) ||
-                    !fighters.TryGetValue(hit.to, out var to)) continue;
-                if (from.augment != "hwasan") continue;
-                Vector2 start = Position(from), end = Position(to);
-                Vector2 delta = end - start;
-                float angle = delta == Vector2.zero ? (hit.from < hit.to ? 0 : 180) :
-                    Mathf.Atan2(delta.y, delta.x) * Mathf.Rad2Deg;
-                slashes.Add(((start + end) * 0.5f, angle, now - age));
+                // A swing can hit any number of players, including zero.
+                foreach (var swing in next.swings)
+                {
+                    if (swing.tick <= state.tick || swing.tick > next.tick) continue;
+                    float age = (next.tick - swing.tick) * room.rules.tickMs / 1000f;
+                    if (age < SlashSeconds)
+                        slashes.Add((Origin(swing), swing.angle, now - age));
+                }
+
+                // Compare HP rather than iterating the bounded recent-hit log.
+                foreach (var p in next.players)
+                {
+                    if (fighters.TryGetValue(p.id, out var previous) && previous.hp > p.hp)
+                        impacts[p.id] = (previous, now + HitStopSeconds);
+                }
             }
+
+            receivedAt = now;
+            fighters.Clear();
+            foreach (var p in next.players) fighters[p.id] = p;
         }
 
-        void DrawSlashes(float size)
+        Vector2 Origin(Swing s) =>
+            new Vector2(960f * s.x / room.rules.width, 600f * s.y / room.rules.height);
+
+        void DrawSwings(bool crowded)
         {
-            if (slashes.Count == 0) return;
             double now = Time.unscaledTimeAsDouble;
+            float radius = room.rules.reach * 960f / room.rules.width;
+            // Align the visible blade in the existing 128px sprite with the reach.
+            float size = radius * 128f / 53f;
             int frames = attack.width / attack.height;
-            var rect = new Rect(-size / 2, -size / 2, size, size);
+            Rect Blade(Vector2 center) => new Rect(center.x - size / 2, center.y - size / 2, size, size);
+            GUI.BeginGroup(new Rect(68, 215, 960, 600));
             var matrix = GUI.matrix;
-            for (int i = slashes.Count - 1; i >= 0; i--)
+            foreach (var swing in state.swings)
             {
-                var slash = slashes[i];
-                int index = (int)((now - slash.start) * frames / SlashSeconds);
-                var position = new Vector3(68 + slash.center.x, 215 + slash.center.y, 0);
-                GUI.matrix = matrix * Matrix4x4.TRS(position, Quaternion.Euler(0, 0, slash.angle), Vector3.one);
-                GUI.DrawTextureWithTexCoords(rect, attack, new Rect(index / (float)frames, 0, 1f / frames, 1));
+                double remaining = (swing.tick - state.tick) * room.rules.tickMs / 1000.0;
+                if (now - receivedAt >= remaining) continue;
+                var origin = Origin(swing);
+                var warning = new Color(1f, 0.73f, 0.35f, crowded ? 0.38f : 0.85f);
+                // The two edges and the outer arc use the same bounds as the server.
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    float edge = swing.angle + side * room.rules.halfArc;
+                    GUIUtility.RotateAroundPivot(edge, origin);
+                    Box(origin.x, origin.y - 0.75f, radius, 1.5f, warning);
+                    GUI.matrix = matrix;
+                }
+                GUIUtility.RotateAroundPivot(swing.angle, origin);
+                GUI.color = warning;
+                GUI.DrawTextureWithTexCoords(Blade(origin), attack, new Rect(3f / frames, 0, 1f / frames, 1));
+                GUI.matrix = matrix;
+                GUI.color = Color.white;
             }
-            GUI.matrix = matrix;
+            GUI.color = new Color(1f, 1f, 1f, crowded ? 0.58f : 1f);
+            foreach (var slash in slashes)
+            {
+                int index = (int)((now - slash.start) * frames / SlashSeconds);
+                if (index >= frames) continue;
+                GUIUtility.RotateAroundPivot(slash.angle, slash.center);
+                GUI.DrawTextureWithTexCoords(Blade(slash.center), attack, new Rect(index / (float)frames, 0, 1f / frames, 1));
+                GUI.matrix = matrix;
+            }
+            GUI.color = Color.white;
+            GUI.EndGroup();
         }
 
         static void Box(float x, float y, float w, float h, Color color)
@@ -385,6 +431,76 @@ namespace Hyunja
             Label(180, hasLine ? 642 : 568, 736, values, 20, Dim, TextAnchor.MiddleCenter);
         }
 
+        // During a close fight, keep nameplates off the fighters and their impact flashes.
+        bool LabelFits(Rect box)
+        {
+            if (box.xMin < 68 || box.xMax > 1028 || box.yMin < 215 || box.yMax > 815) return false;
+            foreach (var other in occupied)
+                if (box.Overlaps(other)) return false;
+            return true;
+        }
+
+        Rect LabelSlot(float x, float y, float width, float height)
+        {
+            Rect At(float cx, float cy) => new Rect(Mathf.Clamp(cx-width/2, 68, 1028-width),
+                Mathf.Clamp(cy-height/2, 215, 815-height), width, height);
+            for (int ring = 0; ring < 4; ring++)
+            {
+                float dx = 26 + width/2 + ring * width;
+                float dy = 33 + height/2 + ring * height;
+                if (LabelFits(At(x,y-dy))) return At(x,y-dy);
+                if (LabelFits(At(x-dx,y))) return At(x-dx,y);
+                if (LabelFits(At(x+dx,y))) return At(x+dx,y);
+                if (LabelFits(At(x,y+dy))) return At(x,y+dy);
+                if (LabelFits(At(x-dx,y+dy))) return At(x-dx,y+dy);
+                if (LabelFits(At(x+dx,y+dy))) return At(x+dx,y+dy);
+            }
+            return At(x,y-33-height/2);
+        }
+
+        void FighterLabel(Fighter p, float x, float y, string mode, Color color)
+        {
+            string tag = string.IsNullOrEmpty(p.nickname) ? $"#{p.id}" : $"{p.nickname} #{p.id}";
+            if (!p.online) mode += "·자동";
+            string augment = "";
+            foreach (var option in room.rules.augments)
+                if (option.id == p.augment) augment = option.name;
+            text.fontSize = 15;
+            float width = text.CalcSize(new GUIContent(tag)).x + 8;
+            var top = new Rect(Mathf.Clamp(x-width/2, 68, 1028-width), y-67, width, 36);
+            var bottom = new Rect(x-36, y+24, 72, augment.Length == 0 ? 19 : 40);
+            if (LabelFits(top) && LabelFits(bottom))
+            {
+                occupied.Add(top);
+                occupied.Add(bottom);
+                Label(top.x, y-54, width, tag, 15, Color.white, TextAnchor.MiddleCenter);
+                Label(x-40, y-71, 80, p.hp.ToString(), 14, color, TextAnchor.MiddleCenter);
+                Label(x-50, y+19, 100, mode, 15, color, TextAnchor.MiddleCenter);
+                if (augment.Length > 0) Label(x-38, y+41, 76, augment, 15, Gold, TextAnchor.MiddleCenter);
+                return;
+            }
+
+            // Keep the name and health together when the usual two rows would hide a neighbour.
+            string detail = $"{mode} · {p.hp}";
+            width = Mathf.Max(width, text.CalcSize(new GUIContent(detail)).x + 8);
+            float height = augment.Length == 0 ? 38 : 56;
+            var slot = LabelSlot(x, y, width, height);
+            var edge = new Vector2(Mathf.Clamp(x, slot.xMin, slot.xMax), Mathf.Clamp(y, slot.yMin, slot.yMax));
+            var delta = new Vector2(x, y) - edge;
+            if (delta.magnitude > 35)
+            {
+                var matrix = GUI.matrix;
+                GUIUtility.RotateAroundPivot(Mathf.Atan2(delta.y, delta.x) * Mathf.Rad2Deg, edge);
+                Box(edge.x, edge.y, delta.magnitude - 17, 1, color);
+                GUI.matrix = matrix;
+            }
+            occupied.Add(slot);
+            Box(slot.x, slot.y, width, height, Navy);
+            Label(slot.x, slot.y-5, width, tag, 14, Color.white, TextAnchor.MiddleCenter);
+            Label(slot.x, slot.y+13, width, detail, 13, color, TextAnchor.MiddleCenter);
+            if (augment.Length > 0) Label(slot.x, slot.y+31, width, augment, 13, Gold, TextAnchor.MiddleCenter);
+        }
+
         Vector2 Position(Fighter p) => new Vector2(960f * p.x / room.rules.width, 600f * p.y / room.rules.height);
 
         void DrawAttackAreas(bool crowded)
@@ -439,58 +555,47 @@ namespace Hyunja
             bool crowded = state.alive > 16;
             DrawAttackAreas(crowded);
             DrawDust(crowded ? 10 : 19);
-            DrawSlashes(crowded ? 30 : 57);
+            DrawSwings(crowded);
+            occupied.Clear();
+            if (!crowded)
+            {
+                foreach (var fighter in state.players)
+                    if (fighter.hp > 0)
+                        occupied.Add(new Rect(68+fighter.x-24, 215+fighter.y-31, 48, 55));
+            }
             int augmented = 0;
             foreach (var p in state.players)
             {
-                if (p.hp <= 0) continue;
+                bool struck = impacts.TryGetValue(p.id, out var impact) &&
+                    Time.unscaledTimeAsDouble < impact.until;
+                if (p.hp <= 0 && !struck) continue;
+                var pose = struck ? impact.pose : p;
                 bool hasAugment = !string.IsNullOrEmpty(p.augment);
-                if (hasAugment) augmented++;
-                float x = 68 + 960f * p.x / room.rules.width;
-                float y = 215 + 600f * p.y / room.rules.height;
+                if (hasAugment && p.hp > 0) augmented++;
+                float x = 68 + 960f * pose.x / room.rules.width;
+                float y = 215 + 600f * pose.y / room.rules.height;
                 Color color = p.mode == "attack" ? Red : p.mode == "guard" ? Mint : Blue;
                 string mode = p.mode == "attack" ? "공격" : p.mode == "guard" ? "수비" : "회피";
                 int r = crowded ? 10 : 19;
-                if (!crowded)
+                if (struck)
                 {
-                    foreach (var hit in state.hits)
-                    {
-                        if (hit.from != 0 || hit.to != p.id || state.tick - hit.tick > 6) continue;
-                        GUI.DrawTexture(new Rect(x-r-3, y-r-3, r*2+6, r*2+6), Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0, Gold, 2, 4);
-                        break;
-                    }
+                    GUI.DrawTexture(new Rect(x-r-3, y-r-3, 2*r+6, 2*r+6), Texture2D.whiteTexture,
+                        ScaleMode.StretchToFill, true, 0, Color.white, 2, 4);
+                    GUI.color = new Color(2.8f, 2.5f, 2.2f, 1f);
                 }
-                var originalColor = GUI.color;
-                if (p.mode == "evade") GUI.color = new Color(1f, 1f, 1f, .45f);
+                if (!struck && p.mode == "evade") GUI.color = new Color(1f, 1f, 1f, .45f);
                 GUI.DrawTextureWithTexCoords(new Rect(x-r, y-r, 2*r, 2*r), sage,
-                    new Rect(p.walkFrame / 6f, 0, 1f / 6f, 1));
-                GUI.color = originalColor;
+                    new Rect(pose.walkFrame / 6f, 0, 1f / 6f, 1));
+                GUI.color = Color.white;
+                if (p.hp <= 0) continue;
                 if (crowded && hasAugment)
                     Box(x+r-4, y-r, 5, 5, p.augment == "hwasan" ? Red : p.augment == "shaolin" ? Gold : Mint);
                 Box(x-r-4, y-r-10, 2*r+8, 5, Navy);
                 Box(x-r-4, y-r-10, (2*r+8)*p.hp / (float)room.rules.maxHp, 5, color);
-                int size = crowded ? 10 : 15;
-                float labelY = y-r-21-size/2f-7;
-                string tag = "#" + p.id;
-                if (!crowded && !string.IsNullOrEmpty(p.nickname)) tag = p.nickname + " " + tag;
-                text.fontSize = size;
-                float tagWidth = crowded ? 60 : text.CalcSize(new GUIContent(tag)).x + 8;
-                float tagX = crowded ? x - 30 : Mathf.Clamp(x - tagWidth / 2, 68, 1028 - tagWidth);
-                Label(tagX, labelY, tagWidth, tag, size, Color.white, TextAnchor.MiddleCenter);
-                if (!crowded)
-                {
-                    Label(x-40, y-71, 80, p.hp.ToString(), 14, color, TextAnchor.MiddleCenter);
-                    Label(x-50, y+19, 100, p.online ? mode : mode + "·자동", 15, color, TextAnchor.MiddleCenter);
-                    if (hasAugment)
-                    {
-                        foreach (var option in room.rules.augments)
-                        {
-                            if (option.id != p.augment) continue;
-                            Label(x-38, y+41, 76, option.name, 15, Gold, TextAnchor.MiddleCenter);
-                            break;
-                        }
-                    }
-                }
+                if (crowded)
+                    Label(x-30, y-r-33, 60, $"#{p.id}", 10, Color.white, TextAnchor.MiddleCenter);
+                else
+                    FighterLabel(p, x, y, mode, color);
             }
             Label(520, 162, 240, state.phase == "selection" ? $"문파 확정 {augmented}명" : $"문파 {augmented}명", 17, Gold);
             if (state.phase == "finished") DrawResult();
