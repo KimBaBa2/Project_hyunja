@@ -31,12 +31,14 @@ function encodeFrame({tick, alive, players, hits, swings, cues = [], walls = [],
   for (const c of cues) cueSize += c.kind==='H07' || c.kind==='H12' || c.kind==='H14' ? 2 :
     c.kind==='H12Hit' ? 3 : c.kind==='H07Parry' ? 4 : cueBytes;
   if (cues.length > 255) throw new RangeError('Too many cues in phone frame');
-  // If extended, keep both legacy bytes first. Older pages can still read kills and stealth.
+  // The one-byte count escapes to a full count during overlapping H15 casts.
+  const imageCountBytes = images.length >= 255 ? 2 : 0;
+  // Keep the kills and stealth bytes before the optional feedback extension.
   const extension = feedback.length * feedbackBytes + (gauge ? gaugeBytes : 0);
   const personalBytes = stealthLeft || extension ? 2 : self.kills ? 1 : 0;
   const view = new DataView(new ArrayBuffer(headerBytes + players.length * playerBytes +
     hits.length * hitBytes + swings.length * swingBytes + cueSize +
-    (walls.length + images.length) * spotBytes + personalBytes + extension));
+    (walls.length + images.length) * spotBytes + imageCountBytes + personalBytes + extension));
   view.setUint32(0, tick);
   view.setUint8(4, alive);
   view.setUint16(5, self.id);
@@ -46,8 +48,9 @@ function encodeFrame({tick, alive, players, hits, swings, cues = [], walls = [],
   view.setUint16(14, swings.length);
   view.setUint8(16, cues.length);
   view.setUint8(17, walls.length);
-  view.setUint8(18, images.length);
-  let at = headerBytes;
+  view.setUint8(18, Math.min(255,images.length));
+  if (imageCountBytes) view.setUint16(headerBytes,images.length);
+  let at = headerBytes + imageCountBytes;
   for (const p of players) {
     // Ids count lobby visitors, so they can pass 255 even with 150 fighters.
     view.setUint16(at, p.id);
@@ -143,8 +146,10 @@ function encodeFrame({tick, alive, players, hits, swings, cues = [], walls = [],
     at += spotBytes;
   }
   for (const image of images) {
-    view.setUint16(at, Math.round(image.x));
-    view.setUint16(at + 2, Math.round(image.y));
+    // 1440 x 900 arena. x:11, y:10, hair:2, walk:3, side:1, age:5.
+    const age = tick + 16 - image.until;
+    view.setUint32(at, image.x | image.y << 11 | image.hair << 21 |
+      image.walkFrame << 23 | image.right << 26 | age << 27);
     at += spotBytes;
   }
   // Only the owner sees this counter. One optional byte covers all 149 opponents.
@@ -179,6 +184,8 @@ function decodeFrame(data, rules, info, names) {
   const tick = view.getUint32(0), self = view.getUint16(5);
   const players = [], hits = [], swings = [];
   let at = headerBytes;
+  let imageCount = view.getUint8(18);
+  if (imageCount === 255) { imageCount = view.getUint16(at); at += 2; }
   for (let i = view.getUint8(11); i > 0; i--, at += playerBytes) {
     const id = view.getUint16(at), bits = view.getUint16(at + 8);
     const cue = view.getUint16(at+10);
@@ -249,8 +256,11 @@ function decodeFrame(data, rules, info, names) {
     const packed = view.getUint32(at);
     walls.push({x:packed >>> 13 & 8191, y:packed & 8191, until:tick + (packed >>> 26)});
   }
-  for (let count = view.getUint8(18); count > 0; count--, at += spotBytes)
-    images.push({x:view.getUint16(at), y:view.getUint16(at + 2)});
+  for (let i = 0; i < imageCount; i++, at += spotBytes) {
+    const bits = view.getUint32(at);
+    images.push({x:bits & 2047, y:bits >>> 11 & 1023, hair:bits >>> 21 & 3,
+      walkFrame:bits >>> 23 & 7, right:!!(bits & (1 << 26)), until:tick + 16 - (bits >>> 27)});
+  }
   const kills = at < view.byteLength ? view.getUint8(at++) : 0;
   const stealthLeft = at < view.byteLength ? view.getUint8(at++) : 0;
   // A 4-byte gauge precedes the 9-byte rows. The remainder gives its presence without a count byte.

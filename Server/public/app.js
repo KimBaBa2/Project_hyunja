@@ -491,6 +491,7 @@ function resetEffects() {
   slashes.length = 0;
   forceMarks.clear();
   forceCombos.clear();
+  afterimages.length = 0;
   impacts.clear();
   attacks.clear();
   facingRight.clear();
@@ -499,12 +500,15 @@ function resetEffects() {
 
 function updateEffects(state, now) {
   // Welcome, rematch and spectator cuts establish a baseline, never replay history.
-  if (!frame || state.watching !== frame.watching || state.selfId !== frame.selfId ||
-      state.tick < frame.tick || !['battle','finished'].includes(state.phase)) {
-    resetEffects();
-    return;
+  const playing = state.phase === 'battle' || state.phase === 'finished';
+  const cut = !frame || state.watching !== frame.watching || state.selfId !== frame.selfId ||
+    state.tick < frame.tick || !playing;
+  if (cut) resetEffects();
+  if (playing) {
+    const continuing = !cut && (frame.phase === 'battle' || frame.phase === 'finished');
+    rememberAfterimages(state,continuing ? frame.tick : -1);
   }
-  if (state.tick === frame.tick || frame.phase !== 'battle') return;
+  if (cut || state.tick === frame.tick || frame.phase !== 'battle') return;
   feedback.collect(state,frame,now,rules.tickMs);
   const before = new Map(frame.players.map(p=>[p.id,p]));
   // Do not let a simultaneous heal erase impact strength. Two broadcast
@@ -654,6 +658,7 @@ const skills = {
   ink:skillSheet('InkSlash',192,96,8),
   plum:skillSheet('PlumSeal',128,128,6),
   blink:skillSheet('PlumBlink',176,176,6),
+  afterimage:skillSheet('PlumAfterimage',64,64,50),
   qiGuard:skillSheet('QiGuard',100,100,27),
   qiGuardHit:skillSheet('QiGuardHit',108,108,8),
   whirlBack:skillSheet('WhirlBack',128,128,6),
@@ -670,6 +675,34 @@ const skills = {
   fan:skillSheet('Fan',160,160,8),
   rain:skillSheet('Rain',160,160,8)
 };
+// H15 is sent for 16 ticks. Finish the remaining 17 ticks of petals locally.
+const afterimages = [];
+function rememberAfterimages(state,last) {
+  // Images are ordered by cast tick. Remove a whole expired batch at once.
+  let expired = 0;
+  while (expired < afterimages.length && afterimages[expired].until + 17 <= state.tick) expired++;
+  if (expired) afterimages.splice(0,expired);
+  for (const image of state.images || []) {
+    if (image.until - 16 > last) afterimages.push(image);
+  }
+}
+
+function drawAfterimages(tick,ox,oy,scale,r,w,h) {
+  // The graph draws a padded 34px sprite 11.5 units high in an 18-unit square.
+  const size = r * 34/16 * 18/11.5;
+  let active = false;
+  for (const image of afterimages) {
+    const age = tick - (image.until - 16);
+    if (age < 0 || age >= 33) continue;
+    active = true;
+    const x = ox + image.x*scale, y = oy + image.y*scale;
+    if (x < -size || y < -size || x > w+size || y > h+size) continue;
+    const index = (image.hair*6 + image.walkFrame)*50 + Math.floor(age*rules.tickMs*.03);
+    skillFrame(skills.afterimage,index,x,y,size,.5,.5,0,1,image.right);
+  }
+  return active;
+}
+
 const flurries = new Map();
 const veils = new Map(), qiGuards = new Map(), guardHits = new Map(), whirls = new Map();
 const skillRanges = {TU1:144,TU2:172.8,TU3:144,HU3:108};
@@ -1293,10 +1326,11 @@ function draw() {
   drawSkills(positions,ox,oy,scale,r,crowded,now);
   // Keep the exact boundaries readable when many ultimates overlap.
   const denseSkills = crowded && (frame.cues?.length || 0) + (frame.walls?.length || 0) > 8;
-  for(const group of [frame.walls,frame.images])for(const v of group||[]){
+  const plumActive = drawAfterimages(tick,ox,oy,scale,r,w,h);
+  for(const v of frame.walls||[]){
     ctx.beginPath();
-    ctx.arc(ox+v.x*scale,oy+v.y*scale,(group===frame.walls?72:12)*scale,0,2*Math.PI);
-    ctx.strokeStyle=group===frame.walls ? (denseSkills ? '#ffd38059' : '#ffd380') : '#ff86ab';
+    ctx.arc(ox+v.x*scale,oy+v.y*scale,72*scale,0,2*Math.PI);
+    ctx.strokeStyle=denseSkills ? '#ffd38059' : '#ffd380';
     ctx.lineWidth=3;ctx.stroke();
   }
   for(const cue of frame.cues||[]){
@@ -1534,7 +1568,7 @@ function draw() {
   const moving = frame.players.some(p => world.get(p.id).x !== p.x || world.get(p.id).y !== p.y);
   const effects = (inkSlashes.size || frame.hazards.length || frame.cues?.length || frame.walls?.length) &&
     now-tickArrived < (frame.phase==='finished' ? 2000 : 150);
-  if ((moving || posing || feedback.active || dust.length || swingWarning || effects || forceCombos.size || slashes.length || impacts.size || shake || lighting.lights.length) && !animation) {
+  if ((moving || posing || feedback.active || dust.length || swingWarning || effects || plumActive || forceCombos.size || slashes.length || impacts.size || shake || lighting.lights.length) && !animation) {
     animation = requestAnimationFrame(() => {
       animation = 0;
       draw();

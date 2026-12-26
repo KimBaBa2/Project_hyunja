@@ -10,7 +10,7 @@ import { cards } from './cards.js';
 import { Room } from './room.js';
 import '../public/frame.js';
 
-const skillSheets = ['Fist','Gold','Mint','Wall','Rain','Fan','InkSlash','PlumSeal','PlumBlink'].map(name=>'/Skill'+name+'.webp');
+const skillSheets = ['Fist','Gold','Mint','Wall','Rain','Fan','InkSlash','PlumSeal','PlumBlink','PlumAfterimage'].map(name=>'/Skill'+name+'.webp');
 const soundBanks = Object.values(JSON.parse(readFileSync(new URL('../public/sfx.json', import.meta.url), 'utf8')));
 const pages = new Map([
   ...soundBanks.map(({file}) => [file,[file.slice(1),'audio/mpeg']]),

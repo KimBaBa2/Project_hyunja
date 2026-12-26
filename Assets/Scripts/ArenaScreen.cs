@@ -53,6 +53,12 @@ namespace Hyunja
         public string kind = "";
     }
 
+    [Serializable] internal class PlumImage
+    {
+        public int x, y, until, hair, walkFrame;
+        public bool right;
+    }
+
     [Serializable] internal class Hit
     {
         public string kind = "";
@@ -106,7 +112,8 @@ namespace Hyunja
         public Hit[] hits = Array.Empty<Hit>();
         public CombatFeedback[] feedback = Array.Empty<CombatFeedback>();
         public Swing[] swings = Array.Empty<Swing>();
-        public Hazard[] cues = Array.Empty<Hazard>(), walls = Array.Empty<Hazard>(), images = Array.Empty<Hazard>();
+        public Hazard[] cues = Array.Empty<Hazard>(), walls = Array.Empty<Hazard>();
+        public PlumImage[] images = Array.Empty<PlumImage>();
         public Hazard[] hazards = Array.Empty<Hazard>();
     }
 
@@ -133,6 +140,8 @@ namespace Hyunja
         const int ForceFrames = 33;
         readonly Dictionary<int, double[]> forceMarks = new();
         readonly List<(Swing blade, double start)> forceCombos = new();
+        Texture2D plumAfterimage;
+        readonly List<PlumImage> afterimages = new();
         // HU1 leaves the snapshot after eight ticks. Keep its original line through the petal tail.
         readonly List<Hazard> inkSlashes = new();
         const int InkFrames = 73;
@@ -312,6 +321,7 @@ namespace Hyunja
             skillInk = LoadSheet("SkillInkSlash.png");
             skillPlum = LoadSheet("SkillPlumSeal.png");
             skillPlumBlink = LoadSheet("SkillPlumBlink.png");
+            plumAfterimage = LoadSheet("SkillPlumAfterimage.png");
             qiGuard = LoadSheet("SkillQiGuard.png");
             qiGuardHit = LoadSheet("SkillQiGuardHit.png");
             whirlBack = LoadSheet("SkillWhirlBack.png");
@@ -347,6 +357,7 @@ namespace Hyunja
             if (skillInk) Destroy(skillInk);
             if (skillPlum) Destroy(skillPlum);
             if (skillPlumBlink) Destroy(skillPlumBlink);
+            if (plumAfterimage) Destroy(plumAfterimage);
             if (qiGuard) Destroy(qiGuard);
             if (qiGuardHit) Destroy(qiGuardHit);
             if (whirlBack) Destroy(whirlBack);
@@ -491,6 +502,7 @@ namespace Hyunja
         void ResetEffects()
         {
             inkSlashes.Clear();
+            afterimages.Clear();
             flurries.Clear();
             slashes.Clear();
             forceCombos.Clear();
@@ -527,6 +539,13 @@ namespace Hyunja
                               (next.phase != "battle" && next.phase != "finished");
             if (transition) ResetEffects();
             else if (next.tick == state.tick && next.phase == state.phase) return;
+
+            // Each snapshot contains all casts of the last 16 ticks, in order.
+            // Keep the petals for 17 more ticks without retransmitting expired casts.
+            afterimages.RemoveAll(image => next.tick >= image.until + 17);
+            int lastTick = transition || state.phase != "battle" ? -1 : state.tick;
+            if (next.images != null) foreach (var image in next.images)
+                if (image.until - 16 > lastTick) afterimages.Add(image);
 
             if (next.phase != "battle") inkSlashes.Clear();
             else
@@ -885,6 +904,20 @@ namespace Hyunja
                 // 64 frames without blossoms, then 40 per remaining guard count.
                 if (cue.guards > 0 && i < 40) i += 64 + 40 * (cue.guards - 1);
                 SkillFrame(front ? veilFront : veilBack, 16, 12, i, center, 4.4f*r, .5f, .5f, 0, .95f);
+            }
+        }
+
+        void DrawAfterimages(float radius)
+        {
+            // 34px padded pose, 11.5 units high inside the graph's 18-unit square.
+            float size = radius * 34 / 16 * 18 / 11.5f;
+            double elapsed = Time.unscaledTimeAsDouble - receivedAt;
+            foreach (var image in afterimages)
+            {
+                double age = (state.tick - (image.until - 16)) * room.rules.tickMs + elapsed * 1000;
+                if (age < 0 || age >= 1650) continue;
+                int index = (image.hair * 6 + image.walkFrame) * 50 + (int)(age * .03);
+                SkillFrame(plumAfterimage, 50, 24, index, ScreenPoint(image.x, image.y), size, .5f, .5f, 0, 1, image.right);
             }
         }
 
@@ -1610,8 +1643,7 @@ namespace Hyunja
             }
             if (state.walls != null) foreach (var w in state.walls)
                 Disc(ScreenPoint(w.x, w.y),72*ArenaScale,wallColor,3);
-            if (state.images != null) foreach (var w in state.images)
-                Disc(ScreenPoint(w.x, w.y),12*ArenaScale,Red,3);
+            DrawAfterimages(crowded ? 16 : 19);
             DrawAttackAreas(crowded);
             DrawHazards();
             DrawDust(crowded ? 16 : 19);

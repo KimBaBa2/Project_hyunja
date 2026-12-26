@@ -83,6 +83,17 @@ for(let age=0;age<=28;age++){
   if([0,2,6,8,10,18,27,28].includes(age))
     samples.set(700+age,structuredClone({...whirlMatch.snapshot(),spectators:0}));
 }
+// A moving swordsman leaves a right-facing pose at the start, even after turning.
+const plumMatch=new Match();
+const plum=Object.assign(plumMatch.join(),{x:690,y:450,ready:999,mode:'evade',augment:'hwasan',
+  hair:1,walkTicks:7,bladeRight:true,cards:'H02 H04 H09 H10 H15 HU3'.split(' ')});
+Object.assign(plumMatch.join(),{x:795,y:450,ready:999,mode:'guard',augment:'shaolin',root:100});
+for(let age=0;age<=33;age++){
+  plumMatch.step();
+  if(age===0)plum.bladeRight=false;
+  if([0,4,8,15,16,20,29,33].includes(age))
+    samples.set(800+age,structuredClone({...plumMatch.snapshot(),spectators:0}));
+}
 for(const [age,s] of samples) await writeFile(dir+'/'+age+'.json',JSON.stringify(s));
 await writeFile(dir+'/rules.json',JSON.stringify({rules:RULES,url:'local'}));
 const game=await serve({port:0,screenPort:0});
@@ -109,6 +120,7 @@ try{
         ctx.drawImage=function(image,x,y,w,h,...rest){
           const skill=Object.entries(skills).find(([,s])=>s.image===image);
           if(image===thrust)throw new Error("Overlapping base thrust during flurry");
+          if(skill?.[0]==='afterimage' && ctx.getTransform().a>=0)throw new Error('Lost H15 facing');
           if(skill?.[0]==='parry'||skill?.[0]==='qiGuardHit'){
             const {a,b}=ctx.getTransform();
             const key=skill[0]+draws.filter(([name])=>name.startsWith(skill[0])).length;
@@ -217,6 +229,38 @@ try{
       assert.deepEqual(await whirl(27),layers(28));
       assert.deepEqual(await whirl(28),{});
     }
+    for (const [focus,watching] of [[1,false],[2,false],[2,true]]) {
+      const replay=age=>show(800+age,focus,watching);
+      const image=i=>({afterimage:9*50+i}); // hair 1, walk pose 3
+      assert.deepEqual(await replay(0),image(0));
+      assert.deepEqual(await replay(4),image(6));
+      assert.deepEqual(await replay(8),image(12));
+      assert.deepEqual(await replay(8),image(12));
+      assert.deepEqual(await replay(15),image(22));
+      if(!watching && focus===1)await page.screenshot({path:dir+'/plum-'+screen+'.png'});
+      assert.deepEqual(await replay(16),image(24));
+      assert.deepEqual(await replay(20),image(30));
+      if(!watching && focus===1)await page.screenshot({path:dir+'/petals-'+screen+'.png'});
+      assert.deepEqual(await replay(29),image(43));
+      assert.deepEqual(await replay(33),{});
+    }
+    // First snapshot partway through a cast. A duplicate cannot restart it.
+    assert.deepEqual(await show(808),{afterimage:462});
+    assert.deepEqual(await show(808),{afterimage:462});
+    assert.deepEqual(await show(833),{});
+    // Identical poses can occupy one position. A later cast has its own clock.
+    const overlap=await page.evaluate(()=>{
+      const image={x:690,y:450,walkFrame:0,hair:0,right:false,until:56};
+      const batch=Array(150).fill(image);
+      const counts=[];
+      for(const [tick,images] of [[40,batch],[40,batch],[42,[...batch,{...image,until:58}]],
+                                 [56,[{...image,until:58}]],[73,[]],[75,[]]]){
+        update({...frame,tick,images});
+        counts.push(afterimages.length);
+      }
+      return counts;
+    });
+    assert.deepEqual(overlap,[150,150,151,151,1,0]);
     // Two overlapping casts use independent clocks and centers. One caster
     // is outside the nearby player list, so only its cue has coordinates.
     const casts=await page.evaluate(()=>{
@@ -245,7 +289,7 @@ try{
   // The web sheets are lossless WebP. Read stored pixels through WebGL, because a 2D canvas
   // premultiplies alpha and rounds the two formats differently.
   const compare=await browser.newPage();
-  for(const name of ['Fist','Gold','Mint','Fan','Rain','Wall','InkSlash','PlumSeal','PlumBlink','VeilBack','VeilFront','Parry','QiGuard','QiGuardHit','ForceStack','ForceCombo','WhirlBack','WhirlFront']){
+  for(const name of ['Fist','Gold','Mint','Fan','Rain','Wall','InkSlash','PlumSeal','PlumBlink','VeilBack','VeilFront','Parry','QiGuard','QiGuardHit','ForceStack','ForceCombo','WhirlBack','WhirlFront','PlumAfterimage']){
     const web=await readFile('public/Skill'+name+'.webp','base64');
     const unity=await readFile('../Assets/Resources/Skill'+name+'.png.bytes','base64');
     const same=await compare.evaluate(async urls=>{
@@ -270,7 +314,7 @@ try{
     assert.ok(same,'Skill'+name+' differs from the Unity sheet');
   }
   assert.deepEqual(errors,[]);
-  console.log('Verified all eighteen sheets including Whirlwind Sword, Qi Guard, Sword Veil and three parries, burst/finisher frames, expiry, camera cut, repeated snapshot and Unity pixel parity');
+  console.log('Verified all nineteen sheets including Plum Afterimage, Whirlwind Sword, Qi Guard, Sword Veil and three parries, burst/finisher frames, expiry, camera cut, repeated snapshot and Unity pixel parity');
 }finally{
   await browser?.close();
   game.close();

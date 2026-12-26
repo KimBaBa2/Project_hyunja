@@ -216,7 +216,8 @@ function skill(p,id,list,hits,game){
       for(const v of near(list,p,reach(p)))contact(hits,p,v,6,'H14');
       break;
     case 'H15':
-      game.images.push({x:p.x,y:p.y,until:t+16,owner:p.id});
+      game.images.push({x:Math.round(p.x),y:Math.round(p.y),until:t+16,owner:p.id,
+        hair:p.hair??0,walkFrame:game.walkFrame(p),right:!!p.bladeRight});
       for(const v of list)if(v.target===p){v.target=null;v.ignore=p;v.ignoreUntil=t+16;}
       break;
     case 'S07':p.iron=t+20;break;
@@ -304,8 +305,12 @@ export function slash(p,list,hits,q){
       const strong=has(p,'H04')&&!p.count;
       contact(rows,p,q,6+(strong?7:0),strong?'H04':'hit');
       // A delayed strike can trigger H04 independently. Echo and charge damage share this blade.
+      const degrees=Math.round(direction(p,q)*18000/Math.PI)/100;
+      // Match the visible first cut, not the targeting angle used by H08.
+      const dx=Math.cos(degrees*Math.PI/180);
+      if(!i && Math.abs(dx)>.15)p.bladeRight=dx>0;
       p.blades.push({from:p.id,tick:p.now,x:Math.round(p.x),y:Math.round(p.y),
-        angle:Math.round(direction(p,q)*18000/Math.PI)/100,reach:reach(p)*unit,width:unit,
+        angle:degrees,reach:reach(p)*unit,width:unit,
         ...(strong&&{strong:true}),...(i&&{followUp:true}),...(!i&&force&&{force})});
       if(prime&&i===(triple?2:0))p.count=4;
       if(echo)contact(rows,p,q,3,'H10');
