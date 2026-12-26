@@ -273,7 +273,12 @@ export function slash(p,list,hits,q){
     const strike=(_,rows)=>{
       if(!q.hp)return;
       p.count=(p.count+1)%5;
-      rows.push([p,q,6+(has(p,'H04')&&!p.count?7:0)]);
+      const strong=has(p,'H04')&&!p.count;
+      rows.push([p,q,6+(strong?7:0)]);
+      // A delayed strike can trigger H04 independently. Echo and charge damage share this blade.
+      p.blades.push({from:p.id,tick:p.now,x:Math.round(p.x),y:Math.round(p.y),
+        angle:Math.round(direction(p,q)*18000/Math.PI)/100,reach:reach(p)*unit,width:unit,
+        ...(strong&&{strong:true}),...(i&&{followUp:true})});
       if(prime&&i===(triple?2:0))p.count=4;
       if(echo)rows.push([p,q,3]);
       if(has(p,'H05'))p.swift=p.now+40;

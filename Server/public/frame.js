@@ -63,7 +63,8 @@ function encodeFrame({tick, alive, players, hits, swings, cues = [], walls = [],
     view.setInt8(at + 2, s.tick - tick); // positive during windup
     // The lower 15 bits hold x (0–32767). The high bit marks a released thrust.
     view.setUint16(at + 3, s.x | (s.thrust ? 0x8000 : 0));
-    view.setUint16(at + 5, s.y);
+    // Y uses 14 bits (0..16383). The top two bits select the blade and suppress repeated body motion.
+    view.setUint16(at + 5, s.y | (s.strong ? 0x8000 : 0) | (s.followUp ? 0x4000 : 0));
     view.setInt16(at + 7, Math.round(s.angle * 100));
     view.setUint16(at + 9, tenths(s.reach));
     view.setUint16(at + 11, tenths(s.width));
@@ -125,9 +126,10 @@ function decodeFrame(data, rules, info, names) {
       ...(kind && {kind})});
   }
   for (let i = view.getUint16(14); i > 0; i--, at += swingBytes) {
-    const x = view.getUint16(at + 3), reach = view.getUint16(at + 9);
+    const x = view.getUint16(at + 3), y = view.getUint16(at + 5), reach = view.getUint16(at + 9);
     swings.push({...(x & 0x8000 ? {thrust:true} : {}), from:view.getUint16(at), tick:tick + view.getInt8(at + 2),
-      x:x & 0x7fff, y:view.getUint16(at + 5), angle:view.getInt16(at + 7) / 100,
+      ...(y & 0x8000 ? {strong:true} : {}), ...(y & 0x4000 ? {followUp:true} : {}),
+      x:x & 0x7fff, y:y & 0x3fff, angle:view.getInt16(at + 7) / 100,
       ...(reach && {reach:reach / 10, width:view.getUint16(at + 11) / 10})});
   }
   const cues = [], walls = [], images = [];
