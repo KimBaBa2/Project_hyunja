@@ -75,6 +75,23 @@ test('a confirmed phone keeps its fighter offline and can reclaim it only with i
   assert.equal(room.snapshot(75100).count,2);
 });
 
+test('phone activations are private and never replayed on takeover or reconnect',()=>{
+  const room=readyRoom();
+  room.start(0);
+  room.step(5000);
+  room.step(75000);
+  room.step(75050);
+  const [a,b]=room.match.players;
+  assert.deepEqual(a.skillCasts,[0]);
+  assert.deepEqual(b.skillCasts,[0]);
+  const owner=room.enter('phone1');
+  assert.deepEqual(a.skillCasts,[]);
+  assert.deepEqual(b.skillCasts,[0]);
+  room.leave(owner);
+  assert.equal(a.skillCasts,null);
+  assert.deepEqual(room.enter('phone1').player.skillCasts,[]);
+});
+
 test('minimum, cancel after a nickname is cleared, reopen, and enforce the 150 name cap', () => {
   const room = readyRoom(1);
   const second = room.enter('phone2');

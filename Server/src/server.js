@@ -264,12 +264,20 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
       ws.named = true;
       send(ws, {type:'names', names:Object.fromEntries(state.players.map(p => [p.id, p.nickname]))});
     }
+    const player = ws.member.player;
+    // Names are fixed after selection. Send only our three active names once per connection.
+    if (!ws.skillsNamed && player?.cards.length === RULES.selectionRounds) {
+      send(ws, {type:'skillNames', names:[0,2,4].map(i => cards.find(c => c.id === player.cards[i]).name)});
+      ws.skillsNamed = true;
+    }
     const info = JSON.stringify({...rest, type:'info'});
     if (info !== ws.info) ws.send(info);
     ws.info = info;
     const self = {id:rest.selfId, seq:ws.member.player?.seq ?? 0, kills:ws.member.player?.kills ?? 0,
       stealthReady:ws.member.player?.stealthReady};
-    ws.send(globalThis.battleFrame.encodeFrame({tick, alive, players, hits, swings, cues, walls, images, feedback, gauge}, self, RULES));
+    // A skipped broadcast leaves the owner's activations queued until the next writable frame.
+    const skillCasts = player?.hp && !state.result ? player.skillCasts?.splice(0,255) : undefined;
+    ws.send(globalThis.battleFrame.encodeFrame({tick, alive, players, hits, swings, cues, walls, images, feedback, gauge, skillCasts}, self, RULES));
   }
 
   function broadcast() {

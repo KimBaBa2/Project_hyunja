@@ -131,6 +131,7 @@ function strip(list,p,start,a,r,w){
 }
 function cast(p,c,list,hits,game){
   const {id,a,q}=c;
+  p.skillCasts?.push(3);
   const t=p.now;
   const duration={HU1:8,HU2:24,HU3:12,SU1:60,SU2:120,SU3:60,TU1:24,TU2:60,TU3:12}[id];
   game.cues.push({kind:id,x:c.x,y:c.y,owner:p.id,start:t,until:t+duration,
@@ -179,6 +180,12 @@ function cast(p,c,list,hits,game){
 function skill(p,id,list,hits,game){
   const t=p.now,q=p.target?.hp?p.target:nearest(near(list,p,Infinity),p);
   const a=q?direction(p,q):0;
+  // One event per activation, including H01's next dash, never per hit or block.
+  // T14/T15 require a new stealth window. T13 still moves on cooldown.
+  const stealthReady=t>=(p.stealthReady??0);
+  if((id!=='T14' && id!=='T15' || stealthReady) && (id!=='H01' || q)){
+    p.skillCasts?.push(id===p.cards[0] ? 0 : id===p.cards[2] ? 1 : 2);
+  }
   if(id===p.cards[0]){
     p.first=true;
     if(id==='H01'&&q){
@@ -194,7 +201,7 @@ function skill(p,id,list,hits,game){
     }
     if(has(p,'H10'))p.echo=t+60;
   }
-  if(id===p.cards[4]&&p.augment==='tang'&&t>=(p.stealthReady??0)){
+  if(id===p.cards[4]&&p.augment==='tang'&&stealthReady){
     p.hidden=t+stealthTicks;
     p.stealthReady=t+stealthCooldown;
     for(const v of list)if(v.target===p)v.target=null;

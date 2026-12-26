@@ -9,6 +9,30 @@ import { peer, ticket } from '../tools/peer.js';
 
 const {encodeFrame, decodeFrame} = globalThis.battleFrame;
 
+test('owner casts use two bits each and leave the existing frame intact when absent', () => {
+  const self = {id:12, seq:7, kills:149, stealthReady:300};
+  const state = {tick:100, alive:1, players:[], hits:[], swings:[
+    {from:12,tick:99,x:12,y:21,angle:12,thrust:true}
+  ], feedback:[{kind:'H07',tick:99,owner:12,target:0,x:40,y:33,value:1}],
+    gauge:{power:31,timer:63,flags:31,target:65535}};
+  const base = encodeFrame(state,self,RULES);
+  const original = decodeFrame(base,RULES,{},{});
+  assert.deepEqual(original.skillCasts,[]);
+  for (const count of [0,1,2,3,4,5,254,255]) {
+    const skillCasts = Array.from({length:count},(_,i)=>[0,0,3,1,2][i%5]);
+    const data = encodeFrame({...state,skillCasts},self,RULES);
+    assert.equal(data.byteLength-base.byteLength,count ? 1+Math.ceil(count/4) : 0);
+    assert.deepEqual(decodeFrame(Buffer.from(data),RULES,{},{}),{...original,skillCasts});
+    if (!count) assert.deepEqual(data,base);
+  }
+  const empty = {tick:1,alive:1,players:[],hits:[],swings:[]};
+  const first = encodeFrame({...empty,skillCasts:[0]}, {id:1},RULES);
+  assert.equal(first.byteLength,21);
+  assert.deepEqual(decodeFrame(first,RULES,{},{}).skillCasts,[0]);
+  for (const skillCasts of [[4],[-1],Array(256).fill(1)])
+    assert.throws(()=>encodeFrame({...state,skillCasts},self,RULES),RangeError);
+});
+
 test('H15 freezes all 48 poses in four bytes even across the count escape',()=>{
   assert.ok(RULES.width<=2047 && RULES.height<=1023);
   const self={id:4,seq:1,kills:8};
@@ -447,6 +471,7 @@ test('unchanged details are not resent, and a slow phone skips to the newest sta
   assert.equal(view.players.find(p=>p.id===a.id).nickname,'현자');
   assert.ok(view.players.every(p=>p.nickname));
   const initial = details.at(-1);
+  assert.ok(details.every(info=>!('skillCasts' in info)));
   assert.ok(details.every(info=>!('feedback' in info) && !('gauge' in info)));
   details.length = frames = 0;
   await wait(1000);
@@ -474,12 +499,16 @@ test('unchanged details are not resent, and a slow phone skips to the newest sta
   Object.defineProperty(socket,'bufferedAmount',{configurable:true,get:()=>5000});
   await wait(100);
   const before = frames;
+  const player = match.players.find(p=>p.id===a.id);
+  player.skillCasts.push(1,2,2);
   await wait(500);
   assert.equal(frames,before);
   assert.equal(a.ws.readyState,1);
   Object.defineProperty(socket,'bufferedAmount',backlog);
   const newest = await a.until(m=>m.type==='state');
   assert.ok(Math.abs(newest.tick-match.tick) <= 2);
+  assert.deepEqual(newest.skillCasts.slice(0,3),[1,2,2]);
+  assert.deepEqual((await a.until(m=>m.type==='state')).skillCasts,[]);
 });
 
 test('세 문파의 모든 외형은 이동 프레임, 문파와 함께 16바이트에 들어간다', () => {
