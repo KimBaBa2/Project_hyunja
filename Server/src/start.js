@@ -4,10 +4,11 @@ import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline';
 import { serve } from './server.js';
 
-let tunnel, game, stopping = false;
+let tunnel, game, commands, stopping = false;
 function shutdown(code = 0) {
   if (stopping) return;
   stopping = true;
+  commands?.close();
   game?.close();
   tunnel?.kill();
   process.exitCode = code;
@@ -51,6 +52,17 @@ try {
   });
   console.log(game.url.startsWith('https:') ? '인터넷 참가 주소' : '이 PC에서만 사용할 수 있는 테스트 주소', game.url);
   console.log('공용 화면  http://127.0.0.1:8788/  또는 Unity SampleScene 재생  ·  종료 Ctrl+C');
+  if (process.stdin.isTTY) {
+    console.log('경기 종료 후 새 QR을 발급하려면 이 창에서 N을 입력하고 Enter를 누르세요.');
+    commands = createInterface({input:process.stdin, terminal:false});
+    commands.on('line', async line => {
+      if (line.trim().toLowerCase() !== 'n') return;
+      try {
+        if (await game.restart()) console.log('새 경기 참가 주소', game.url);
+        else console.log('경기가 종료된 후에만 새 경기를 열 수 있습니다.');
+      } catch (error) { console.error('새 경기 준비 실패', error.message); }
+    });
+  }
   if (process.argv.includes('--wall') && process.platform === 'win32') {
     const opener = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
       "Start-Process 'http://127.0.0.1:8788/'"], {windowsHide:true, stdio:'ignore'});

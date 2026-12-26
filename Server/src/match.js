@@ -1,28 +1,54 @@
-// World units and balance values for the two-phone demonstration.
+// Distances are in world units. All simulation time is counted in server ticks.
 export const RULES = Object.freeze({
   width: 960, height: 600, sight: 300, capacity: 150,
-  maxHp: 300, tickMs: 50, reach: 72, cooldown: 22, speed: 5
+  maxHp: 300, tickMs: 50, reach: 72, cooldown: 22, speed: 5,
+  zoneRadius: 300, graceSeconds: 10, shrinkSeconds: 60, zoneDamage: 10
 });
+const second = 1000 / RULES.tickMs;
+const grace = RULES.graceSeconds * second;
+const closeTick = grace + RULES.shrinkSeconds * second;
 const strategies = new Set(['attack', 'guard', 'evade']);
 const distance2 = (a, b) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2;
 const clamp = (v, max) => Math.min(max - 18, Math.max(18, v));
+
+function zoneAt(tick) {
+  const remaining = Math.max(0, closeTick - tick);
+  return {
+    x: RULES.width / 2, y: RULES.height / 2,
+    radius: RULES.zoneRadius * Math.min(1, remaining / (closeTick - grace)),
+    startsIn: Math.max(0, Math.ceil((grace - tick) / second)),
+    closesIn: Math.ceil(remaining / second)
+  };
+}
+
+function outside(p, zone) {
+  return zone.radius === 0 || distance2(p, zone) > zone.radius ** 2;
+}
 
 export class Match {
   players = [];
   hits = [];
   tick = 0;
   event = 0;
+  zone = zoneAt(0);
+  result = null;
+  locked = false;
+
+  get canJoin() {
+    return !this.locked && this.players.length < RULES.capacity;
+  }
 
   join() {
+    if (!this.canJoin) return null;
     const index = this.players.length;
-    if (index >= RULES.capacity) return null;
     const angle = index * 2.39996;
-    const radius = 60 + (index % 10) * 22;
+    const radius = Math.min(60 + (index % 10) * 22, this.zone.radius * 0.9);
     const player = {
       id: index + 1, hp: RULES.maxHp, mode: 'attack', seq: 0, online: true,
-      x: index < 2 ? 390 + index * 180 : Math.round(480 + radius * Math.cos(angle)),
-      y: index < 2 ? 300 : Math.round(300 + radius * Math.sin(angle)),
-      ready: this.tick + RULES.cooldown
+      x: index < 2 ? 390 + index * 180 : Math.round(this.zone.x + radius * Math.cos(angle)),
+      y: index < 2 ? 300 : Math.round(this.zone.y + radius * Math.sin(angle)),
+      ready: this.tick + RULES.cooldown, nextZoneHit: 0, watching: 0,
+      joined: this.tick, ended: null, rank: 0, tied: false, dealt: 0, zoneDamage: 0
     };
     this.players.push(player);
     return player;
@@ -34,20 +60,44 @@ export class Match {
       return 'invalid';
     }
     if (!player.hp) return 'out';
+    if (this.result) return 'finished';
     if (message.seq <= player.seq) return 'stale';
     player.mode = message.mode;
     player.seq = message.seq;
     return 'applied';
   }
 
+  watch(player, message) {
+    if (this.result || player.hp || message?.type !== 'watch' || Object.keys(message).length !== 2 ||
+        !Number.isInteger(message.target) || !this.players.some(p => p.id === message.target && p.hp > 0)) {
+      return false;
+    }
+    player.watching = message.target;
+    return true;
+  }
+
   step() {
+    if (this.result || this.players.length < 2) return;
     this.tick++;
+    this.zone = zoneAt(this.tick);
     const alive = this.players.filter(p => p.hp > 0);
-    if (alive.length < 2) return;
-    // All decisions see the same starting positions. Apply damage only after all moves.
-    const attacks = [];
     const moves = [];
+    const attacks = [];
+    const zoneHits = [];
     for (const p of alive) {
+      if (outside(p, this.zone)) {
+        // Return takes priority without overwriting the last accepted strategy.
+        const d = Math.sqrt(distance2(p, this.zone));
+        const fraction = d ? Math.min(1, RULES.speed / d) : 0;
+        moves.push([p, p.x + (this.zone.x - p.x) * fraction, p.y + (this.zone.y - p.y) * fraction]);
+        // Once closed even the exact center is unsafe. All remaining players take the same pulses.
+        const due = this.zone.radius ? this.tick >= p.nextZoneHit : (this.tick - closeTick) % second === 0;
+        if (due) {
+          zoneHits.push([null, p, RULES.zoneDamage]);
+          p.nextZoneHit = this.tick + second;
+        }
+        continue;
+      }
       let target;
       let best = Infinity;
       for (const other of alive) {
@@ -55,6 +105,7 @@ export class Match {
         const d = distance2(p, other);
         if (d < best) { target = other; best = d; }
       }
+      if (!target) continue;
       const distance = Math.sqrt(best);
       const away = p.mode === 'evade';
       if (away || (p.mode === 'attack' && distance > RULES.reach)) {
@@ -63,35 +114,80 @@ export class Match {
         const dy = distance ? (target.y - p.y) / distance : 0;
         moves.push([p, clamp(p.x + dx * speed, RULES.width), clamp(p.y + dy * speed, RULES.height)]);
       } else if (distance <= RULES.reach && this.tick >= p.ready) {
-        attacks.push([p, target]);
+        attacks.push([p, target, target.mode === 'guard' ? 2 : 5]);
         p.ready = this.tick + RULES.cooldown;
       }
     }
     for (const [p, x, y] of moves) { p.x = x; p.y = y; }
-    for (const [source, target] of attacks) {
+    if (!attacks.length && !zoneHits.length) return;
+    // No elimination or victory decision until every simultaneous hit has landed.
+    const before = new Map(alive.map(p => [p.id, p.hp]));
+    for (const [source, target, amount] of [...attacks, ...zoneHits]) {
       if (!target.hp) continue;
-      const damage = Math.min(target.hp, target.mode === 'guard' ? 2 : 5);
+      const damage = Math.min(target.hp, amount);
       target.hp -= damage;
-      this.hits.push({ id: ++this.event, tick: this.tick, from: source.id, to: target.id,
-        damage, hp: target.hp });
+      if (source) source.dealt += damage;
+      else target.zoneDamage += damage;
+      this.hits.push({id: ++this.event, tick: this.tick, from: source?.id ?? 0, to: target.id,
+        damage, hp: target.hp});
     }
     if (this.hits.length > RULES.capacity * 2) this.hits.splice(0, this.hits.length - RULES.capacity * 2);
+    const out = alive.filter(p => !p.hp);
+    if (!out.length) return;
+
+    // Seal the roster at the first elimination so earlier placements cannot move.
+    this.locked = true;
+    const survivors = alive.filter(p => p.hp);
+    for (const p of out) {
+      p.ended = this.tick;
+      p.rank = survivors.length + 1;
+      p.tied = out.length > 1;
+    }
+    if (survivors.length === 1) {
+      const winner = survivors[0];
+      winner.rank = 1;
+      winner.ended = this.tick;
+      this.result = {reason:'survivor', winner:winner.id, finalists:[]};
+    } else if (survivors.length === 0) {
+      const finalists = alive.map(p => ({id:p.id, hp:before.get(p.id)}))
+        .sort((a,b) => b.hp - a.hp || a.id - b.id);
+      for (const p of alive) {
+        p.rank = finalists.findIndex(f => f.hp === before.get(p.id)) + 1;
+        p.tied = finalists.filter(f => f.hp === before.get(p.id)).length > 1;
+      }
+      const draw = finalists[0].hp === finalists[1].hp;
+      this.result = {reason:draw ? 'draw' : 'health', winner:draw ? 0 : finalists[0].id, finalists};
+    }
+    for (const p of this.players) {
+      if (p.watching && (this.result || !survivors.some(s => s.id === p.watching))) p.watching = 0;
+    }
   }
 
   snapshot() {
-    const players = this.players.map(({id, x, y, hp, mode, online, seq}) =>
-      ({id, x: Math.round(x), y: Math.round(y), hp, mode, online, seq}));
-    return {type: 'state', tick: this.tick, count: players.length,
-      alive: players.filter(p => p.hp > 0).length, players,
-      hits: this.hits.filter(hit => this.tick - hit.tick <= 60)};
+    const players = this.players.map(p => ({
+      id:p.id, x:Math.round(p.x), y:Math.round(p.y), hp:p.hp, mode:p.mode, online:p.online, seq:p.seq,
+      outside:p.hp > 0 && outside(p,this.zone)
+    }));
+    return {type:'state', tick:this.tick, count:players.length,
+      phase:this.result ? 'finished' : players.length < 2 ? 'waiting' : 'battle',
+      zone:this.zone, result:this.result, canJoin:this.canJoin,
+      alive:players.filter(p => p.hp > 0).length, players,
+      hits:this.hits.filter(hit => this.tick - hit.tick <= 60)};
   }
 }
 
-// The phone has a local field of view. A personal hit stays visible after a retreat.
+// The server selects the view. Spectating changes only the camera, never the socket owner.
 export function nearby(state, self) {
-  const players = state.players.filter(p => distance2(p, self) <= RULES.sight ** 2);
+  const watching = self.watching;
+  const focus = watching ? state.players.find(p => p.id === watching) : self;
+  const players = state.players.filter(p => distance2(p, focus) <= RULES.sight ** 2);
   const ids = new Set(players.map(p => p.id));
-  const hits = state.hits.filter(h => h.to === self.id || h.from === self.id ||
-    (ids.has(h.from) && ids.has(h.to)));
-  return {...state, players, hits};
+  const hits = state.hits.filter(h => h.to === focus.id || h.from === focus.id ||
+    ((!h.from || ids.has(h.from)) && ids.has(h.to)));
+  const record = self.rank ? {
+    rank:self.rank, tied:self.tied, dealt:self.dealt, received:RULES.maxHp - self.hp,
+    zoneDamage:self.zoneDamage, seconds:Math.floor((self.ended - self.joined) / second)
+  } : null;
+  const targets = !self.hp && !state.result ? state.players.filter(p => p.hp).map(p => p.id) : [];
+  return {...state, players, hits, watching, targets, record};
 }

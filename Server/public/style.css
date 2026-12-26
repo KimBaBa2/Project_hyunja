@@ -80,6 +80,49 @@ aside { display:flex; flex-direction:column; justify-content:space-between; gap:
 @media (orientation:landscape) and (max-height:510px) {
   .phone { max-width:none; min-height:320px; grid-template-columns:minmax(0,1fr) minmax(280px,42%); grid-template-rows:auto auto 1fr; gap:10px 16px }
   .phone .arena { grid-area:1 / 1 / 4 / 2 }
-  .controls { align-self:end }
-  .phone header,.vitals,.controls { grid-column:2 }
+  .controls, .records { align-self:end }
+  .phone header,.vitals,.controls,.records { grid-column:2 }
+}
+
+[hidden] { display:none !important }
+#zone { position:absolute; pointer-events:none; top:38px; left:14px; color:var(--sea); font-weight:700; font-size:12px }
+.wall #zone { top:18px; text-align:center; left:0; right:0; font-size:15px; pointer-events:none }
+#zone.danger { color:var(--hot) }
+#notice { white-space:pre-line; pointer-events:none }
+#outcome { position:absolute; inset:0; z-index:1; display:flex; flex-direction:column; gap:12px;
+  align-items:center; justify-content:center; padding:14px; text-align:center;
+  background:radial-gradient(ellipse at center, #142d4d, #09162c) }
+.phone:has(.records:not([hidden])) #health { transition:none }
+#outcome small, #phase { letter-spacing:.12em; font-size:14px; color:var(--sea); font-weight:bold }
+#winner { color:var(--amber); font-size:clamp(24px,6.8vw,36px); line-height:1.25; letter-spacing:-.05em }
+.wall #winner { font-size:clamp(32px,5vw,74px) }
+#reason { font-size:14px; color:#d6e4f5; white-space:pre-line; line-height:1.75; word-break:keep-all }
+.wall #reason { font-size:clamp(14px,1.5vw,23px) }
+#closed { padding:22px; flex:1; display:flex; align-items:center; justify-content:center;
+  border:1px solid var(--edge); background:#152741; flex-direction:column; border-radius:16px; text-align:center }
+#summary { margin-top:8px; font-size:clamp(24px,2vw,34px); letter-spacing:-.04em }
+#note { margin:8px 0 14px; color:var(--dim); word-break:keep-all; font-size:14px }
+#next { padding:14px 22px; background:var(--sea); border:0; color:#0b192d; width:100%; font-size:17px }
+.records { min-width:0 }
+#rank { font-size:19px; color:var(--amber) }
+dl { margin:10px 0 0; display:flex; padding:12px 0; background:#152741; border-radius:12px }
+dl div { flex:1; text-align:center; border-right:1px solid #324964 }
+dl div:last-child { border:0 }
+dt, #watchHint { color:var(--dim); font-size:12px }
+dd { font-weight:700; font-size:18px; margin:2px 0 0 }
+#watchHint { display:block; margin:12px 0 6px }
+#target { display:block; width:100%; border:1px solid #497c83; border-radius:11px; background:#173645;
+  color:var(--sea); padding:10px; font:inherit; font-weight:700 }
+@media (max-width:940px) {
+  .wall #zone { top:40px; font-size:12px }
+}
+@media (max-height:610px) {
+  .phone #zone { top:31px }
+  .overlay { top:7px }
+  #notice { top:30%; font-size:14px }
+  dl { padding:6px 0; margin-top:6px }
+  #watchHint { margin:6px 0 3px }
+  #target { padding:7px }
+  #outcome { gap:5px }
+  #reason { font-size:13px }
 }

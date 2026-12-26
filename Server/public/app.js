@@ -7,12 +7,12 @@ const colors = {attack:'#ff9776', guard:'#59e3ba', evade:'#95c7ff'};
 const canvas = $('map');
 const ctx = canvas.getContext('2d');
 const pending = new Map();
-let ws, rules, me, frame, seq = 0, confirmed = 0, active = false;
+let ws, rules, me, roomKey, frame, seq = 0, confirmed = 0, active = false;
 let reconnect, attempt = 0, lastUpdate, stopped = false;
 let sent = 0, fast = 0, lastInput = 0;
 
 function label(id, value) {
-  if ($(id).textContent !== value) $(id).textContent = value;
+  if ($(id).textContent !== String(value)) $(id).textContent = value;
 }
 
 function status(text, online = false) {
@@ -23,6 +23,7 @@ function status(text, online = false) {
 function enable(value) {
   active = value;
   for (const button of buttons) button.disabled = !value;
+  if (!wall && !value) $('target').disabled = true;
 }
 
 function report() {
@@ -36,7 +37,7 @@ function setMode(player) {
   if (player.seq < confirmed) return;
   confirmed = player.seq;
   seq = Math.max(seq, confirmed);
-  label('current', names[player.mode] + ' 중');
+  label('current', player.outside ? '복귀 중 · ' + names[player.mode] + ' 선택' : names[player.mode] + ' 중');
   for (const button of buttons) button.setAttribute('aria-pressed', String(button.dataset.mode === player.mode));
   const start = pending.get(confirmed);
   if (start === undefined) return;
@@ -69,13 +70,29 @@ for (const button of buttons) {
   });
 }
 
+if (wall) {
+  $('next').addEventListener('click', () => {
+    if (frame?.result && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({type:'next', key:roomKey}));
+    }
+  });
+} else {
+  $('target').addEventListener('change', () => {
+    const target = Number($('target').value);
+    if (target && frame?.targets.includes(target) && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({type:'watch', target}));
+    }
+  });
+}
+
 function draw() {
-  if (!frame) return;
+  if (!frame || frame.result) return;
   const w = canvas.clientWidth, h = canvas.clientHeight;
-  const focus = wall ? null : frame.players.find(p => p.id === me);
+  const focusId = frame.watching || me;
+  const focus = wall ? null : frame.players.find(p => p.id === focusId);
   // Tighten the phone view in a duel without dropping the other player's marker.
   const nearest = wall ? 0 : Math.min(rules.sight, ...frame.players
-    .filter(p => p.id !== me && p.hp)
+    .filter(p => p.id !== focusId && p.hp)
     .map(p => Math.hypot(p.x - focus.x, p.y - focus.y)));
   const extent = Math.max(115, nearest + 12);
   const scale = wall ? Math.min((w - 70) / rules.width, (h - 100) / rules.height) :
@@ -85,7 +102,8 @@ function draw() {
   ctx.clearRect(0,0,w,h);
   ctx.save();
   ctx.beginPath();
-  ctx.rect(0, 40, w, h - 76);
+  const top = wall && w > 600 ? 40 : 58;
+  ctx.rect(0, top, w, Math.max(0, h - top - 46));
   ctx.clip();
   const grid = Math.max(16, (wall ? 80 : 40) * scale);
   ctx.fillStyle = '#162b44';
@@ -98,8 +116,28 @@ function draw() {
   ctx.stroke();
   ctx.strokeStyle = '#507797';
   ctx.strokeRect(ox, oy, rules.width * scale, rules.height * scale);
+  // Draw the unsafe part of the map in a different color, clipped at the arena edges.
+  const zone = frame.zone;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(ox, oy, rules.width * scale, rules.height * scale);
+  ctx.clip();
+  ctx.beginPath();
+  ctx.rect(ox, oy, rules.width * scale, rules.height * scale);
+  ctx.moveTo(ox + (zone.x + zone.radius) * scale, oy + zone.y * scale);
+  ctx.arc(ox + zone.x * scale, oy + zone.y * scale, zone.radius * scale, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(169, 60, 63, .34)';
+  ctx.fill('evenodd');
+  if (zone.radius > 0) {
+    ctx.beginPath();
+    ctx.arc(ox + zone.x * scale, oy + zone.y * scale, zone.radius * scale, 0, Math.PI * 2);
+    ctx.strokeStyle = '#59e3ba';
+    ctx.lineWidth = wall ? 3 : 2;
+    ctx.stroke();
+  }
+  ctx.restore();
   const positions = new Map(frame.players.map(p => [p.id, {x:ox + p.x*scale, y:oy + p.y*scale}]));
-  const crowded = frame.players.length > 16;
+  const crowded = frame.players.filter(p => p.hp).length > 16;
   const r = crowded ? 8 : wall ? Math.min(20,Math.max(12,scale * 23)) : Math.min(18, Math.max(10, scale * 18));
   if (focus && focus.hp) {
     ctx.beginPath();
@@ -118,11 +156,12 @@ function draw() {
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   for (const p of frame.players) {
-    if (!p.hp && p.id !== me && crowded) continue;
+    if (!p.hp && p.id !== focusId) continue;
     const {x,y} = positions.get(p.id);
-    const color = p.hp ? colors[p.mode] : '#8898ad';
+    if (!wall && (x < -r || x > w+r || y < top-r || y > h-46+r)) continue;
+    const color = p.hp ? p.outside ? '#ffd380' : colors[p.mode] : '#8898ad';
     ctx.beginPath(); ctx.arc(x,y,r,0,2*Math.PI); ctx.fillStyle = color; ctx.fill();
-    if (p.id === me) {
+    if (p.id === focusId) {
       ctx.strokeStyle = '#f2ffff'; ctx.lineWidth = 2;
       ctx.beginPath(); ctx.arc(x,y,r+4,0,2*Math.PI); ctx.stroke();
     }
@@ -132,12 +171,12 @@ function draw() {
     const bw = crowded ? 19 : wall ? 50 : r * 2 + 8;
     ctx.fillStyle = '#070f20'; ctx.fillRect(x-bw/2,y-r-11,bw,4);
     ctx.fillStyle = color; ctx.fillRect(x-bw/2,y-r-11,bw*p.hp/rules.maxHp,4);
-    if (!crowded || p.id === me) {
+    if (!crowded || p.id === focusId) {
       ctx.font = 'bold ' + (wall ? 14 : 12) + 'px sans-serif';
       ctx.fillStyle = '#f1f7ff';
       ctx.fillText(p.id === me ? '나' : String(p.hp), x, y-r-22);
       ctx.fillStyle = color;
-      ctx.fillText(!p.hp ? '탈락' : names[p.mode] + (p.online ? '' : ' · 자동'),x,y+r+16);
+      ctx.fillText(!p.hp ? '탈락' : p.outside ? '복귀' : names[p.mode] + (p.online ? '' : ' · 자동'),x,y+r+16);
     }
   }
   ctx.restore();
@@ -151,24 +190,86 @@ new ResizeObserver(() => {
   draw();
 }).observe(canvas);
 
+function showOutcome(result) {
+  $('outcome').hidden = !result;
+  if (!result) return;
+  label('winner', result.winner ? '현자 #' + result.winner + ' 우승' : '무승부');
+  const hp = result.finalists.slice(0,3).map(p => '#' + p.id + '  ' + p.hp).join('   ·   ');
+  const extra = result.finalists.length > 3 ? ' 외 ' + (result.finalists.length-3) + '명' : '';
+  label('reason', result.reason === 'survivor' ? '마지막까지 살아남은 현자입니다' :
+    (result.reason === 'draw' ? '동시 탈락 · 직전 최고 체력 동률' : '동시 탈락 · 직전 체력으로 결정') +
+    '\n탈락 직전 체력   ' + hp + extra);
+}
+
+function showWall(state) {
+  $('invite').hidden = !state.canJoin;
+  $('closed').hidden = state.canJoin;
+  $('next').hidden = !state.result;
+  if (state.canJoin) return;
+  label('phase', state.result ? '경기 종료' : '참가 마감');
+  label('summary', state.result ? state.count + '명 참가' : state.alive + '명 생존');
+  label('note', state.result ? '다음 경기를 열면 새 QR 코드가 발급됩니다.' :
+    '탈락한 참가자는 휴대폰에서 관전할 현자를 선택하세요.');
+}
+
+function showRecord(state, previous) {
+  const record = state.record;
+  label('personal', '내 현자 #' + me + ' · 전투 기록');
+  label('rank', (record.tied ? '공동 ' : '') + record.rank + '위');
+  label('duration', record.seconds + '초');
+  label('dealt', record.dealt);
+  label('received', record.received);
+  label('zoneDamage', record.zoneDamage);
+  $('watch').hidden = Boolean(state.result);
+  if (state.result) return;
+  const list = $('target');
+  const ids = state.targets.join(',');
+  if (list.dataset.ids !== ids) {
+    list.dataset.ids = ids;
+    const placeholder = new Option('생존자 선택', '0');
+    placeholder.disabled = true;
+    list.replaceChildren(placeholder, ...state.targets.map(id => new Option('현자 #' + id, String(id))));
+  }
+  list.disabled = !state.targets.length;
+  if (list.value !== String(state.watching)) list.value = String(state.watching);
+  if (state.watching) label('watchHint','관전 중 · 다른 생존자로 전환할 수 있습니다');
+  else if (previous?.watching) label('watchHint','관전 대상 탈락 · 다른 생존자를 선택하세요');
+  else if (!previous?.record) label('watchHint','관전할 현자를 선택하세요');
+}
+
 function update(state) {
+  const previous = frame;
   frame = state;
-  const mine = wall ? null : state.players.find(p => p.id === me);
+  const id = state.watching || me;
+  const focus = wall ? null : state.players.find(p => p.id === id);
   label('tick', '진행 ' + Math.floor(state.tick * rules.tickMs / 1000) + '초');
   label('count', '생존 ' + state.alive + ' / ' + state.count + '명');
-  label('notice', mine?.hp === 0 ? '탈락했습니다' :
-    state.count < 2 ? '두 명이 모이면 전투가 시작됩니다' :
-    state.alive < 2 ? '전투 상대를 기다리는 중' : '');
-  const lines = state.hits.filter(h => wall || h.from === me || h.to === me).slice(wall ? -3 : -2);
-  label('hit', lines.reverse().map(h => '#' + h.id + '　' + h.from + ' → ' + h.to +
+  const zone = state.zone;
+  const outside = focus?.outside;
+  label('zone', state.phase === 'waiting' ? '' : !zone.radius ? '안전 구역 폐쇄 · 지속 피해' :
+    outside ? '구역 밖 · 자동 복귀 중' : zone.startsIn ? '안전 구역 축소 ' + zone.startsIn + '초 전' :
+    '안전 구역 축소 중 · 폐쇄까지 ' + zone.closesIn + '초');
+  $('zone').classList.toggle('danger', outside || !zone.radius);
+  label('notice', state.phase === 'waiting' ? '두 명이 모이면 전투가 시작됩니다' :
+    state.record && !state.watching && !state.result ? '탈락했습니다' : '');
+  const lines = state.hits.filter(h => wall || h.from === id || h.to === id).slice(wall ? -3 : -2);
+  label('hit', lines.reverse().map(h => '#' + h.id + '　' + (h.from || '구역') + ' → ' + h.to +
     '　−' + h.damage + '　체력 ' + h.hp).join('\n') || (wall ? '최근 타격이 없습니다' : ''));
-  if (mine) {
-    label('name', '내 현자  #' + me);
-    label('hp', mine.hp + ' / ' + rules.maxHp);
-    $('health').style.width = (100 * mine.hp / rules.maxHp) + '%';
-    setMode(mine);
-    enable(mine.hp > 0);
-    if (!mine.hp) label('current', '전투 종료');
+  showOutcome(state.result);
+  if (wall) showWall(state);
+  else {
+    label('name', (state.watching ? '관전 중 · 현자 #' : '내 현자  #') + id);
+    label('hp', focus.hp + ' / ' + rules.maxHp);
+    $('health').style.width = (100 * focus.hp / rules.maxHp) + '%';
+    document.querySelector('.controls').hidden = !!state.record;
+    document.querySelector('.records').hidden = !state.record;
+    if (state.record) {
+      if (active) enable(false);
+      showRecord(state, previous);
+    } else {
+      setMode(focus);
+      enable(true);
+    }
   }
   draw();
 }
@@ -186,6 +287,8 @@ function connect() {
     const msg = JSON.parse(event.data);
     if (msg.type === 'welcome') {
       rules = msg.rules;
+      roomKey = msg.key;
+      frame = null;
       me = msg.id;
       attempt = 0;
       confirmed = 0;
@@ -198,7 +301,9 @@ function connect() {
         label('join', msg.url.startsWith('https:') ? 'QR로 참가' : '이 PC에서만 접속 가능');
       }
     } else if (msg.type === 'state') update(msg);
-    else if (msg.type === 'ack' && msg.status === 'applied') {
+    else if (msg.type === 'watchAck' && !msg.accepted) {
+      label('watchHint','관전할 수 없습니다. 다른 생존자를 선택하세요.');
+    } else if (msg.type === 'ack' && msg.status === 'applied' && active) {
       const mine = frame.players.find(p => p.id === me);
       mine.mode = msg.mode;
       mine.seq = msg.seq;
@@ -212,10 +317,16 @@ function connect() {
     pending.clear();
     if (wall) { $('qr').hidden = true; $('link').removeAttribute('href'); label('link', ''); }
     if (!wall) { label('latency', '확정 대기 중'); label('current', '연결 끊김'); }
-    if (event.code === 4001 || event.code === 4002) {
+    if (wall) $('next').hidden = true;
+    const reason = {
+      4001:'다른 탭에서 참가 중입니다', 4002:'전장 정원이 찼습니다',
+      4003:'새 경기 QR을 스캔하세요', 4005:'참가가 마감되었습니다'
+    }[event.code];
+    if (reason) {
       stopped = true;
-      status('연결 종료');
-      label('notice', event.code === 4001 ? '다른 탭에서 참가 중입니다' : '전장 정원이 찼습니다');
+      status(event.code === 4003 ? '새 QR로 참가' : '연결 종료');
+      label('notice', reason);
+      if (event.code === 4003 && frame?.result) label('personal',reason);
       return;
     }
     status('다시 연결 중');

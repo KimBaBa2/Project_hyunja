@@ -20,7 +20,7 @@ namespace Hyunja
     {
         public int id = 0, x = 0, y = 0, hp = 0;
         public string mode = "";
-        public bool online = false;
+        public bool online = false, outside = false;
     }
 
     [Serializable] internal class Hit
@@ -28,9 +28,31 @@ namespace Hyunja
         public int id = 0, tick = 0, from = 0, to = 0, damage = 0, hp = 0;
     }
 
+    [Serializable] internal class SafeZone
+    {
+        public float x = 0, y = 0, radius = 0;
+        public int startsIn = 0, closesIn = 0;
+    }
+
+    [Serializable] internal class Finalist
+    {
+        public int id = 0, hp = 0;
+    }
+
+    [Serializable] internal class RoundResult
+    {
+        public int winner = 0;
+        public string reason = "";
+        public Finalist[] finalists = Array.Empty<Finalist>();
+    }
+
     [Serializable] internal class BattleState
     {
         public int tick = 0, count = 0, alive = 0;
+        public bool canJoin = false;
+        public string phase = "";
+        public SafeZone zone = null;
+        public RoundResult result = null;
         public Fighter[] players = Array.Empty<Fighter>();
         public Hit[] hits = Array.Empty<Hit>();
     }
@@ -144,6 +166,47 @@ namespace Hyunja
             GUI.matrix = saved;
         }
 
+        void DrawZone()
+        {
+            var zone = state.zone;
+            string status = state.phase == "waiting" ? "참가 대기" :
+                zone.radius <= 0 ? "안전 구역 폐쇄 · 지속 피해" :
+                zone.startsIn > 0 ? $"안전 구역 축소 {zone.startsIn}초 전" :
+                $"안전 구역 축소 중 · 폐쇄까지 {zone.closesIn}초";
+            if (state.phase != "finished")
+                Label(318, 162, 460, status, 17, zone.radius > 0 ? Mint : Red, TextAnchor.MiddleCenter);
+
+            Box(68, 215, 960, 600, new Color32(71, 45, 61, 255));
+            if (zone.radius <= 0) return;
+            float x = 68 + 960f * zone.x / room.rules.width;
+            float y = 215 + 600f * zone.y / room.rules.height;
+            float radius = zone.radius * 960f / room.rules.width;
+            var bounds = new Rect(x - radius, y - radius, radius * 2, radius * 2);
+            GUI.DrawTexture(bounds, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0, Panel, 0, radius);
+            GUI.DrawTexture(bounds, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0, Mint, 3, radius);
+        }
+
+        void DrawResult()
+        {
+            var result = state.result;
+            string title = result.winner == 0 ? "무승부" : $"현자 #{result.winner} 우승";
+            string reason = result.reason == "survivor" ? "마지막까지 살아남은 현자입니다" :
+                result.reason == "draw" ? "동시 탈락 · 직전 최고 체력 동률" : "동시 탈락 · 직전 체력으로 결정";
+            Box(180, 373, 736, 274, Navy);
+            Label(180, 399, 736, "경기 종료", 19, Mint, TextAnchor.MiddleCenter);
+            Label(180, 447, 736, title, 46, Gold, TextAnchor.MiddleCenter);
+            Label(180, 521, 736, reason, 22, Color.white, TextAnchor.MiddleCenter);
+            if (result.finalists.Length == 0) return;
+            string values = "탈락 직전 체력";
+            for (int i = 0; i < Mathf.Min(3, result.finalists.Length); i++)
+            {
+                var fighter = result.finalists[i];
+                values += $"     #{fighter.id}  {fighter.hp}";
+            }
+            if (result.finalists.Length > 3) values += $"  외 {result.finalists.Length - 3}명";
+            Label(180, 570, 736, values, 20, Dim, TextAnchor.MiddleCenter);
+        }
+
         void DrawBattle()
         {
             Label(990, 63, 405, $"생존  {state.alive} / {state.count}명    ·    연결됨", 24, Mint, TextAnchor.MiddleRight);
@@ -152,17 +215,18 @@ namespace Hyunja
             Label(824, 162, 70, "공격", 17, Red);
             Label(900, 162, 70, "수비", 17, Mint);
             Label(976, 162, 70, "회피", 17, Blue);
+            DrawZone();
             for (int x = 0; x <= 960; x += 80) Box(68 + x, 215, 1, 600, Grid);
             for (int y = 0; y <= 600; y += 60) Box(68, 215 + y, 960, 1, Grid);
 
-            bool crowded = state.count > 16;
+            bool crowded = state.alive > 16;
             foreach (var p in state.players)
             {
-                if (p.hp <= 0 && crowded) continue;
+                if (p.hp <= 0) continue;
                 float x = 68 + 960f * p.x / room.rules.width;
                 float y = 215 + 600f * p.y / room.rules.height;
-                Color color = p.hp <= 0 ? Dim : p.mode == "attack" ? Red : p.mode == "guard" ? Mint : Blue;
-                string mode = p.hp <= 0 ? "탈락" : p.mode == "attack" ? "공격" : p.mode == "guard" ? "수비" : "회피";
+                Color color = p.outside ? Gold : p.mode == "attack" ? Red : p.mode == "guard" ? Mint : Blue;
+                string mode = p.outside ? "복귀" : p.mode == "attack" ? "공격" : p.mode == "guard" ? "수비" : "회피";
                 int r = crowded ? 10 : 19;
                 if (!crowded)
                 {
@@ -184,21 +248,34 @@ namespace Hyunja
                     Label(x-50, y+19, 100, p.online ? mode : mode + "·자동", 15, color, TextAnchor.MiddleCenter);
                 }
             }
-            if (state.alive < 2)
-                Label(68, 310, 960, state.count < 2 ? "두 명이 모이면 전투가 시작됩니다" : "전투 상대를 기다리는 중",
-                    23, Gold, TextAnchor.MiddleCenter);
+            bool finished = state.phase == "finished";
+            if (state.phase == "waiting")
+                Label(68, 310, 960, "두 명이 모이면 전투가 시작됩니다", 23, Gold, TextAnchor.MiddleCenter);
+            if (finished) DrawResult();
             Box(1076, 150, 320, 480, Panel);
-            GUI.DrawTexture(new Rect(1102, 195, 268, 268), qr, ScaleMode.ScaleToFit);
-            bool internet = room.url.StartsWith("https://", StringComparison.Ordinal);
-            Label(1076, 490, 320, internet ? "QR로 참가" : "이 PC에서만 접속 가능", 21, Gold, TextAnchor.MiddleCenter);
-            Label(1076, 536, 320, "휴대폰으로 전략을 선택하세요", 16, Dim, TextAnchor.MiddleCenter);
+            if (state.canJoin)
+            {
+                GUI.DrawTexture(new Rect(1102, 195, 268, 268), qr, ScaleMode.ScaleToFit);
+                bool internet = room.url.StartsWith("https://", StringComparison.Ordinal);
+                Label(1076, 490, 320, internet ? "QR로 참가" : "이 PC에서만 접속 가능", 21, Gold, TextAnchor.MiddleCenter);
+                Label(1076, 536, 320, "휴대폰으로 전략을 선택하세요", 16, Dim, TextAnchor.MiddleCenter);
+            }
+            else
+            {
+                Label(1076, 302, 320, finished ? "경기 종료" : "참가 마감", 18, Mint, TextAnchor.MiddleCenter);
+                Label(1076, 350, 320, finished ? $"{state.count}명 참가" : $"{state.alive}명 생존",
+                    28, Gold, TextAnchor.MiddleCenter);
+                Label(1076, 422, 320, finished ? "서버 창에서 N 입력 후 Enter" : "휴대폰에서 관전 대상을 선택하세요",
+                    16, Dim, TextAnchor.MiddleCenter);
+            }
             Box(1076, 652, 320, 198, Panel);
             Label(1098, 667, 275, "최근 전투", 18, Mint);
             if (state.hits.Length == 0) Label(1098, 714, 275, "최근 타격이 없습니다", 16, Dim);
             for (int i = 0; i < Mathf.Min(3,state.hits.Length); i++)
             {
                 var h = state.hits[state.hits.Length-1-i];
-                Label(1098, 708 + i*37, 290, $"#{h.id}   {h.from} → {h.to}   −{h.damage}   체력 {h.hp}", 16, Color.white);
+                string source = h.from == 0 ? "구역" : h.from.ToString();
+                Label(1098, 708 + i*37, 290, $"#{h.id}   {source} → {h.to}   −{h.damage}   체력 {h.hp}", 16, Color.white);
             }
         }
     }
