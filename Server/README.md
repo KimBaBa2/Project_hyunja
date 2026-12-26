@@ -106,6 +106,12 @@
 
 Unity의 `Assets/Resources/Attack.png.bytes`와 웹의 `Server/public/attack.png`는 같은 PNG 파일이다. 교체할 때는 두 파일 모두 정사각형 프레임 12개를 가로로 이어 붙인 이미지로 갱신한다. 공용 화면의 생존자가 17명 이상이면 캐릭터 크기에 맞춰 베기도 작아진다. 휴대폰은 본인이나 관전 대상 주변에서 양쪽 위치를 확인할 수 있는 타격만 표시한다.
 
+## 경기장 배경과 이동 범위
+
+웹은 `public/BG.webp`를, Unity는 같은 그림을 PNG로 변환한 `Assets/Resources/BG.png.bytes`를 사용한다. 1080×600 그림을 960×600 전장 너비에 맞추고 세로로 가운데 정렬한다. 휴대폰과 관전 화면도 같은 전장 좌표계를 따라 확대한다.
+
+`src/arena.js`의 `outline`은 원본 그림 왼쪽 위를 기준으로 시계 방향으로 지정한 현자 중심의 이동 한계다. 바닥의 타원선은 통과할 수 있고 난간, 기둥과 계단 앞에서 멈춘다. 배경을 교체할 때는 이 좌표와 화면 비율을 함께 확인한다.
+
 ## 이동 발먼지
 
 `VFX_Move_FootDust.unitypackage`의 `Move_DashStart.vfx`를 별도 Unity 프로젝트에서 재생해 캡처했다. `Color`의 알파는 1로 설정했다. Unity의 `Assets/Resources/FootDust.png.bytes`와 웹의 `Server/public/foot-dust.png`에는 64×64 픽셀 12프레임을 가로로 이은 같은 투명 PNG를 사용한다.

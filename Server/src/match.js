@@ -1,3 +1,4 @@
+import { arenaWidth, arenaHeight, spawn } from './arena.js';
 import {
   augments, tickMs, distance2, assignSects, planMove, expirePoison,
   resolveAttack, guardedDamage, applyPushes
@@ -5,7 +6,7 @@ import {
 
 // Distances are in world units. All simulation time is counted in server ticks.
 export const RULES = Object.freeze({
-  width: 960, height: 600, sight: 300, capacity: 150, countdownSeconds: 5, selectionSeconds: 10, nearbyEnemies: 12, augments,
+  width: arenaWidth, height: arenaHeight, sight: 300, capacity: 150, countdownSeconds: 5, selectionSeconds: 10, nearbyEnemies: 12, augments,
   nameLimit: 12, lineLimit: 60,
   maxHp: 300, tickMs, speed: 5,
   evadeSeconds: 3, evadeCooldownSeconds: 10
@@ -44,16 +45,10 @@ export class Match {
   join({id, nickname = '', victoryLine = ''} = {}) {
     if (!this.canJoin) return null;
     const index = this.players.length;
-    const angle = index * 2.39996;
-    // Spread a full roster over the arena center without stacking spawn points.
-    const spawnRadius = Math.min(RULES.width, RULES.height) / 2;
-    const radius = this.fullRoster
-      ? (spawnRadius - 22) * Math.sqrt((index + 0.5) / RULES.capacity)
-      : Math.min(60 + (index % 10) * 22, spawnRadius * 0.9);
+    const [x,y] = spawn(index,this.fullRoster,RULES.capacity);
     const player = {
       id: id ?? index + 1, nickname, victoryLine, hp: RULES.maxHp, mode: 'attack', augment: '', seq: 0, online: true,
-      x: !this.fullRoster && index < 2 ? 390 + index * 180 : Math.round(RULES.width / 2 + radius * Math.cos(angle)),
-      y: !this.fullRoster && index < 2 ? 300 : Math.round(RULES.height / 2 + radius * Math.sin(angle)),
+      x, y,
       target:null, turn:1, punch:null, poison:new Map(), sprayUntil:0, remainder:0,
       walkTicks: 0, ready: 0, watching: 0,
       joined: this.tick, ended: null, rank: 0, tied: false, dealt: 0
@@ -170,7 +165,7 @@ export class Match {
     // Preserve the full tick for combat checks, but bound the display history.
     this.hits.push(...this.tickHits);
     if (this.hits.length > RULES.capacity * 2) this.hits.splice(0, this.hits.length - RULES.capacity * 2);
-    applyPushes(pushes,RULES);
+    applyPushes(pushes);
     const out = alive.filter(p => !p.hp);
     if (!out.length) return;
 

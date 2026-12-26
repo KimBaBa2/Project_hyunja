@@ -6,6 +6,9 @@ const names = {attack:'공격', guard:'수비', evade:'회피'};
 const colors = {attack:'#ff9776', guard:'#59e3ba', evade:'#95c7ff'};
 const canvas = $('map');
 const ctx = canvas.getContext('2d');
+const background = new Image();
+background.onload = draw;
+background.src = '/BG.webp';
 const sage = new Image();
 sage.onload = draw;
 sage.src = '/sage.png';
@@ -315,6 +318,11 @@ function phoneLabels(players, positions, focusId, r, w, h, top, focusColor) {
   return labels;
 }
 
+function fighterLabel(text,x,y) {
+  ctx.strokeText(text,x,y);
+  ctx.fillText(text,x,y);
+}
+
 function draw() {
   if (!frame || frame.phase === 'waiting' || frame.phase === 'countdown') return;
   const w = canvas.clientWidth, h = canvas.clientHeight;
@@ -340,17 +348,15 @@ function draw() {
   const top = wall && w > 600 ? 40 : 58;
   ctx.rect(0, top, w, Math.max(0, h - top - 46));
   ctx.clip();
-  const grid = Math.max(16, (wall ? 80 : 40) * scale);
-  ctx.fillStyle = '#162b44';
-  ctx.fillRect(ox, oy, rules.width * scale, rules.height * scale);
-  ctx.lineWidth = 1;
-  ctx.strokeStyle = '#203853';
-  ctx.beginPath();
-  for (let x = ox % grid; x < w; x += grid) { ctx.moveTo(x,0); ctx.lineTo(x,h); }
-  for (let y = oy % grid; y < h; y += grid) { ctx.moveTo(0,y); ctx.lineTo(w,y); }
-  ctx.stroke();
-  ctx.strokeStyle = '#507797';
-  ctx.strokeRect(ox, oy, rules.width * scale, rules.height * scale);
+  if (background.naturalWidth) {
+    // Fit to the world, then follow the same camera as the fighters, even on a phone.
+    const width = rules.width * scale;
+    const height = width * background.naturalHeight / background.naturalWidth;
+    const y = oy + (rules.height * scale - height)/2;
+    ctx.drawImage(background, ox, y, width, height);
+    ctx.fillStyle = '#0b152733';
+    ctx.fillRect(ox, y, width, height);
+  }
   const positions = new Map([...world].map(([id, p]) => [id, {x:ox + p.x*scale, y:oy + p.y*scale}]));
   const crowded = frame.players.filter(p => p.hp).length > (wall ? 16 : 6);
   const r = crowded ? 10 : wall ? Math.min(20,Math.max(12,scale * 23)) : Math.min(18, Math.max(10, scale * 18));
@@ -363,14 +369,14 @@ function draw() {
     ctx.translate(x,y);
     if (p.aim >= 0) {
       ctx.rotate(p.aim*Math.PI/180);
-      ctx.fillStyle = crowded ? '#ffae3920' : '#ffae3940';
+      ctx.fillStyle = crowded ? '#d9510d33' : '#d9510d5c';
       ctx.fillRect(0,-option.width*scale/2,option.reach*scale,option.width*scale);
-      ctx.fillStyle = '#ffd380';
+      ctx.fillStyle = '#a43e0e';
       ctx.fillRect(0,-1,option.reach*scale,2);
     } else {
       ctx.beginPath();
       ctx.arc(0,0,option.reach*scale,0,2*Math.PI);
-      ctx.strokeStyle = crowded ? '#8aff9866' : '#8aff98';
+      ctx.strokeStyle = crowded ? '#0575478c' : '#057547';
       ctx.lineWidth = 2;
       ctx.stroke();
     }
@@ -389,6 +395,9 @@ function draw() {
   drawSlashes(ox, oy, scale, r);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
+  ctx.strokeStyle = '#081324ed';
+  ctx.lineWidth = 3;
+  ctx.lineJoin = 'round';
   const players = wall ? frame.players : [...frame.players].sort((a,b) =>
     Number(b.id === focusId) - Number(a.id === focusId));
   const focusColor = frame.watching ? '#75d6ff' : '#ffdf47';
@@ -411,7 +420,7 @@ function draw() {
     ctx.restore();
     const tag = '#' + p.id;
     const bw = crowded ? 19 : wall ? 50 : r * 2 + 8;
-    ctx.fillStyle = '#070f20'; ctx.fillRect(x-bw/2,y-r-11,bw,4);
+    ctx.fillStyle = '#070f20'; ctx.fillRect(x-bw/2-1,y-r-12,bw+2,6);
     ctx.fillStyle = color; ctx.fillRect(x-bw/2,y-r-11,bw*p.hp/rules.maxHp,4);
     if (crowded && p.augment) {
       ctx.fillStyle = p.augment==='hwasan' ? '#ff9776' : p.augment==='shaolin' ? '#ffd380' : '#59e3ba';
@@ -420,7 +429,7 @@ function draw() {
     if (crowded && wall) {
       ctx.fillStyle = '#f1f7ff';
       ctx.font = 'bold 9px sans-serif';
-      ctx.fillText(tag, x, y-r-18);
+      fighterLabel(tag, x, y-r-18);
     } else if (!crowded) {
       ctx.font = 'bold ' + (wall ? 14 : 12) + 'px sans-serif';
       ctx.fillStyle = '#f1f7ff';
@@ -428,17 +437,17 @@ function draw() {
         const title = p.nickname ? p.nickname + ' ' + tag : tag;
         const half = ctx.measureText(title).width/2 + 3;
         const labelY = Math.max(top+8,y-r-38);
-        ctx.fillText(title, Math.max(half, Math.min(w-half,x)), labelY);
+        fighterLabel(title, Math.max(half, Math.min(w-half,x)), labelY);
         ctx.fillStyle = color;
-        ctx.fillText(String(p.hp), x, labelY+16);
+        fighterLabel(String(p.hp), x, labelY+16);
       }
       ctx.fillStyle = color;
       const status = !p.hp ? '탈락' : names[p.mode] + (p.online ? '' : ' · 자동');
-      ctx.fillText(!wall && p.hp && p.id !== focusId ? status + ' · ' + p.hp : status,x,y+r+16);
+      fighterLabel(!wall && p.hp && p.id !== focusId ? status + ' · ' + p.hp : status,x,y+r+16);
       const selected = augments.get(p.augment);
       if (p.hp && selected) {
         ctx.fillStyle = '#ffd380';
-        ctx.fillText(selected.name, x, y+r+34);
+        fighterLabel(selected.name, x, y+r+34);
       }
     }
   }

@@ -1,0 +1,46 @@
+// BG.webp, clockwise in source pixels. The outline follows the inside of the
+// railings and closes the stair openings. Flat ends keep fighters clear of posts.
+const outline = [
+  [104,298], [500,82], [612,82], [1000,298], [590,540], [500,540], [104,330]
+];
+export const arenaWidth = 960, arenaHeight = 600;
+const scale = arenaWidth / 1080;
+const top = (arenaHeight - 600 * scale) / 2;
+const vertices = outline.map(([x,y]) => ({x:x*scale, y:top+y*scale}));
+const edges = vertices.map(({x,y},i) => {
+  const next = vertices[(i+1) % vertices.length];
+  const dx = next.x-x, dy = next.y-y;
+  return {x,y,dx,dy,length2:dx*dx+dy*dy};
+});
+
+// For a convex arena the nearest point lies on a visible edge or its endpoint.
+// Project the destination, keeping the component parallel to the railing.
+export function constrain(x,y) {
+  let best = Infinity, px = x, py = y;
+  for (const edge of edges) {
+    const ax = x-edge.x, ay = y-edge.y;
+    if (edge.dx*ay >= edge.dy*ax) continue;
+    const t = Math.max(0,Math.min(1,(ax*edge.dx+ay*edge.dy)/edge.length2));
+    const dx = t*edge.dx, dy = t*edge.dy;
+    const distance2 = (ax-dx)**2 + (ay-dy)**2;
+    if (distance2 < best) {
+      best = distance2;
+      px = edge.x + dx;
+      py = edge.y + dy;
+    }
+  }
+  return [px,py];
+}
+
+export function spawn(index,fullRoster,capacity) {
+  if (!fullRoster && index < 2) return [390+index*180,300];
+  const angle = index * 2.39996;
+  const dx = Math.cos(angle), dy = Math.sin(angle);
+  if (!fullRoster) {
+    const radius = 60 + (index % 10) * 22;
+    return constrain(Math.round(arenaWidth/2 + radius*dx), Math.round(arenaHeight/2 + radius*dy));
+  }
+  // Spread the full roster over a diamond rather than piling outer spawns on the rails.
+  const radius = Math.sqrt((index+0.5)/capacity) / (Math.abs(dx)+Math.abs(dy));
+  return constrain(Math.round(494 + 392*radius*dx), Math.round(307 + 218*radius*dy));
+}

@@ -174,8 +174,23 @@ async function run(game,browser) {
   const [phoneA,phoneB]=await Promise.all([touch(a),touch(b),bursts(),capture(display,'battle'),capture(a,'phone')]);
   console.log('ACKs',ackCount,'rejoins 15, stale retries rejected',phoneA,phoneB);
   // Release guards after both 100-input samples so neither test phone dies mid-sample.
-  await Promise.all(users.map(u=>u.client.send({type:'choose',mode:'attack',seq:++u.seq})));
-  assert.equal(ackCount,users.length*6);
+  // A guard can die from area damage during the two 100-tap samples.
+  // Account for every reply and verify rejected inputs against the same round.
+  const released = await Promise.all(users.map(u=>u.client.send({type:'choose',mode:'attack',seq:++u.seq})));
+  const lastTick = Math.max(...released.map(ack=>ack.tick));
+  const afterRelease = await wall.until(m=>m.type==='state' && m.tick>=lastTick);
+  let eliminated = 0;
+  for (const [i,ack] of released.entries()) {
+    const player = afterRelease.players.find(p=>p.id===users[i].client.id);
+    if (ack.status==='out') {
+      assert.deepEqual([player.hp,player.seq,ack.seq],[0,5,5]);
+      eliminated++;
+    } else {
+      assert.deepEqual([ack.status,ack.mode,ack.seq,player.seq],['applied','attack',6,6]);
+    }
+  }
+  assert.equal(ackCount+eliminated,users.length*6);
+  console.log('Guard release:',released.length-eliminated,'applied,',eliminated,'already eliminated');
   const losses = await wall.until(m=>m.alive>1 && m.players?.some(p=>p.id>2 && !p.hp),85000);
   const spectator = users.find(u=>!losses.players.find(p=>p.id===u.client.id).hp);
   assert.ok(spectator);
@@ -244,7 +259,7 @@ async function run(game,browser) {
   assert.equal(await display.evaluate(()=>frame.players.filter(p=>p.bot && p.augment).length),148);
   assert.deepEqual(errors,[]);
   delays.sort((x,y)=>x-y);
-  const report={sessions:records.length,bots:ready.bots,countdownMs,selectionMs,lateSpectators:first.spectators,phoneA,phoneB,ackCount,
+  const report={sessions:records.length,bots:ready.bots,countdownMs,selectionMs,lateSpectators:first.spectators,phoneA,phoneB,ackCount,eliminated,
     ackP95:Math.ceil(delays[Math.ceil(delays.length*.95)-1]),ackMax:Math.ceil(delays.at(-1)),
     rejoined:15,staleRejected:15,spectatorChecked:!!spectator,battleMs,simulationMs,elapsedMs:roundMs,
     finalTick:end.tick,alive:end.alive,winner:end.result.winner,reason:end.result.reason};
