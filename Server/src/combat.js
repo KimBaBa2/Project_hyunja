@@ -81,7 +81,7 @@ function strike(p,alive,attacks,pushes) {
   }
 }
 
-// Stacks live on the attacker. Expiration runs even during evade and zone return.
+// Stacks live on the attacker. Expiration runs even during evade.
 export function expirePoison(p,tick) {
   for (const [target,stack] of p.poison) {
     if (stack.until <= tick) p.poison.delete(target);

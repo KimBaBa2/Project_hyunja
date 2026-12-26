@@ -99,7 +99,7 @@ test('wall and phones see one confirmed choice across retries, reconnect and rem
     assert.deepEqual(frame.players.map(p=>p.augment),['hwasan','shaolin']);
     assert.equal(frame.hits.find(h=>h.from===a.id).damage,6);
   }
-  Object.assign(match.players[1],{x:10,hp:1});
+  match.players[1].hp=1;
   await wall.until(m=>m.phase==='finished');
   assert.equal(await game.restart(),true);
   const next = peer(game.url,await ticket(game.url));

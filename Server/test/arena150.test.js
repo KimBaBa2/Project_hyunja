@@ -7,7 +7,7 @@ import { peer, ticket } from '../tools/peer.js';
 
 function step(m,n) { for(let i=0; i<n; i++) m.step(); }
 
-test('149 wait, 150 still need the host, then one countdown and distinct safe positions', () => {
+test('149 wait, 150 still need the host, then one countdown and distinct spawn positions', () => {
   const m = new Match({fullRoster:true});
   const room = new Room(m);
   function join(i) {
@@ -47,7 +47,7 @@ test('149 wait, 150 still need the host, then one countdown and distinct safe po
   assert.equal(first.phase,'battle');
   assert.equal(m.join(),null);
   assert.equal(new Set(first.players.map(p=>p.x+','+p.y)).size,150);
-  assert.ok(first.players.every(p=>!p.outside && p.hp===RULES.maxHp));
+  assert.ok(first.players.every(p=>p.hp===RULES.maxHp));
   room.step(140050);
   assert.equal(m.tick,1);
   assert.ok(m.players.every(p=>p.joined===0));
@@ -125,6 +125,9 @@ test('local fill is wall-only, preserves people, finishes once and resets to a f
   assert.equal(match.players[0].mode,'guard');
   assert.equal(match.bots,149);
   step(match,2100);
+  // Distant guards can hold position indefinitely. Resume pursuit to finish the round.
+  for (const p of match.players) if (p.hp) p.mode = 'attack';
+  step(match,10000);
   const result=await a.until(m=>m.result);
   assert.ok(result.record.rank>=1);
   assert.ok(match.players.every(p=>p.rank>=1 && p.rank<=150));

@@ -6,28 +6,24 @@ import { serve } from '../src/server.js';
 import { peer, ticket } from '../tools/peer.js';
 
 const second = 1000 / RULES.tickMs;
-const closure = (RULES.graceSeconds + RULES.shrinkSeconds) * second;
 const choose = (mode, seq = 1) => ({type:'choose', mode, seq});
 const watch = target => ({type:'watch', target});
 const step = (match,n) => { for (let i=0; i<n; i++) match.step(); };
 
-test('waiting does not spend zone time and the radius shrinks to zero', () => {
+test('waiting freezes time and distant guards stay unharmed at the edges', () => {
   const m = new Match();
   m.join();
-  step(m, closure + 1);
+  step(m, second);
   assert.equal(m.tick, 0);
   assert.equal(m.snapshot().phase,'waiting');
   m.join();
-  for (const p of m.players) p.mode='guard';
-  step(m, RULES.graceSeconds * second);
-  assert.equal(m.zone.radius,RULES.zoneRadius);
-  step(m, RULES.shrinkSeconds * second / 2);
-  assert.equal(m.zone.radius,RULES.zoneRadius / 2);
-  step(m, RULES.shrinkSeconds * second / 2);
-  assert.equal(m.zone.radius,0);
-  step(m, 32 * second);
-  assert.equal(m.snapshot().phase,'finished');
-  assert.equal(m.result.reason,'draw');
+  const [a,b] = m.players;
+  Object.assign(a,{x:18,mode:'guard',online:false});
+  Object.assign(b,{x:942,mode:'guard'});
+  step(m,120 * second);
+  assert.deepEqual([a.x,b.x,a.hp,b.hp],[18,942,RULES.maxHp,RULES.maxHp]);
+  assert.equal(m.snapshot().phase,'battle');
+  assert.deepEqual(m.hits,[]);
 });
 
 test('evade expires at 3s and can restart exactly 10s after activation', () => {
@@ -54,41 +50,16 @@ test('evade expires at 3s and can restart exactly 10s after activation', () => {
   assert.equal(m.choose(a,choose('evade',7)),'cooldown');
 });
 
-test('offline evade returns first, takes repeated damage, then resumes the last strategy', () => {
+test('fighters trade attacks at the map edge and the final state freezes', () => {
   const m = new Match();
   const a = m.join(), b = m.join();
-  Object.assign(a,{x:20,online:false});
-  m.choose(a,choose('evade'));
-  b.mode = 'guard';
-  m.step();
-  assert.equal(a.x,25);
-  assert.equal(a.hp,290);
-  assert.equal(m.snapshot().players[0].outside,true);
-  step(m,second);
-  assert.equal(a.hp,280);
-  assert.equal(a.zoneDamage,20);
-  step(m,11);
-  assert.equal(a.x,180);
-  assert.equal(m.snapshot().players[0].outside,false);
-  m.step();
-  assert.ok(a.x < 180);
-  assert.equal(a.mode,'evade');
-  assert.equal(a.hp,280);
-  m.choose(a,choose('guard',2));
-  step(m,2*second);
-  assert.equal(a.hp,280);
-  assert.equal(a.mode,'guard');
-});
-
-test('a returning fighter cannot attack, even if a target is in range', () => {
-  const m = new Match();
-  const a = m.join(), b = m.join();
-  Object.assign(a,{x:790, ready:0, hp:11});
-  Object.assign(b,{x:755, ready:0, augment:'hwasan'});
+  for (const p of m.players) p.augment='hwasan';
+  Object.assign(a,{x:790, ready:0, hp:5});
+  Object.assign(b,{x:755, ready:0});
   m.step();
   assert.equal(a.hp,0);
-  assert.equal(b.hp,300);
-  assert.deepEqual(m.hits.map(h => [h.from,h.damage]),[[b.id,6],[0,5]]);
+  assert.equal(b.hp,294);
+  assert.deepEqual(m.hits.map(h => [h.from,h.damage]),[[a.id,6],[b.id,5]]);
   assert.equal(m.result.winner,b.id);
   assert.equal(m.result.reason,'survivor');
   assert.equal(m.choose(b,choose('guard')), 'finished');
@@ -98,19 +69,19 @@ test('a returning fighter cannot attack, even if a target is in range', () => {
   assert.deepEqual(m.snapshot(),final);
 });
 
-for (const [hpA,hpB,reason,winner] of [[12,3,'survivor',1],[8,3,'health',1],[8,8,'draw',0]]) {
-  test('final zone tick ' + hpA + ' vs ' + hpB + ' is independent of iteration order', () => {
+for (const [hpA,hpB,reason,winner] of [[12,3,'survivor',1],[4,3,'health',1],[4,4,'draw',0]]) {
+  test('final attacks ' + hpA + ' vs ' + hpB + ' is independent of iteration order', () => {
     for (const reverse of [false,true]) {
       const m = new Match();
       const a = m.join(), b = m.join();
-      Object.assign(a,{hp:hpA, x:480, online:false});
-      Object.assign(b,{hp:hpB, x:480});
+      for (const p of m.players) p.augment='hwasan';
+      Object.assign(a,{hp:hpA, x:480, ready:0, online:false});
+      Object.assign(b,{hp:hpB, x:480, ready:0});
       if (reverse) m.players.reverse();
-      m.tick = closure - 1;
       m.step();
       assert.equal(m.result.reason,reason);
       assert.equal(m.result.winner,winner);
-      assert.equal(a.hp, Math.max(0,hpA-10));
+      assert.equal(a.hp, Math.max(0,hpA-6));
       assert.equal(a.rank,1);
       assert.equal(b.rank, winner ? 2 : 1);
       assert.equal(a.tied,!winner);
@@ -119,32 +90,35 @@ for (const [hpA,hpB,reason,winner] of [[12,3,'survivor',1],[8,3,'health',1],[8,8
   });
 }
 
-test('combat and zone deaths on one tick use the HP of all and only the final survivors', () => {
+test('simultaneous attacks on one tick use the HP of all and only the final survivors', () => {
   const m = new Match();
-  const a = m.join(), b = m.join(), c=m.join(), d=m.join();
-  Object.assign(d,{x:10, hp:9});
+  const a = m.join(), b = m.join(), c=m.join(), d=m.join(), e=m.join();
+  for (const p of m.players) p.augment='hwasan';
+  Object.assign(d,{x:a.x, y:a.y, hp:1});
+  a.ready=0;
   m.step();
-  assert.equal(d.rank,4);
-  a.augment=b.augment='hwasan';
-  a.target=b; b.target=a;
-  Object.assign(a,{x:760,y:300,hp:4,ready:0});
-  Object.assign(b,{x:770,y:300,hp:4,ready:0});
-  Object.assign(c,{x:800,y:300,hp:8});
+  assert.equal(d.rank,5);
+  Object.assign(a,{x:760,y:300,hp:3,ready:0});
+  Object.assign(b,{x:775,y:300,hp:3,ready:0});
+  Object.assign(c,{x:850,y:300,hp:5,ready:0});
+  Object.assign(e,{x:860,y:300,hp:3,ready:0});
+  a.target=b; b.target=a; c.target=e; e.target=c;
   m.step();
   assert.equal(m.result.winner,c.id);
-  assert.equal(m.result.finalists.length,3);
-  assert.deepEqual(m.players.map(p=>p.rank),[2,2,1,4]);
+  assert.equal(m.result.finalists.length,4);
+  assert.deepEqual(m.players.map(p=>p.rank),[2,2,1,5,2]);
   assert.equal(a.tied,true);
 });
 
 test('spectator can only see and follow a survivor and must reselect when that survivor falls', () => {
   const m = new Match();
   const a=m.join(), b=m.join(), c=m.join(), d=m.join();
+  for (const p of m.players) p.augment='hwasan';
   assert.equal(m.watch(a,watch(b.id)),false);
   Object.assign(a,{x:20,hp:1});
   Object.assign(b,{x:720});
   Object.assign(c,{x:710,y:300});
-  Object.assign(d,{x:240,y:300});
+  Object.assign(d,{x:30,y:300,ready:0});
   m.step();
   assert.equal(m.canJoin,false);
   assert.equal(m.watch(a,watch(a.id)),false);
@@ -156,7 +130,8 @@ test('spectator can only see and follow a survivor and must reselect when that s
   assert.deepEqual(view.targets,[2,3,4]);
   assert.equal(m.choose(a,choose('evade')),'out');
   assert.equal(b.mode,'attack');
-  Object.assign(b,{x:820,hp:1});
+  Object.assign(b,{x:c.x,hp:1});
+  c.ready=0;
   m.step();
   assert.equal(a.watching,0);
   assert.equal(m.watch(a,watch(b.id)),false);
@@ -182,6 +157,7 @@ test('four phones, observer reconnect, target loss, result and a clean local-onl
   }
   const [a,b,c,d] = phones;
   await wall.start();
+  for (const p of match.players) p.augment='hwasan';
   assert.equal(await game.restart(),false);
   const request = async (peer, target) => {
     const reply=peer.until(m=>m.type==='watchAck');
@@ -189,7 +165,13 @@ test('four phones, observer reconnect, target loss, result and a clean local-onl
     return (await reply).accepted;
   };
   assert.equal(await request(a,2),false);
-  Object.assign(match.players[0],{x:20,hp:1});
+  function eliminate(index) {
+    const attacker = match.players[2];
+    attacker.ready = 0;
+    attacker.target = match.players[index];
+    Object.assign(match.players[index],{x:attacker.x,y:attacker.y,hp:1});
+  }
+  eliminate(0);
   const view=await a.until(m=>m.record?.rank===4);
   assert.deepEqual(view.targets,[2,3,4]);
   assert.equal(await request(a,2),true);
@@ -206,14 +188,13 @@ test('four phones, observer reconnect, target loss, result and a clean local-onl
   assert.equal((await late.send(choose('guard'))).status,'invalid');
   assert.equal(await late.profile('지각'), 'closed');
   assert.equal((await late.until(m=>m.type==='state')).record,null);
-  Object.assign(match.players[1],{x:20,hp:1});
+  eliminate(1);
   await Promise.all([back,late].map(p=>p.until(m=>m.type==='state' && !m.watching && m.alive===2)));
   assert.equal(await request(late,3),true);
   assert.equal(await request(back,2),false);
   assert.equal(await request(back,3),true);
-  Object.assign(match.players[2],{hp:8});
-  Object.assign(match.players[3],{hp:3});
-  match.tick = closure-1;
+  Object.assign(match.players[2],{x:480,y:300,hp:4,ready:0});
+  Object.assign(match.players[3],{x:480,y:300,hp:3,ready:0});
   const end = await Promise.all([wall,back,b,c,d,late].map(p=>p.until(m=>m.phase==='finished')));
   for (const frame of end) {
     assert.deepEqual(frame.result,end[0].result);

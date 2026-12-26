@@ -1,0 +1,67 @@
+import assert from 'node:assert/strict';
+import { chromium } from 'playwright-core';
+import { Match } from '../src/match.js';
+import { serve } from '../src/server.js';
+import { peer, ticket } from './peer.js';
+
+// Exercise the real canvas and sockets with controlled positions and one elimination.
+const match = new Match();
+const game = await serve({port:0,screenPort:0,match});
+let browser;
+async function painted(page) {
+  return page.evaluate(() => {
+    const labels = [];
+    const original = ctx.fillText;
+    ctx.fillText = function(text,...args) {
+      labels.push([text,this.fillStyle]);
+      original.call(this,text,...args);
+    };
+    try { draw(); } finally { ctx.fillText = original; }
+    return labels;
+  });
+}
+
+try {
+  browser = await chromium.launch({channel:process.env.BROWSER || 'chrome'});
+  const wall = await browser.newPage({viewport:{width:1440,height:900}});
+  const phone = await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+  await wall.goto(game.screen.replace('ws:', 'http:').replace('/screen','/'));
+  await phone.goto(game.url);
+  await phone.fill('#nickname','별빛');
+  await wall.waitForFunction(()=>frame?.count===1);
+  for (let id=2; id<=17; id++) {
+    const client = peer(game.url,await ticket(game.url));
+    await client.ready;
+    assert.equal(await client.profile('현자'+id),'saved');
+  }
+  await wall.click('#start');
+  await wall.waitForFunction(()=>frame?.phase==='battle' && frame.alive===17);
+  const [self,near] = match.players;
+  // Hold all fighters still to exercise overlapping labels without attacks or knockback.
+  for (const p of match.players) Object.assign(p,{x:480,y:300,mode:'guard',augment:'hwasan',punch:null});
+  await phone.waitForFunction(()=>frame?.players.length===13 && frame.players.every(p=>{
+    return p && Math.abs(position(p).x-480)<1 && Math.abs(position(p).y-300)<1;
+  }));
+  const crowded = await painted(wall);
+  assert.ok(crowded.some(([text])=>text==='#1'));
+  assert.ok(!crowded.some(([text])=>text.includes('별빛')));
+  const personal = await painted(phone);
+  assert.deepEqual(personal.at(-1),['별빛','#ffdf47']);
+  assert.equal(personal.filter(([text])=>text.startsWith('#')).length,12);
+  self.hp = 1;
+  Object.assign(near,{mode:'attack',target:self,ready:0});
+  await wall.waitForFunction(()=>frame.alive===16);
+  assert.ok((await painted(wall)).some(([text])=>text==='현자2 #2'));
+  await phone.waitForFunction(()=>frame.record);
+  assert.ok(!(await painted(phone)).some(([,color])=>color==='#ffdf47'));
+  for (const id of [2,3]) {
+    await phone.selectOption('#target',String(id));
+    await phone.waitForFunction(id=>frame.watching===id,id);
+    assert.deepEqual((await painted(phone)).filter(([,color])=>color==='#75d6ff'),[['현자'+id,'#75d6ff']]);
+    assert.ok((await phone.textContent('#name')).includes('관전 중 · 현자'+id));
+  }
+  console.log('17 to 16, overlapping names, elimination and spectator switching passed');
+} finally {
+  await browser?.close();
+  game.close();
+}

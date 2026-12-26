@@ -87,7 +87,7 @@ function setMode(player) {
   if (player.seq < confirmed) return;
   confirmed = player.seq;
   seq = Math.max(seq, confirmed);
-  label('current', player.outside ? '복귀 중 · ' + names[player.mode] + ' 선택' : names[player.mode] + ' 중');
+  label('current', names[player.mode] + ' 중');
   for (const button of buttons) button.setAttribute('aria-pressed', String(button.dataset.mode === player.mode));
   const remaining = Math.ceil(((frame.evadeReady ?? 0) - frame.tick) * rules.tickMs / 1000);
   $('evadeTime').parentElement.disabled = !active || remaining > 0;
@@ -214,6 +214,54 @@ function position(p) {
   return {x:p.x + (from?.x - p.x || 0) * left, y:p.y + (from?.y - p.y || 0) * left};
 }
 
+// Lay out the focus first, then paint it last so nearby names cannot cover it.
+function phoneLabels(players, positions, focusId, r, w, h, top, focusColor) {
+  const labels = [];
+  const occupied = [{cx:w/2,cy:h/2,half:r+8,height:r+13}];
+  for (const p of players) {
+    if (!p.hp) continue;
+    const {x,y} = positions.get(p.id);
+    if (x < -r || x > w+r || y < top-r || y > h-46+r) continue;
+    const primary = p.id === focusId;
+    const color = primary ? focusColor : '#f1f7ff';
+    const font = primary ? 'bold 15px sans-serif' : 'bold 12px sans-serif';
+    ctx.font = font;
+    const number = '#' + p.id;
+    let text = p.nickname || number;
+    let cy = Math.max(top+10, y-r-(primary ? 32 : 22));
+    const bounds = () => {
+      const half = Math.min(w/2-4, ctx.measureText(text).width/2+5);
+      const cx = Math.max(half+3, Math.min(w-half-3, x));
+      return {half,cx};
+    };
+    let {half,cx} = bounds();
+    const overlaps = (center = cx) => occupied.some(b =>
+      Math.abs(b.cy-cy) < b.height+12 && Math.abs(b.cx-center) < b.half+half+2);
+    if (!primary && overlaps()) {
+      text = number;
+      ({half,cx} = bounds());
+      if (overlaps()) {
+        const side = x < w/2 ? -1 : 1;
+        // Try nearby rows as well when several fighters share one position.
+        const origin = cy;
+        let slot;
+        for (const row of [0,-1,1,-2,2,3]) {
+          cy = origin + row*22;
+          if (cy < top+10 || cy > h-56) continue;
+          slot = [0,1,-1,2,-2,3,-3,4,-4].map(i => cx + side*i*(2*half+3))
+            .find(center => center >= half && center <= w-half && !overlaps(center));
+          if (slot !== undefined) break;
+        }
+        if (slot === undefined) continue;
+        cx = slot;
+      }
+    }
+    occupied.push({cx,cy,half,height:10});
+    labels.push({text,font,color,half,cx,cy,primary,x});
+  }
+  return labels;
+}
+
 function draw() {
   if (!frame || frame.phase === 'waiting' || frame.phase === 'countdown') return;
   const w = canvas.clientWidth, h = canvas.clientHeight;
@@ -250,26 +298,6 @@ function draw() {
   ctx.stroke();
   ctx.strokeStyle = '#507797';
   ctx.strokeRect(ox, oy, rules.width * scale, rules.height * scale);
-  // Draw the unsafe part of the map in a different color, clipped at the arena edges.
-  const zone = frame.zone;
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(ox, oy, rules.width * scale, rules.height * scale);
-  ctx.clip();
-  ctx.beginPath();
-  ctx.rect(ox, oy, rules.width * scale, rules.height * scale);
-  ctx.moveTo(ox + (zone.x + zone.radius) * scale, oy + zone.y * scale);
-  ctx.arc(ox + zone.x * scale, oy + zone.y * scale, zone.radius * scale, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(169, 60, 63, .34)';
-  ctx.fill('evenodd');
-  if (zone.radius > 0) {
-    ctx.beginPath();
-    ctx.arc(ox + zone.x * scale, oy + zone.y * scale, zone.radius * scale, 0, Math.PI * 2);
-    ctx.strokeStyle = '#59e3ba';
-    ctx.lineWidth = wall ? 3 : 2;
-    ctx.stroke();
-  }
-  ctx.restore();
   const positions = new Map([...world].map(([id, p]) => [id, {x:ox + p.x*scale, y:oy + p.y*scale}]));
   const crowded = frame.players.filter(p => p.hp).length > (wall ? 16 : 6);
   const r = crowded ? 10 : wall ? Math.min(20,Math.max(12,scale * 23)) : Math.min(18, Math.max(10, scale * 18));
@@ -307,11 +335,15 @@ function draw() {
   drawSlashes(ox, oy, scale, r);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  for (const p of frame.players) {
+  const players = wall ? frame.players : [...frame.players].sort((a,b) =>
+    Number(b.id === focusId) - Number(a.id === focusId));
+  const focusColor = frame.watching ? '#75d6ff' : '#ffdf47';
+  const labels = wall ? [] : phoneLabels(players, positions, focusId, r, w, h, top, focusColor);
+  for (const p of wall ? players : players.reverse()) {
     if (!p.hp && p.id !== focusId) continue;
     const {x,y} = positions.get(p.id);
     if (!wall && (x < -r || x > w+r || y < top-r || y > h-46+r)) continue;
-    const color = p.hp ? p.outside ? '#ffd380' : colors[p.mode] : '#8898ad';
+    const color = p.hp ? colors[p.mode] : '#8898ad';
     ctx.save();
     if (p.mode === 'evade') ctx.globalAlpha = 0.45;
     if (sage.naturalWidth) {
@@ -323,10 +355,6 @@ function draw() {
       ctx.beginPath(); ctx.arc(x,y,r,0,2*Math.PI); ctx.fillStyle = color; ctx.fill();
     }
     ctx.restore();
-    if (p.id === focusId) {
-      ctx.strokeStyle = '#f2ffff'; ctx.lineWidth = crowded ? 3 : 2;
-      ctx.beginPath(); ctx.arc(x,y,r+4,0,2*Math.PI); ctx.stroke();
-    }
     const tag = '#' + p.id;
     const bw = crowded ? 19 : wall ? 50 : r * 2 + 8;
     ctx.fillStyle = '#070f20'; ctx.fillRect(x-bw/2,y-r-11,bw,4);
@@ -335,21 +363,45 @@ function draw() {
       ctx.fillStyle = p.augment==='hwasan' ? '#ff9776' : p.augment==='shaolin' ? '#ffd380' : '#59e3ba';
       ctx.fillRect(x+r-3, y-r, 4, 4);
     }
-    if (crowded) {
+    if (crowded && wall) {
       ctx.fillStyle = '#f1f7ff';
       ctx.font = 'bold 9px sans-serif';
-      ctx.fillText(p.id === me ? tag + ' 나' : tag, x, y-r-18);
-    } else {
+      ctx.fillText(tag, x, y-r-18);
+    } else if (!crowded) {
       ctx.font = 'bold ' + (wall ? 14 : 12) + 'px sans-serif';
       ctx.fillStyle = '#f1f7ff';
-      ctx.fillText(tag + (p.id === me ? ' 나' : ' · ' + p.hp), x, y-r-22);
+      if (wall) {
+        const title = p.nickname ? p.nickname + ' ' + tag : tag;
+        const half = ctx.measureText(title).width/2 + 3;
+        const labelY = Math.max(top+8,y-r-38);
+        ctx.fillText(title, Math.max(half, Math.min(w-half,x)), labelY);
+        ctx.fillStyle = color;
+        ctx.fillText(String(p.hp), x, labelY+16);
+      }
       ctx.fillStyle = color;
-      ctx.fillText(!p.hp ? '탈락' : p.outside ? '복귀' : names[p.mode] + (p.online ? '' : ' · 자동'),x,y+r+16);
+      const status = !p.hp ? '탈락' : names[p.mode] + (p.online ? '' : ' · 자동');
+      ctx.fillText(!wall && p.hp && p.id !== focusId ? status + ' · ' + p.hp : status,x,y+r+16);
       const selected = augments.get(p.augment);
       if (p.hp && selected) {
         ctx.fillStyle = '#ffd380';
         ctx.fillText(selected.name, x, y+r+34);
       }
+    }
+  }
+  for (const {text,font,color,half,cx,cy,primary,x} of labels.reverse()) {
+    ctx.fillStyle = '#081324ed';
+    ctx.beginPath();
+    ctx.roundRect(cx-half,cy-10,half*2,20,5);
+    ctx.fill();
+    ctx.fillStyle = color;
+    ctx.font = font;
+    ctx.fillText(text,cx,cy,half*2-8);
+    if (primary) {
+      ctx.beginPath();
+      ctx.moveTo(x-6,cy+11);
+      ctx.lineTo(x+6,cy+11);
+      ctx.lineTo(x,cy+18);
+      ctx.fill();
     }
   }
   ctx.restore();
@@ -497,7 +549,6 @@ function showRecord(state, previous) {
     label('duration', record.seconds + '초');
     label('dealt', record.dealt);
     label('received', record.received);
-    label('zoneDamage', record.zoneDamage);
   }
   $('watch').hidden = Boolean(state.result);
   if (state.result) return;
@@ -546,19 +597,13 @@ function update(state) {
   const focus = wall ? null : state.players.find(p => p.id === id);
   const count = wall ? state.players.filter(p => p.hp && p.augment).length : 0;
   const selecting = state.phase === 'selection';
-  label('tick', selecting ? (wall ? '문파 확정 ' + count + '명' : '전투 준비') : '진행 ' + Math.floor(state.tick * rules.tickMs / 1000) + '초' +
+  label('tick', selecting ? (wall ? '문파 확정 ' + count + '명' : '전투 준비') + ' · ' + state.remaining + '초' : '진행 ' + Math.floor(state.tick * rules.tickMs / 1000) + '초' +
     (count ? ' · 문파 ' + count + '명' : ''));
   label('count', '생존 ' + state.alive + ' / ' + state.count + '명');
-  const zone = state.zone;
-  const outside = focus?.outside;
-  label('zone', selecting ? '문파 선택 · ' + state.remaining + '초 후 전투 시작' : !zone.radius ? '안전 구역 폐쇄 · 지속 피해' :
-    outside ? '구역 밖 · 자동 복귀 중' : zone.startsIn ? '안전 구역 축소 ' + zone.startsIn + '초 전' :
-    '안전 구역 축소 중 · 폐쇄까지 ' + zone.closesIn + '초');
-  $('zone').classList.toggle('danger', outside || !zone.radius);
   label('notice', !wall && !state.watching && !state.result ?
     !me ? '아래 목록에서 관전할 현자를 선택하세요' : state.record ? '탈락했습니다' : '' : '');
   const lines = state.hits.filter(h => wall || h.from === id || h.to === id).slice(wall ? -3 : -2);
-  label('hit', lines.reverse().map(h => '#' + h.id + '　' + (h.from || '구역') + ' → ' + h.to +
+  label('hit', lines.reverse().map(h => '#' + h.id + '　' + h.from + ' → ' + h.to +
     '　−' + h.damage + '　체력 ' + h.hp).join('\n') || (wall ? '최근 타격이 없습니다' : ''));
   showOutcome(state.result);
   if (!wall) {

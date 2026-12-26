@@ -14,27 +14,26 @@ test('a phone frame carries the same battle state as the full view through a ful
   m.players[7].online = false;
   m.players[7].seq = 70000;
   const names = Object.fromEntries(m.players.map(p=>[p.id,p.nickname]));
-  let hits = 0, outside = 0, walking = 0;
+  let hits = 0, walking = 0;
   while (!m.result) {
+    assert.ok(m.tick < 12000);
+    if (m.tick === 2100) for (const p of m.players) p.mode = 'attack';
     m.step();
     if (m.tick % 20) continue;
     const state = m.snapshot();
     for (const self of m.players) {
-      const {tick, alive, zone, players, hits:recent, ...info} = nearby(state,self);
-      const data = Buffer.from(encodeFrame({tick, alive, zone, players, hits:recent},self,RULES));
+      const {tick, alive, players, hits:recent, ...info} = nearby(state,self);
+      const data = Buffer.from(encodeFrame({tick, alive, players, hits:recent},self,RULES));
       const view = decodeFrame(data,RULES,info,names);
       assert.deepEqual([view.tick,view.alive,view.hits,view.targetNames],[tick,alive,recent,info.targetNames]);
-      assert.deepEqual({...view.zone,radius:0},{...zone,radius:0});
-      assert.ok(Math.abs(view.zone.radius-zone.radius) < 0.001);
       // Other fighters' request numbers and the bot flag are not shown on a phone.
       assert.deepEqual(view.players.map(({seq,...p})=>p),players.map(({seq,bot,...p})=>p));
       assert.equal(view.players.find(p=>p.id===self.id)?.seq,players.find(p=>p.id===self.id)?.seq);
       hits += recent.length;
-      outside += players.filter(p=>p.outside).length;
       walking += players.filter(p=>p.walkFrame).length;
     }
   }
-  assert.ok(hits && outside && walking);
+  assert.ok(hits && walking);
 });
 
 test('unchanged details are not resent, and a slow phone skips to the newest state without a disconnect', async t => {

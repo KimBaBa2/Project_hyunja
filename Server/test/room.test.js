@@ -34,7 +34,7 @@ test('20 in lobby, late QR, one last-second name and one blank leave 19 fighters
   assert.equal(room.save(empty, profile('    ', '대사만 작성'), 32500), 'saved');
   room.step(34999);
   const last = room.snapshot(34999);
-  assert.deepEqual([last.phase,last.remaining,last.tick,last.zone.startsIn], ['countdown',1,0,10]);
+  assert.deepEqual([last.phase,last.remaining,last.tick], ['countdown',1,0]);
   assert.equal(last.canJoin,false);
   assert.equal(room.save(writer, profile(' 달빛 '), 34999), 'saved');
   assert.equal(room.save(empty, profile('늦은 이름'), 35000), 'closed');
@@ -105,7 +105,7 @@ test('minimum, cancel after a nickname is cleared, reopen, and enforce the 150 n
   assert.equal(extra.player,null);
 });
 
-for (const [hp,reason,line] of [[12,'survivor','최후의 현자'],[8,'health',''],[3,'draw','미공개']]) {
+for (const [hp,reason,line] of [[12,'survivor','최후의 현자'],[4,'health',''],[3,'draw','미공개']]) {
   test('public and private result matches for ' + reason, () => {
     const room = readyRoom();
     room.start(0);
@@ -115,7 +115,7 @@ for (const [hp,reason,line] of [[12,'survivor','최후의 현자'],[8,'health','
     const match = room.match;
     match.players[0].hp=hp;
     match.players[1].hp=3;
-    match.tick = (RULES.graceSeconds + RULES.shrinkSeconds) * 1000 / RULES.tickMs - 1;
+    for (const p of match.players) Object.assign(p,{x:480,ready:0,augment:'hwasan'});
     room.step(15000);
     room.step(15050);
     const state = room.snapshot(15050);

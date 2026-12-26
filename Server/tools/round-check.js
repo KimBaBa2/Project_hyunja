@@ -54,7 +54,7 @@ try {
   await capture(wall,'selection');
   await a.waitForSelector('[data-mode=evade]:enabled',{timeout:12000});
   await Promise.all(phones.map((phone,i) =>
-    phone.locator('[data-mode=' + ['evade','guard','guard','attack'][i] + ']').tap()));
+    phone.locator('[data-mode=' + ['guard','attack','attack','attack'][i] + ']').tap()));
   for (const viewer of [empty,late]) {
     await see(viewer,'#target','참가자4');
     await viewer.selectOption('#target','4');
@@ -65,18 +65,14 @@ try {
   await capture(late,'spectator');
   await see(wall,'#spectators','관전 2명');
   await see(wall,'#count','4 / 4');
-  await see(a,'#zone','자동 복귀',15000);
-  await capture(a,'return');
-  await see(wall,'#zone','축소 중',16000);
-  await capture(wall,'shrinking');
+  await capture(wall,'battle');
   await wall.waitForFunction(()=>frame.alive===3,undefined,{timeout:55000});
   const eliminated = await wall.evaluate(()=>frame.players.find(p=>!p.hp).id);
   const viewer = phones[eliminated-1];
   await see(viewer,'#rank','4위');
   assert.ok(await viewer.locator('.controls').isHidden());
   await capture(viewer,'eliminated');
-  // Follow the other stationary guard, then pick a remaining fighter after it falls.
-  const watched = eliminated===2 ? 3 : 2;
+  const watched = await wall.evaluate(()=>frame.players.filter(p=>p.hp).sort((a,b)=>a.hp-b.hp)[0].id);
   await viewer.selectOption('#target',String(watched));
   const name = '관전 중 · 참가자'+watched+' #'+watched;
   await see(viewer,'#name',name);
@@ -84,7 +80,7 @@ try {
   await see(viewer,'#name',name);
   assert.ok(await viewer.locator('[data-mode=attack]').isDisabled());
   await capture(viewer,'watch');
-  console.log('Return, shrink, personal result, spectator selection and reload passed');
+  console.log('Personal result, spectator selection and reload passed');
   await see(viewer,'#watchHint','관전 대상 탈락',55000);
   await capture(viewer,'reselect');
   assert.equal(await viewer.locator('#target option[value="'+watched+'"]').count(),0);
@@ -104,7 +100,6 @@ try {
     assert.equal(await phone.textContent('#quote'),quote);
     assert.ok(await phone.locator('#target').isHidden());
   }
-  assert.ok(Number(await a.locator('#zoneDamage').textContent()) > 0);
   await capture(wall,'result-wall');
   await capture(a,'result-phone');
   await wall.locator('#next').click();

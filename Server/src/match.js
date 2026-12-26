@@ -8,27 +8,10 @@ export const RULES = Object.freeze({
   width: 960, height: 600, sight: 300, capacity: 150, countdownSeconds: 5, selectionSeconds: 10, nearbyEnemies: 12, augments,
   nameLimit: 12, lineLimit: 60,
   maxHp: 300, tickMs, speed: 5,
-  evadeSeconds: 3, evadeCooldownSeconds: 10,
-  zoneRadius: 300, graceSeconds: 10, shrinkSeconds: 60, zoneDamage: 10
+  evadeSeconds: 3, evadeCooldownSeconds: 10
 });
 const second = 1000 / RULES.tickMs;
-const grace = RULES.graceSeconds * second;
-const closeTick = grace + RULES.shrinkSeconds * second;
 const strategies = new Set(['attack', 'guard', 'evade']);
-
-function zoneAt(tick) {
-  const remaining = Math.max(0, closeTick - tick);
-  return {
-    x: RULES.width / 2, y: RULES.height / 2,
-    radius: RULES.zoneRadius * Math.min(1, remaining / (closeTick - grace)),
-    startsIn: Math.max(0, Math.ceil((grace - tick) / second)),
-    closesIn: Math.ceil(remaining / second)
-  };
-}
-
-function outside(p, zone) {
-  return zone.radius === 0 || distance2(p, zone) > zone.radius ** 2;
-}
 
 function startEvade(player, tick) {
   player.resumeMode = player.mode;
@@ -42,7 +25,6 @@ export class Match {
   hits = [];
   tick = 0;
   event = 0;
-  zone = zoneAt(0);
   result = null;
 
   constructor({fullRoster = false, poisonThreshold = 3} = {}) {
@@ -62,17 +44,18 @@ export class Match {
     if (!this.canJoin) return null;
     const index = this.players.length;
     const angle = index * 2.39996;
-    // Spread a full roster over the safe disk without stacking spawn points.
+    // Spread a full roster over the arena center without stacking spawn points.
+    const spawnRadius = Math.min(RULES.width, RULES.height) / 2;
     const radius = this.fullRoster
-      ? (this.zone.radius - 22) * Math.sqrt((index + 0.5) / RULES.capacity)
-      : Math.min(60 + (index % 10) * 22, this.zone.radius * 0.9);
+      ? (spawnRadius - 22) * Math.sqrt((index + 0.5) / RULES.capacity)
+      : Math.min(60 + (index % 10) * 22, spawnRadius * 0.9);
     const player = {
       id: id ?? index + 1, nickname, victoryLine, hp: RULES.maxHp, mode: 'attack', augment: '', seq: 0, online: true,
-      x: !this.fullRoster && index < 2 ? 390 + index * 180 : Math.round(this.zone.x + radius * Math.cos(angle)),
-      y: !this.fullRoster && index < 2 ? 300 : Math.round(this.zone.y + radius * Math.sin(angle)),
+      x: !this.fullRoster && index < 2 ? 390 + index * 180 : Math.round(RULES.width / 2 + radius * Math.cos(angle)),
+      y: !this.fullRoster && index < 2 ? 300 : Math.round(RULES.height / 2 + radius * Math.sin(angle)),
       target:null, turn:1, punch:null, poison:new Map(), sprayUntil:0, remainder:0,
-      walkTicks: 0, ready: 0, nextZoneHit: 0, watching: 0,
-      joined: this.tick, ended: null, rank: 0, tied: false, dealt: 0, zoneDamage: 0
+      walkTicks: 0, ready: 0, watching: 0,
+      joined: this.tick, ended: null, rank: 0, tied: false, dealt: 0
     };
     this.players.push(player);
     return player;
@@ -143,31 +126,12 @@ export class Match {
     if (this.result || this.players.length < this.required) return;
     if (!this.tick && this.players.some(p=>!p.augment)) this.assignSects();
     this.tick++;
-    this.zone = zoneAt(this.tick);
     const alive = this.players.filter(p => p.hp > 0);
     const moves = [];
     const attacks = [];
-    const zoneHits = [];
-    const returning = new Set();
     const pushes = new Map();
     for (const p of alive) {
       expirePoison(p,this.tick);
-      if (outside(p, this.zone)) {
-        // Return takes priority without overwriting the last accepted strategy.
-        returning.add(p);
-        p.punch = null;
-        p.sprayUntil = 0;
-        const d = Math.sqrt(distance2(p, this.zone));
-        const fraction = d ? Math.min(1, RULES.speed / d) : 0;
-        moves.push([p, p.x + (this.zone.x - p.x) * fraction, p.y + (this.zone.y - p.y) * fraction]);
-        // Once closed even the exact center is unsafe. All remaining players take the same pulses.
-        const due = this.zone.radius ? this.tick >= p.nextZoneHit : (this.tick - closeTick) % second === 0;
-        if (due) {
-          zoneHits.push([null, p, RULES.zoneDamage]);
-          p.nextZoneHit = this.tick + second;
-        }
-        continue;
-      }
       const move = planMove(p,alive,RULES);
       if (move) moves.push(move);
     }
@@ -180,25 +144,25 @@ export class Match {
       p.y = y;
     }
     for (const p of alive) {
-      if (!returning.has(p) && p.mode !== 'evade') {
+      if (p.mode !== 'evade') {
         resolveAttack(p,alive,this.tick,attacks,pushes,this.poisonThreshold);
       }
       if (p.lastMove !== this.tick) p.walkTicks = 0;
     }
-    // Keep evade active for every attack on the last tick, regardless of roster order.
+    // Apply guard before the last tick of an evade restores the previous strategy.
+    for (const hit of attacks) hit[2] = guardedDamage(hit[1],hit[2]);
     for (const p of alive) {
       if (p.mode === 'evade' && this.tick >= p.evadeUntil) p.mode = p.resumeMode;
     }
-    if (!attacks.length && !zoneHits.length) return;
+    if (!attacks.length) return;
     // No elimination or victory decision until every simultaneous hit has landed.
     const before = new Map(alive.map(p => [p.id, p.hp]));
-    for (const [source, target, amount] of [...attacks, ...zoneHits]) {
+    for (const [source, target, amount] of attacks) {
       if (!target.hp) continue;
-      const damage = Math.min(target.hp, source ? guardedDamage(target,amount) : amount);
+      const damage = Math.min(target.hp,amount);
       target.hp -= damage;
-      if (source) source.dealt += damage;
-      else target.zoneDamage += damage;
-      this.hits.push({id: ++this.event, tick: this.tick, from: source?.id ?? 0, to: target.id,
+      source.dealt += damage;
+      this.hits.push({id: ++this.event, tick: this.tick, from: source.id, to: target.id,
         damage, hp: target.hp});
     }
     if (this.hits.length > RULES.capacity * 2) this.hits.splice(0, this.hits.length - RULES.capacity * 2);
@@ -250,12 +214,12 @@ export class Match {
       spraying:p.sprayUntil>this.tick,
       // All views use the same six-frame cycle, advancing every 100 ms.
       walkFrame: p.hp && !this.result && p.walkTicks ? Math.floor((p.walkTicks - 1) * RULES.tickMs / 100) % 6 : 0,
-      bot:p.bot, outside:p.hp > 0 && outside(p,this.zone)
+      bot:p.bot
     }));
     return {type:'state', tick:this.tick, count:players.length,
       required:this.required, bots:this.bots,
       phase:this.result ? 'finished' : players.length < this.required ? 'waiting' : 'battle',
-      zone:this.zone, result:this.result, canJoin:this.canJoin,
+      result:this.result, canJoin:this.canJoin,
       alive:players.filter(p => p.hp > 0).length, players,
       hits:this.hits.filter(hit => this.tick - hit.tick <= 60)};
   }
@@ -282,11 +246,11 @@ export function nearby(state, self) {
     players = state.players.filter(p => distance2(p, focus) <= RULES.sight ** 2);
     const ids = new Set(players.map(p => p.id));
     hits = state.hits.filter(h => h.to === focus.id || h.from === focus.id ||
-      ((!h.from || ids.has(h.from)) && ids.has(h.to)));
+      (ids.has(h.from) && ids.has(h.to)));
   }
   const record = self.rank ? {
     rank:self.rank, tied:self.tied, dealt:self.dealt, received:RULES.maxHp - self.hp,
-    zoneDamage:self.zoneDamage, seconds:Math.floor((self.ended - self.joined) / second)
+    seconds:Math.floor((self.ended - self.joined) / second)
   } : null;
   const live = !self.hp && !state.result ? state.players.filter(p => p.hp) : [];
   return {...state, evadeReady:self.evadeReady, players, hits, watching, targets:live.map(p => p.id),

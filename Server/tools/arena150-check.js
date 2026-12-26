@@ -134,7 +134,7 @@ async function run(game,browser) {
   async function touch(p) {
     const times=[];
     for (let i=0;i<100;i++) {
-      const mode=i%2 ? 'guard' : 'attack';
+      const mode=i%2 ? 'attack' : 'guard';
       await p.locator('[data-mode='+mode+']').tap();
       await p.waitForFunction(n=>confirmed===n && document.querySelector('#latency').textContent.includes('최근 확정'),i+1);
       times.push(Number((await p.locator('#latency').textContent()).match(/\d+/)[0]));
@@ -187,7 +187,7 @@ async function run(game,browser) {
     await watcher.until(m=>m.watching===target.id && m.players.some(p=>p.id===target.id));
     assert.equal((await watcher.send({type:'choose',mode:'attack',seq:7})).status,'out');
   }
-  const end=await wall.until(m=>m.phase==='finished',110000);
+  const end=await wall.until(m=>m.phase==='finished',600000);
   const battleMs=elapsed()-battleStart;
   const simulationMs=(end.tick-started.tick)*rules.tickMs;
   assert.ok(Math.abs(battleMs-simulationMs)<2000, 'game clock drift: '+(battleMs-simulationMs)+' ms');
@@ -220,7 +220,7 @@ async function run(game,browser) {
   assert.ok(records.every(r=>r.rank>=1 && r.rank<=150));
   assert.equal(records.filter(r=>r.rank===1).length,end.result.winner ? 1 :
     end.result.finalists.filter(p=>p.hp===end.result.finalists[0].hp).length);
-  assert.equal(records.reduce((n,r)=>n+r.dealt,0),records.reduce((n,r)=>n+r.received-r.zoneDamage,0));
+  assert.equal(records.reduce((n,r)=>n+r.dealt,0),records.reduce((n,r)=>n+r.received,0));
   await capture(display,'result');
   await capture(a,'record');
   await display.locator('#next').click();

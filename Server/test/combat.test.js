@@ -59,12 +59,22 @@ test('fixed punch ignores the original target leaving and hits the closed rectan
   assert.equal(a.punch,null);
 });
 
-for(const mode of ['guard','evade','return']) {
+test('the final evade tick takes full damage before guard resumes',()=>{
+  const m=new Match(), a=fighter(m,'shaolin'), b=fighter(m,'hwasan',450,300,'guard');
+  step(m);
+  choose(m,b,'evade');
+  m.tick = b.evadeUntil-1;
+  a.punch.due = b.evadeUntil;
+  step(m);
+  assert.equal(b.hp,276);
+  assert.equal(b.mode,'guard');
+});
+
+for(const mode of ['guard','evade']) {
   test('interrupt punch on '+mode+' without refunding the cooldown',()=>{
     const m=new Match(), a=fighter(m,'shaolin'), b=fighter(m,'hwasan',455,300,'guard');
     step(m);
-    if(mode==='return') a.x=10;
-    else choose(m,a,mode);
+    choose(m,a,mode);
     step(m);
     assert.equal(a.punch,null);
     choose(m,a,'attack');
@@ -133,8 +143,11 @@ test('poison is per pair, not per victim. Expiry happens before an equal-time pu
   assert.equal(b.poison.get(c).count,1);
   assert.equal(c.hp,286);
   assert.equal(a.poison.size,0);
-  c.hp=1; c.x=10;
+  c.hp=1;
+  choose(m,a,'attack');
+  Object.assign(a,{x:c.x,y:c.y,augment:'hwasan',target:c,ready:0});
   step(m);
+  assert.equal(c.hp,0);
   assert.equal(b.poison.has(c),false);
 });
 

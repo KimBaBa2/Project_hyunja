@@ -15,7 +15,7 @@ h2 { font-size:16px; letter-spacing:-.03em }
 #connection { font-weight:700; color:var(--amber); display:flex; font-size:13px; gap:7px; align-items:center }
 #connection::before { content:""; background:currentColor; height:7px; width:7px; border-radius:100% }
 #connection.online, #hp, #current, .legend span { color:var(--sea) }
-.phone { max-width:580px; grid-template-rows:auto auto minmax(190px,1fr) auto;
+.phone { max-width:580px; grid-template-rows:auto auto minmax(230px,1fr) auto;
   padding-block:max(16px,env(safe-area-inset-top)) max(15px,env(safe-area-inset-bottom)); min-height:545px }
 .vitals { padding-top:6px }
 .track { height:8px; background:#30455e; border-radius:9px; margin-top:9px }
@@ -128,9 +128,6 @@ aside { display:flex; flex-direction:column; justify-content:space-between; gap:
 }
 
 [hidden] { display:none !important }
-#zone { position:absolute; pointer-events:none; top:38px; left:14px; color:var(--sea); font-weight:700; font-size:12px }
-.wall #zone { top:18px; text-align:center; left:0; right:0; font-size:15px; pointer-events:none }
-#zone.danger { color:var(--hot) }
 #notice { white-space:pre-line; pointer-events:none }
 #outcome { position:absolute; inset:0; z-index:1; display:flex; flex-direction:column; gap:12px;
   align-items:center; justify-content:center; padding:14px; text-align:center;
@@ -156,11 +153,7 @@ dd { font-weight:700; font-size:18px; margin:2px 0 0 }
 #watchHint { display:block; margin:12px 0 6px }
 #target { display:block; width:100%; border:1px solid #497c83; border-radius:11px; background:#173645;
   color:var(--sea); padding:10px; font:inherit; font-weight:700 }
-@media (max-width:940px) {
-  .wall #zone { top:40px; font-size:12px }
-}
 @media (max-height:610px) {
-  .phone #zone { top:31px }
   .overlay { top:7px }
   #notice { top:30%; font-size:14px }
   dl { padding:6px 0; margin-top:6px }
