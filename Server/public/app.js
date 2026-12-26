@@ -87,6 +87,10 @@ function setMode(player) {
   seq = Math.max(seq, confirmed);
   label('current', player.outside ? '복귀 중 · ' + names[player.mode] + ' 선택' : names[player.mode] + ' 중');
   for (const button of buttons) button.setAttribute('aria-pressed', String(button.dataset.mode === player.mode));
+  const remaining = Math.ceil(((frame.evadeReady ?? 0) - frame.tick) * rules.tickMs / 1000);
+  $('evadeTime').parentElement.disabled = !active || remaining > 0;
+  label('evadeTime', remaining > 0 ? remaining + '초 후 가능' :
+    rules.evadeSeconds + '초 · 쿨 ' + rules.evadeCooldownSeconds + '초');
   const start = pending.get(confirmed);
   if (start === undefined) return;
   const id = confirmed;
@@ -519,8 +523,8 @@ function update(state) {
       if (canAugment) enable(false);
       showRecord(state, previous);
     } else {
-      setMode(focus);
       enable(true);
+      setMode(focus);
       showAugment(focus.augment);
     }
   }
@@ -579,6 +583,7 @@ function connect() {
       label('watchHint','관전할 수 없습니다. 다른 생존자를 선택하세요.');
     } else if (msg.type === 'ack' && msg.status === 'applied' && active) {
       const mine = frame.loadout || frame.players.find(p => p.id === me);
+      frame.evadeReady = msg.evadeReady;
       mine.mode = msg.mode;
       mine.seq = msg.seq;
       setMode(mine);

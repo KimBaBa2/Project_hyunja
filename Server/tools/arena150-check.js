@@ -135,7 +135,7 @@ async function run(game,browser) {
   async function bursts() {
     for (let i=0; i<5; i++) {
       await Promise.all(users.map(async u=>{
-        const mode = ['attack','guard','evade'][(u.client.id+i)%3];
+        const mode = ['attack','guard','evade','attack','guard'][(u.client.id+i)%5];
         const t=performance.now();
         const ack=await u.client.send({type:'choose',mode,seq:++u.seq});
         delays.push(performance.now()-t);

@@ -24,7 +24,7 @@ for (const size of [10,50,100,150]) {
     await screen.start();
     for (let round = 0; round < 4; round++) {
       await Promise.all(users.map(async user => {
-        const mode = ['evade','attack','guard'][user.seq % 3];
+        const mode = ['evade','attack','guard','attack'][user.seq];
         const before = performance.now();
         const ack = await user.client.send({type:'choose', seq:++user.seq, mode});
         assert.equal(ack.status,'applied');

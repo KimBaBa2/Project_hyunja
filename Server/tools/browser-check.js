@@ -98,9 +98,13 @@ try {
   await a.goto('about:blank');
   await b.locator('[data-mode=evade]').tap();
   await see(b, 'current', '회피');
-  await b.locator('[data-mode=attack]').tap();
+  const evade = b.locator('[data-mode=evade]');
+  assert.ok(await evade.isDisabled());
   await see(b, 'current', '공격');
-  await b.waitForTimeout(1600);
+  await b.reload();
+  await see(b, 'current', '공격');
+  assert.ok(await evade.isDisabled());
+  await b.waitForSelector('[data-mode=evade]:enabled', {timeout:11000});
   await a.goto(url);
   await see(a, 'name', '#1');
   await see(a, 'current', '수비');

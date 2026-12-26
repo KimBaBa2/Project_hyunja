@@ -11,6 +11,7 @@ export const RULES = Object.freeze({
   width: 960, height: 600, sight: 300, capacity: 150, countdownSeconds: 5, nearbyEnemies: 12, augments,
   nameLimit: 12, lineLimit: 60,
   maxHp: 300, tickMs: 50, reach: 72, cooldown: 22, speed: 5,
+  evadeSeconds: 3, evadeCooldownSeconds: 10,
   zoneRadius: 300, graceSeconds: 10, shrinkSeconds: 60, zoneDamage: 10
 });
 const second = 1000 / RULES.tickMs;
@@ -32,6 +33,13 @@ function zoneAt(tick) {
 
 function outside(p, zone) {
   return zone.radius === 0 || distance2(p, zone) > zone.radius ** 2;
+}
+
+function startEvade(player, tick) {
+  player.resumeMode = player.mode;
+  player.mode = 'evade';
+  player.evadeUntil = tick + RULES.evadeSeconds * second;
+  player.evadeReady = tick + RULES.evadeCooldownSeconds * second;
 }
 
 export class Match {
@@ -78,7 +86,9 @@ export class Match {
       const id = nextId++;
       const bot = this.join({id,nickname:'봇 ' + id});
       bot.bot = true;
-      bot.mode = modes[bot.id % modes.length];
+      const mode = modes[bot.id % modes.length];
+      if (mode === 'evade') startEvade(bot, this.tick);
+      else bot.mode = mode;
       bot.augment = augments[Math.floor(bot.id / modes.length) % augments.length].id;
       this.bots++;
     }
@@ -92,7 +102,14 @@ export class Match {
     if (player.hp === 0) return 'out';
     if (this.result) return 'finished';
     if (message.seq <= player.seq) return 'stale';
-    player.mode = message.mode;
+    // Lobby choices can be revised freely. Only the final selection carries into tick zero.
+    if (message.mode === 'evade') {
+      if (player.hp !== undefined && this.tick < player.evadeReady) return 'cooldown';
+      if (player.mode !== 'evade') startEvade(player, this.tick);
+    } else {
+      player.mode = message.mode;
+      if (player.hp === undefined) player.evadeReady = 0;
+    }
     player.seq = message.seq;
     return 'applied';
   }
@@ -171,6 +188,8 @@ export class Match {
       p.y = y;
     }
     for (const p of alive) {
+      // Resolve the last evade movement before restoring the previous strategy.
+      if (p.mode === 'evade' && this.tick >= p.evadeUntil) p.mode = p.resumeMode;
       if (p.lastMove !== this.tick) p.walkTicks = 0;
     }
     if (!attacks.length && !zoneHits.length) return;
@@ -264,6 +283,6 @@ export function nearby(state, self) {
     zoneDamage:self.zoneDamage, seconds:Math.floor((self.ended - self.joined) / second)
   } : null;
   const live = !self.hp && !state.result ? state.players.filter(p => p.hp) : [];
-  return {...state, players, hits, watching, targets:live.map(p => p.id),
+  return {...state, evadeReady:self.evadeReady, players, hits, watching, targets:live.map(p => p.id),
     targetNames:live.map(p => p.nickname), record};
 }

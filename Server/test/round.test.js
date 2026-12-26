@@ -30,10 +30,35 @@ test('waiting does not spend zone time and the radius shrinks to zero', () => {
   assert.equal(m.result.reason,'draw');
 });
 
+test('evade expires at 3s and can restart exactly 10s after activation', () => {
+  const m = new Match();
+  const a = m.join(), b = m.join();
+  m.choose(a,choose('guard'));
+  step(m,7);
+  assert.equal(m.choose(a,choose('evade',2)),'applied');
+  step(m,3*second-1);
+  assert.equal(a.mode,'evade');
+  assert.equal(m.choose(a,choose('evade',3)),'cooldown');
+  assert.equal(m.choose(b,choose('evade')),'applied');
+  m.step();
+  assert.equal(a.mode,'guard');
+  assert.equal(nearby(m.snapshot(),a).evadeReady,7+10*second);
+  step(m,7*second-1);
+  assert.equal(b.mode,'attack');
+  assert.equal(m.choose(a,choose('evade',4)),'cooldown');
+  m.step();
+  assert.equal(m.choose(a,choose('evade',5)),'applied');
+  assert.equal(m.choose(a,choose('attack',6)),'applied');
+  step(m,3*second);
+  assert.equal(a.mode,'attack');
+  assert.equal(m.choose(a,choose('evade',7)),'cooldown');
+});
+
 test('offline evade returns first, takes repeated damage, then resumes the last strategy', () => {
   const m = new Match();
   const a = m.join(), b = m.join();
-  Object.assign(a,{x:20,mode:'evade',online:false});
+  Object.assign(a,{x:20,online:false});
+  m.choose(a,choose('evade'));
   b.mode = 'guard';
   m.step();
   assert.equal(a.x,25);
@@ -49,7 +74,7 @@ test('offline evade returns first, takes repeated damage, then resumes the last 
   assert.ok(a.x < 180);
   assert.equal(a.mode,'evade');
   assert.equal(a.hp,280);
-  m.choose(a,choose('guard'));
+  m.choose(a,choose('guard',2));
   step(m,2*second);
   assert.equal(a.hp,280);
   assert.equal(a.mode,'guard');
