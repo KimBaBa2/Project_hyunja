@@ -10,7 +10,7 @@ import { cards } from './cards.js';
 import { Room } from './room.js';
 import '../public/frame.js';
 
-const skillSheets = ['Fist','Gold','Mint','Wall','Rain','Fan','InkSlash','PlumSeal','PlumBlink','VeilBack','VeilFront','Parry'].map(name=>'/Skill'+name+'.webp');
+const skillSheets = ['Fist','Gold','Mint','Wall','Rain','Fan','InkSlash','PlumSeal','PlumBlink'].map(name=>'/Skill'+name+'.webp');
 const pages = new Map([
   ...skillSheets.map(file=>[file,[file.slice(1),'image/webp']]),
   ['/phone', ['index.html', 'text/html']],
@@ -28,6 +28,9 @@ const pages = new Map([
   ['/thrust.png', ['thrust.png', 'image/png']],
   ['/attack.png', ['attack.png', 'image/png']],
   ['/attack-strong.png', ['attack-strong.png', 'image/png']],
+  ['/SkillVeilBack.webp', ['SkillVeilBack.webp', 'image/webp']],
+  ['/SkillVeilFront.webp', ['SkillVeilFront.webp', 'image/webp']],
+  ['/SkillParry.webp', ['SkillParry.webp', 'image/webp']],
   ['/app.js', ['app.js', 'text/javascript']],
   ['/lighting.js', ['lighting.js', 'text/javascript']],
   ['/frame.js', ['frame.js', 'text/javascript']],
