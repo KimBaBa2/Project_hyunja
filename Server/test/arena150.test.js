@@ -1,36 +1,80 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Match, RULES, nearby } from '../src/match.js';
+import { Room } from '../src/room.js';
 import { serve } from '../src/server.js';
 import { peer, ticket } from '../tools/peer.js';
 
 function step(m,n) { for(let i=0; i<n; i++) m.step(); }
-const delay = RULES.countdownSeconds * 1000 / RULES.tickMs;
 
-test('149 wait without damage or shrink, then all 150 start together from distinct safe positions', () => {
+test('149 wait, 150 still need the host, then one countdown and distinct safe positions', () => {
   const m = new Match({fullRoster:true});
-  for(let i=0; i<149; i++) m.join();
-  const initial = m.snapshot();
+  const room = new Room(m);
+  function join(i) {
+    const member = room.enter('phone'+i);
+    assert.equal(room.save(member,{nickname:'현자'+i,victoryLine:''},0),'saved');
+    return member;
+  }
+  for(let i=1; i<=149; i++) join(i);
+  const initial = room.snapshot(0);
   assert.equal(initial.phase,'waiting');
-  step(m,2100);
-  assert.deepEqual(m.snapshot(),initial);
-  m.join();
-  const ready = m.snapshot();
-  assert.equal(m.join(),null);
+  assert.equal(room.start(0),false);
+  room.step(105000);
+  assert.deepEqual(room.snapshot(105000),initial);
+  const last = join(150);
+  room.step(120000);
+  assert.equal(room.snapshot(120000).phase,'waiting');
+  assert.equal(room.start(120000),true);
+  assert.equal(room.snapshot(120000).remaining,5);
+  assert.equal(room.save(last,{nickname:'',victoryLine:''},124000),'saved');
+  room.step(125000);
+  assert.equal(room.snapshot(125000).phase,'waiting');
+  assert.equal(m.players.length,0);
+  assert.equal(room.save(last,{nickname:'마지막',victoryLine:''},125000),'saved');
+  assert.equal(room.start(125000),true);
+  const ready=room.snapshot(125000);
   assert.equal(ready.phase,'countdown');
-  assert.equal(ready.countdown,5);
   assert.equal(ready.canJoin,false);
-  assert.equal(new Set(ready.players.map(p=>p.x+','+p.y)).size,150);
-  assert.ok(ready.players.every(p=>!p.outside));
-  step(m,delay-1);
-  assert.equal(m.snapshot().countdown,1);
+  room.step(129999);
+  assert.equal(room.snapshot(129999).remaining,1);
   assert.equal(m.tick,0);
-  assert.deepEqual(m.snapshot().players,ready.players);
-  step(m,1);
-  assert.equal(m.snapshot().phase,'battle');
-  step(m,1);
+  assert.equal(m.players.length,0);
+  room.step(130000);
+  const first = room.snapshot(130000);
+  assert.equal(first.phase,'battle');
+  assert.equal(m.join(),null);
+  assert.equal(new Set(first.players.map(p=>p.x+','+p.y)).size,150);
+  assert.ok(first.players.every(p=>!p.outside && p.hp===RULES.maxHp));
+  room.step(130050);
   assert.equal(m.tick,1);
   assert.ok(m.players.every(p=>p.joined===0));
+});
+
+test('reserved local bots never take a registered phone ID or prevent a last-second name', () => {
+  const room = new Room(new Match({fullRoster:true}));
+  const pending = room.enter('typing');
+  const registered = room.enter('ready');
+  room.enter('empty');
+  room.save(registered,{nickname:'하나',victoryLine:''},0);
+  room.fillWithBots();
+  assert.equal(room.snapshot(0).bots,149);
+  assert.equal(room.start(0),true);
+  assert.equal(room.save(pending,{nickname:'둘',victoryLine:''},4999),'saved');
+  room.step(5000);
+  const state = room.snapshot(5000);
+  assert.equal(state.bots,148);
+  assert.equal(new Set(state.players.map(p=>p.id)).size,150);
+  assert.ok(state.players.every(p=>p.nickname && (!p.bot || p.augment)));
+  assert.ok(!state.players.some(p=>p.id===3));
+});
+
+test('a standalone 150-fighter simulation can still fill after a sparse human ID', () => {
+  const match = new Match({fullRoster:true});
+  match.join({id:5});
+  match.fillWithBots();
+  assert.equal(match.bots,149);
+  assert.equal(new Set(match.players.map(p=>p.id)).size,150);
+  assert.ok(match.players.every(p=>Number.isInteger(p.id)));
 });
 
 test('personal views keep the focus amid a crowded arena, without limiting combat or spectator selection', () => {
@@ -43,7 +87,7 @@ test('personal views keep the focus amid a crowded arena, without limiting comba
   assert.equal(first.players.length,13);
   assert.equal(first.players.at(-1).id,b.id);
   a.hp=1;
-  step(m,delay+RULES.cooldown);
+  step(m,RULES.cooldown);
   assert.equal(a.hp,0);
   assert.equal(nearby(m.snapshot(),a).targets.length,149);
   assert.equal(m.watch(a,{type:'watch',target:b.id}),true);
@@ -59,17 +103,23 @@ test('local fill is wall-only, preserves people, finishes once and resets to a f
   assert.equal(allowBots,true);
   const a=peer(game.url,await ticket(game.url));
   await a.ready;
+  assert.equal(await a.profile('주인공'),'saved');
+  assert.equal((await a.send({type:'choose',mode:'guard',seq:1})).status,'applied');
   assert.equal((await a.send({type:'fill',key})).status,'invalid');
   wall.ws.send(JSON.stringify({type:'fill',key:'wrong'}));
   await wall.until(m=>m.count===1);
   assert.equal(match.bots,0);
   wall.ws.send(JSON.stringify({type:'fill',key}));
   wall.ws.send(JSON.stringify({type:'fill',key}));
-  const ready=await wall.until(m=>m.phase==='countdown');
+  const ready=await wall.until(m=>m.phase==='waiting' && m.bots===149);
   assert.equal(ready.count,150);
   assert.equal(ready.bots,149);
+  assert.equal(match.players.length,0);
+  await wall.start();
   assert.ok(!match.players[0].bot);
-  step(match,delay+2100);
+  assert.equal(match.players[0].mode,'guard');
+  assert.equal(match.bots,149);
+  step(match,2100);
   const result=await a.until(m=>m.result);
   assert.ok(result.record.rank>=1);
   assert.ok(match.players.every(p=>p.rank>=1 && p.rank<=150));
@@ -89,6 +139,6 @@ test('an internet-configured match never offers or accepts local bot fill', asyn
   assert.equal(allowBots,false);
   wall.ws.send(JSON.stringify({type:'fill',key}));
   await wall.until(m=>m.type==='state');
-  await wall.until(m=>m.type==='state');
+  assert.equal((await wall.until(m=>m.type==='state')).bots,0);
   assert.equal(match.players.length,0);
 });

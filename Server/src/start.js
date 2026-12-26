@@ -52,10 +52,11 @@ try {
     publicOrigin: internet ? process.env.PUBLIC_URL : undefined,
     openTunnel: internet && !process.env.PUBLIC_URL ? openTunnel : null
   });
-  if (fullRoster) console.log('150인 배틀로얄 · 150명 등록 후 5초 뒤 시작' +
+  if (fullRoster) console.log('150인 배틀로얄 · 150명 등록 후 진행자가 시작하면 5초 뒤 전투' +
     (internet ? '' : ' · 공용 브라우저에서 빈자리 봇 채우기 가능'));
   console.log(game.url.startsWith('https:') ? '인터넷 참가 주소' : '이 PC에서만 사용할 수 있는 테스트 주소', game.url);
   console.log('공용 화면  http://127.0.0.1:8788/  또는 Unity SampleScene 재생  ·  종료 Ctrl+C');
+  console.log('PC 브라우저 공용 화면에서 참가 명단을 확인하고 게임 시작을 누르세요.');
   if (process.stdin.isTTY) {
     console.log('경기 종료 후 새 QR을 발급하려면 이 창에서 N을 입력하고 Enter를 누르세요.');
     commands = createInterface({input:process.stdin, terminal:false});

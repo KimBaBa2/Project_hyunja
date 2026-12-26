@@ -24,6 +24,9 @@ test('QR, independent ownership, matching damage and rejoin after packet loss', 
   const b = peer(game.url,await ticket(game.url));
   await b.ready;
   assert.notEqual(a.id,b.id);
+  assert.equal(await a.profile('강'), 'saved');
+  assert.equal(await b.profile('산'), 'saved');
+  await wall.start();
   const ack = await a.send({type:'choose',mode:'guard',seq:1});
   assert.equal(ack.status, 'applied');
   assert.equal((await a.send({type:'choose',mode:'evade',id:b.id,seq:2})).status, 'invalid');
@@ -57,6 +60,7 @@ test('a new tab takes over one fighter, without disconnecting its new socket', a
   const credential = await ticket(url);
   const first = peer(url,credential);
   await first.ready;
+  assert.equal(await first.profile('구름'), 'saved');
   const ended = once(first.ws,'close');
   const next = peer(url,credential);
   await next.ready;
@@ -64,7 +68,8 @@ test('a new tab takes over one fighter, without disconnecting its new socket', a
   assert.equal(first.id,next.id);
   const state = await next.until(m=>m.type==='state');
   assert.equal(state.count,1);
-  assert.equal(state.players[0].online,true);
+  assert.equal(state.registered,true);
+  assert.equal((await next.ready).nickname,'구름');
 });
 
 test('only the current room and expected websocket origin are accepted', async t => {

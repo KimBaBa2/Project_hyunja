@@ -6,7 +6,6 @@ import { once } from 'node:events';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { setTimeout as wait } from 'node:timers/promises';
 import { chromium } from 'playwright-core';
-import { WebSocket } from 'ws';
 import { serve } from '../src/server.js';
 import { peer, ticket } from './peer.js';
 
@@ -49,8 +48,10 @@ async function run(game,browser) {
   await display.locator('#fill').waitFor({state:'visible'});
   const url = await display.locator('#link').getAttribute('href');
   assert.equal(url,game.url);
-  for (const p of [a,b]) {
+  for (const [i,p] of [a,b].entries()) {
     await p.goto(url);
+    await p.fill('#nickname','현자'+(i+1));
+    await p.fill('#victoryLine','승리 '+(i+1));
     await p.locator('#augment').tap();
     await p.locator('[data-choice=armor]').tap();
     await p.waitForFunction(()=>document.querySelector('#augmentName').textContent.includes('철벽'));
@@ -69,21 +70,31 @@ async function run(game,browser) {
   const join = async () => {
     const user = {cookie:await ticket(url),seq:0};
     await connect(user);
+    const id = user.client.id;
+    assert.equal(await user.client.profile('현자'+id,'승리 '+id),'saved');
     return user;
   };
   const users = await Promise.all(Array.from({length:147},join));
   await wall.until(m=>m.phase==='waiting' && m.count===149 && m.tick===0);
   await display.waitForFunction(()=>document.querySelector('#count').textContent.includes('149 / 150'));
   await capture(display,'waiting');
+  assert.ok(await display.locator('#start').isDisabled());
   users.push(await join());
+  await wall.until(m=>m.phase==='waiting' && m.count===150 && m.tick===0);
+  const startAt = elapsed();
+  await display.locator('#start').click();
   const ready = await wall.until(m=>m.phase==='countdown');
   assert.equal(ready.bots,0);
   assert.equal(ready.count,150);
   assert.equal(new Set(users.map(u=>u.client.id)).size,148);
   assert.ok(users.every(u=>u.client.id>2));
-  const extra = new WebSocket(url.replace('http','ws')+'/play',
-    {origin:game.origin,headers:{Cookie:await ticket(url)}});
-  assert.equal((await once(extra,'close'))[0],4002);
+  const extra = peer(url,await ticket(url));
+  await extra.ready;
+  assert.equal(extra.id,0);
+  assert.equal(await extra.profile('지각'),'closed');
+  const denied = extra.until(m=>m.type==='augmentAck');
+  extra.ws.send(JSON.stringify({type:'augment',choice:'haste'}));
+  assert.equal((await denied).status,'invalid');
   await Promise.all(users.map(async u=>{
     const ack=u.client.until(m=>m.type==='augmentAck');
     u.choice = ['armor','haste','power'][u.client.id % 3];
@@ -93,7 +104,20 @@ async function run(game,browser) {
   const first = await wall.until(m=>m.phase==='battle' && m.tick>0,8000);
   assert.equal(first.players.filter(p=>p.online && p.augment).length,150);
   const battleStart = elapsed();
-  console.log('150 registered, 151st rejected, countdown completed',battleStart,'ms');
+  const countdownMs=battleStart-startAt;
+  assert.ok(countdownMs>=5000 && countdownMs<7000, 'unexpected countdown: '+countdownMs);
+  assert.equal(first.spectators,1);
+  assert.ok(!JSON.stringify(first).includes('승리 '));
+  const targets = await extra.until(m=>m.targets?.length===150);
+  assert.equal(targets.selfId,0);
+  const watch = extra.until(m=>m.type==='watchAck');
+  extra.ws.send(JSON.stringify({type:'watch',target:1}));
+  assert.ok((await watch).accepted);
+  const view=await extra.until(m=>m.watching===1);
+  assert.ok(view.players.length<=13);
+  assert.equal(view.players.at(-1).augment,'armor');
+  assert.equal((await extra.send({type:'choose',mode:'guard',seq:1})).status,'invalid');
+  console.log('150 registered, 151st spectating, countdown',countdownMs,'ms');
 
   async function touch(p) {
     const times=[];
@@ -156,6 +180,13 @@ async function run(game,browser) {
   assert.equal(end.count,150);
   assert.ok(end.alive<=1);
   assert.ok(end.players.every(p=>p.online));
+  const watched=await extra.until(m=>m.phase==='finished');
+  assert.deepEqual(watched.result,end.result);
+  assert.equal(watched.record,null);
+  if (end.result.winner) {
+    assert.equal(end.result.nickname,'현자'+end.result.winner);
+    assert.equal(end.result.victoryLine,'승리 '+end.result.winner);
+  }
   const records=await Promise.all(users.map(async u=>{
     const view=await u.client.until(m=>m.phase==='finished');
     assert.deepEqual(view.result,end.result);
@@ -168,6 +199,7 @@ async function run(game,browser) {
     const final=await tab.evaluate(()=>({record:frame.record,result:frame.result,tick:frame.tick}));
     assert.deepEqual(final.result,end.result);
     assert.equal(final.tick,end.tick);
+    if (end.result.winner) assert.ok((await tab.locator('#quote').textContent()).includes(end.result.victoryLine));
     if(tab!==display) records.push(final.record);
   }
   assert.equal(records.length,150);
@@ -184,14 +216,19 @@ async function run(game,browser) {
   const roundMs=elapsed();
   // Separate smoke check on the fresh QR. No bots were involved in the measured round.
   await a.goto(await display.locator('#link').getAttribute('href'));
+  await a.fill('#nickname','시연');
   await display.waitForFunction(()=>frame?.count===1);
   await display.locator('#fill').click();
+  await display.waitForFunction(()=>frame?.phase==='waiting' && frame.bots===149);
+  await display.locator('#start').click();
   await display.waitForFunction(()=>frame?.phase==='countdown' && frame.bots===149);
   await a.waitForFunction(()=>frame?.phase==='countdown' && frame.count===150);
   await capture(display,'local-demo');
+  await display.waitForFunction(()=>frame?.phase==='battle' && frame.players.length===150);
+  assert.equal(await display.evaluate(()=>frame.players.filter(p=>p.bot && p.augment).length),149);
   assert.deepEqual(errors,[]);
   delays.sort((x,y)=>x-y);
-  const report={sessions:records.length,bots:ready.bots,phoneA,phoneB,ackCount,
+  const report={sessions:records.length,bots:ready.bots,countdownMs,lateSpectators:first.spectators,phoneA,phoneB,ackCount,
     ackP95:Math.ceil(delays[Math.ceil(delays.length*.95)-1]),ackMax:Math.ceil(delays.at(-1)),
     rejoined:15,staleRejected:15,spectatorChecked:!!spectator,battleMs,simulationMs,elapsedMs:roundMs,
     finalTick:end.tick,alive:end.alive,winner:end.result.winner,reason:end.result.reason};

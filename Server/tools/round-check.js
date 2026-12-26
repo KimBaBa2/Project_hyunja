@@ -37,9 +37,30 @@ try {
   assert.equal(url,game.url);
   for (const [i, phone] of phones.entries()) {
     await phone.goto(url);
-    await see(phone,'#name','#'+(i+1));
-    await phone.locator('[data-mode=' + ['evade','guard','guard','attack'][i] + ']').tap();
+    await phone.fill('#nickname','참가자'+(i+1));
+    await phone.fill('#victoryLine','오늘의 승자 '+(i+1));
+    await see(wall,'#roster','참가자'+(i+1));
   }
+  const empty = await page(), late = await page();
+  await empty.goto(url);
+  await see(wall,'#editing','입력 중 1명');
+  await wall.click('#start');
+  await see(wall,'#join','관전하기');
+  await late.goto(url);
+  await see(late,'#stage','관전 대기실');
+  assert.ok(await late.locator('#nickname').isHidden());
+  await capture(wall,'countdown');
+  await Promise.all(phones.map((phone,i) =>
+    phone.locator('[data-mode=' + ['evade','guard','guard','attack'][i] + ']').tap()));
+  for (const viewer of [empty,late]) {
+    await see(viewer,'#target','참가자4');
+    await viewer.selectOption('#target','4');
+    await see(viewer,'#name','관전 중 · 참가자4');
+    assert.ok(await viewer.locator('.controls').isHidden());
+    assert.ok(await viewer.locator('#stats').isHidden());
+  }
+  await capture(late,'spectator');
+  await see(wall,'#spectators','관전 2명');
   await see(wall,'#count','4 / 4');
   await see(a,'#zone','자동 복귀',15000);
   await capture(a,'return');
@@ -50,9 +71,9 @@ try {
   await capture(a,'eliminated');
   assert.ok(Number(await a.locator('#zoneDamage').textContent()) > 0);
   await a.selectOption('#target','4');
-  await see(a,'#name','관전 중 · 현자 #4');
+  await see(a,'#name','관전 중 · 참가자4 #4');
   await a.reload();
-  await see(a,'#name','관전 중 · 현자 #4');
+  await see(a,'#name','관전 중 · 참가자4 #4');
   assert.ok(await a.locator('[data-mode=attack]').isDisabled());
   await capture(a,'watch');
   console.log('Return, shrink, personal result, spectator selection and reload passed');
@@ -60,14 +81,18 @@ try {
   await capture(a,'reselect');
   assert.equal(await a.locator('#target option[value="4"]').count(),0);
   await a.selectOption('#target','2');
-  await see(a,'#name','관전 중 · 현자 #2');
+  await see(a,'#name','관전 중 · 참가자2 #2');
   await a.setViewportSize({width:740,height:360});
   await capture(a,'landscape');
   await a.setViewportSize({width:390,height:844});
   await wall.locator('#next').waitFor({state:'visible', timeout:50000});
   const winner = await wall.locator('#winner').textContent();
-  for (const phone of phones) {
+  const quote = await wall.textContent('#quote');
+  if (winner !== '무승부') assert.equal(quote, '“오늘의 승자 ' + winner.match(/#(\d+)/)[1] + '”');
+  else assert.equal(quote,'');
+  for (const phone of [...phones, late, empty]) {
     await see(phone,'#winner',winner);
+    assert.equal(await phone.textContent('#quote'),quote);
     assert.ok(await phone.locator('#target').isHidden());
   }
   await capture(wall,'result-wall');
@@ -79,13 +104,14 @@ try {
   assert.notEqual(next,url);
   assert.equal(next,game.url);
   await a.goto(next);
-  await see(a,'#hp','300 / 300');
-  await see(a,'#name','#1');
+  await see(a,'#stage','참가 대기실');
+  assert.equal(await a.inputValue('#nickname'),'');
+  assert.equal(await a.inputValue('#victoryLine'),'');
   assert.ok(await a.locator('.records').isHidden());
-  assert.ok(await a.locator('[data-mode=guard]').isEnabled());
-  await see(wall,'#count','1 / 1');
+  assert.ok(await a.locator('[data-mode=guard]').isDisabled());
+  await see(wall,'#joined','참가 확정 0명');
   assert.deepEqual(errors,[]);
-  console.log('Reselection, five matching outcomes and new QR passed:',winner);
+  console.log('Reselection, seven matching outcomes and new QR passed:',winner);
 } catch (error) {
   for (const [i,context] of browser.contexts().entries()) {
     const tab=context.pages()[0];

@@ -49,14 +49,24 @@ namespace Hyunja
     [Serializable] internal class RoundResult
     {
         public int winner = 0;
-        public string reason = "";
+        public string reason = "", nickname = "", victoryLine = "";
         public Finalist[] finalists = Array.Empty<Finalist>();
+    }
+
+    [Serializable] internal class LobbyMember
+    {
+        public int id = 0;
+        public string nickname = "";
+        public bool online = false;
     }
 
     [Serializable] internal class BattleState
     {
         public int tick = 0, count = 0, alive = 0;
-        public int required = 0, countdown = 0, bots = 0;
+        public int required = 0, bots = 0;
+        public int remaining = 0, entering = 0, spectators = 0;
+        public LobbyMember[] roster = Array.Empty<LobbyMember>();
+        public string notice = "";
         public bool canJoin = false;
         public string phase = "";
         public SafeZone zone = null;
@@ -228,7 +238,7 @@ namespace Hyunja
         void OnGUI()
         {
             if (Event.current.type != EventType.Repaint) return;
-            text ??= new GUIStyle(GUI.skin.label) { font = font, fontStyle = FontStyle.Bold };
+            text ??= new GUIStyle(GUI.skin.label) { font = font, fontStyle = FontStyle.Bold, richText = false };
             var saved = GUI.matrix;
             var previousColor = GUI.color;
             float s = Mathf.Min(Screen.width / 1440f, Screen.height / 900f);
@@ -242,17 +252,75 @@ namespace Hyunja
                 Label(0, 390, 1440, "서버에 연결하는 중", 32, Gold, TextAnchor.MiddleCenter);
                 Label(0, 450, 1440, "개발 PC에서 전투 서버를 실행하세요.", 21, Dim, TextAnchor.MiddleCenter);
             }
+            else if (state.phase == "waiting" || state.phase == "countdown") DrawLobby();
             else DrawBattle();
             GUI.color = previousColor;
             GUI.matrix = saved;
         }
 
+        void DrawLobby()
+        {
+            bool counting = state.phase == "countdown";
+            string total = state.required > 2 ? $"{state.count} / {state.required}" : state.count.ToString();
+            Label(810, 63, 586, $"참가 확정  {total}명    ·    입력 중  {state.entering}명",
+                24, Mint, TextAnchor.MiddleRight);
+            Box(44, 150, 1008, 700, Panel);
+            Label(80, 178, 930, counting ? $"게임 시작 {state.remaining}초 전" : "참가자 명단",
+                36, counting ? Gold : Color.white);
+            string hint = counting ? "신규 참가 마감  ·  닉네임과 승리 대사 입력을 마쳐 주세요." :
+                !string.IsNullOrEmpty(state.notice) ? state.notice :
+                state.count < state.required ? $"참가자가 {state.required}명 이상 모이면 진행자가 시작할 수 있습니다." :
+                "모두 모이면 진행자가 PC 브라우저에서 게임 시작을 누릅니다.";
+            Label(82, 240, 920, hint, 19, Dim);
+            const int pageSize = 27;
+            int pages = Mathf.Max(1, (state.roster.Length + pageSize - 1) / pageSize);
+            int page = Mathf.FloorToInt(Time.unscaledTime / 4) % pages;
+            if (pages > 1) Label(850, 190, 160, $"{page + 1} / {pages}", 18, Dim, TextAnchor.MiddleRight);
+            if (state.roster.Length == 0)
+                Label(68, 475, 960, state.bots > 0 ? $"봇 {state.bots}명 준비 완료" : "아직 참가자가 없습니다", 23, Dim, TextAnchor.MiddleCenter);
+            for (int i = 0; i < pageSize && page * pageSize + i < state.roster.Length; i++)
+            {
+                var member = state.roster[page * pageSize + i];
+                int x = 80 + (i % 3) * 316;
+                int y = 302 + (i / 3) * 58;
+                Box(x, y, 302, 48, Navy);
+                Label(x + 12, y + 9, 60, "#" + member.id, 15, Mint);
+                Label(x + 60, y + 8, 235, member.nickname + (member.online ? "" : " · 자동"),
+                    16, member.online ? Color.white : Gold);
+            }
+            DrawInvite();
+            Box(1076, 652, 320, 198, Panel);
+            Label(1076, 700, 320, $"관전 {state.spectators}명", 22, Mint, TextAnchor.MiddleCenter);
+            Label(1076, 756, 320,
+                state.bots > 0 ? $"봇 {state.bots}명 포함" : counting ? "곧 전투가 시작됩니다" : "승리 대사는 선택 사항입니다",
+                17, Dim, TextAnchor.MiddleCenter);
+        }
+
+        void DrawInvite()
+        {
+            Box(1076, 150, 320, 480, Panel);
+            if (state.phase == "finished")
+            {
+                Label(1076, 302, 320, "경기 종료", 18, Mint, TextAnchor.MiddleCenter);
+                Label(1076, 350, 320, $"{state.count}명 참가", 28, Gold, TextAnchor.MiddleCenter);
+                Label(1076, 422, 320, "서버 창에서 N 입력 후 Enter", 16, Dim, TextAnchor.MiddleCenter);
+                return;
+            }
+            GUI.DrawTexture(new Rect(1102, 195, 268, 268), qr, ScaleMode.ScaleToFit);
+            bool internet = room.url.StartsWith("https://", StringComparison.Ordinal);
+            string action = state.canJoin ? "참가하기" : "관전하기";
+            Label(1076, 490, 320, (internet ? "QR로 " : "이 PC에서 ") + action,
+                21, Gold, TextAnchor.MiddleCenter);
+            Label(1076, 536, 320, state.canJoin ? "닉네임을 입력하면 자동 참가" : "휴대폰에서 생존자를 선택하세요",
+                16, Dim, TextAnchor.MiddleCenter);
+            if (state.phase == "battle")
+                Label(1076, 575, 320, $"관전 {state.spectators}명", 16, Mint, TextAnchor.MiddleCenter);
+        }
+
         void DrawZone()
         {
             var zone = state.zone;
-            string status = state.phase == "waiting" ? "참가 대기" :
-                state.phase == "countdown" ? "참가 완료 · 전략을 선택하세요" :
-                zone.radius <= 0 ? "안전 구역 폐쇄 · 지속 피해" :
+            string status = zone.radius <= 0 ? "안전 구역 폐쇄 · 지속 피해" :
                 zone.startsIn > 0 ? $"안전 구역 축소 {zone.startsIn}초 전" :
                 $"안전 구역 축소 중 · 폐쇄까지 {zone.closesIn}초";
             if (state.phase != "finished")
@@ -271,13 +339,22 @@ namespace Hyunja
         void DrawResult()
         {
             var result = state.result;
-            string title = result.winner == 0 ? "무승부" : $"현자 #{result.winner} 우승";
+            string title = result.winner == 0 ? "무승부" : $"{result.nickname} #{result.winner} 우승";
             string reason = result.reason == "survivor" ? "마지막까지 살아남은 현자입니다" :
                 result.reason == "draw" ? "동시 탈락 · 직전 최고 체력 동률" : "동시 탈락 · 직전 체력으로 결정";
-            Box(180, 373, 736, 274, Navy);
-            Label(180, 399, 736, "경기 종료", 19, Mint, TextAnchor.MiddleCenter);
-            Label(180, 447, 736, title, 46, Gold, TextAnchor.MiddleCenter);
-            Label(180, 521, 736, reason, 22, Color.white, TextAnchor.MiddleCenter);
+            Box(108, 312, 880, 396, Navy);
+            Label(108, 342, 880, "경기 종료", 19, Mint, TextAnchor.MiddleCenter);
+            Label(108, 396, 880, title, 39, Gold, TextAnchor.MiddleCenter);
+            bool hasLine = !string.IsNullOrEmpty(result.victoryLine);
+            if (hasLine)
+            {
+                text.fontSize = 24;
+                text.normal.textColor = Color.white;
+                text.wordWrap = true;
+                GUI.Label(new Rect(142, 460, 812, 122), "“" + result.victoryLine + "”", text);
+                text.wordWrap = false;
+            }
+            Label(108, hasLine ? 590 : 507, 880, reason, 22, Color.white, TextAnchor.MiddleCenter);
             if (result.finalists.Length == 0) return;
             string values = "탈락 직전 체력";
             for (int i = 0; i < Mathf.Min(3, result.finalists.Length); i++)
@@ -286,15 +363,12 @@ namespace Hyunja
                 values += $"     #{fighter.id}  {fighter.hp}";
             }
             if (result.finalists.Length > 3) values += $"  외 {result.finalists.Length - 3}명";
-            Label(180, 570, 736, values, 20, Dim, TextAnchor.MiddleCenter);
+            Label(180, hasLine ? 642 : 568, 736, values, 20, Dim, TextAnchor.MiddleCenter);
         }
 
         void DrawBattle()
         {
-            bool waiting = state.phase == "waiting";
-            bool starting = state.phase == "countdown";
-            string count = waiting && state.required > 2 ? $"참가  {state.count} / {state.required}명" :
-                $"생존  {state.alive} / {state.count}명";
+            string count = $"생존  {state.alive} / {state.count}명";
             string detail = state.bots > 0 ? $"봇 {state.bots}명 포함" : "연결됨";
             Label(875, 63, 520, $"{count}    ·    {detail}", 24, Mint, TextAnchor.MiddleRight);
             Box(44, 150, 1008, 700, Panel);
@@ -352,33 +426,8 @@ namespace Hyunja
                 }
             }
             Label(188, 162, 130, $"증강 {augmented}명", 17, Gold);
-            bool finished = state.phase == "finished";
-            if (waiting || starting)
-            {
-                string notice = starting ? $"전투 시작까지 {state.countdown}초" :
-                    state.required > 2 ? $"{state.required - state.count}명 더 모이면 시작합니다" :
-                    "두 명이 모이면 전투가 시작됩니다";
-                Box(340, 292, 416, 70, Navy);
-                Label(340, 307, 416, notice, 23, Gold, TextAnchor.MiddleCenter);
-            }
-            if (finished) DrawResult();
-            Box(1076, 150, 320, 480, Panel);
-            if (state.canJoin)
-            {
-                GUI.DrawTexture(new Rect(1102, 195, 268, 268), qr, ScaleMode.ScaleToFit);
-                bool internet = room.url.StartsWith("https://", StringComparison.Ordinal);
-                Label(1076, 490, 320, internet ? "QR로 참가" : "이 PC에서만 접속 가능", 21, Gold, TextAnchor.MiddleCenter);
-                Label(1076, 536, 320, "휴대폰으로 전략을 선택하세요", 16, Dim, TextAnchor.MiddleCenter);
-            }
-            else
-            {
-                Label(1076, 302, 320, finished ? "경기 종료" : "참가 마감", 18, Mint, TextAnchor.MiddleCenter);
-                Label(1076, 350, 320, finished ? $"{state.count}명 참가" : $"{state.alive}명 생존",
-                    28, Gold, TextAnchor.MiddleCenter);
-                Label(1076, 422, 320, finished ? "서버 창에서 N 입력 후 Enter" :
-                    state.alive == state.count ? "전략과 증강을 선택하세요" : "탈락자는 관전 대상을 선택하세요",
-                    16, Dim, TextAnchor.MiddleCenter);
-            }
+            if (state.phase == "finished") DrawResult();
+            DrawInvite();
             Box(1076, 652, 320, 198, Panel);
             Label(1098, 667, 275, "최근 전투", 18, Mint);
             if (state.hits.Length == 0) Label(1098, 714, 275, "최근 타격이 없습니다", 16, Dim);

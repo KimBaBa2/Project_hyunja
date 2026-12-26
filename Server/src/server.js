@@ -4,7 +4,8 @@ import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { WebSocket, WebSocketServer } from 'ws';
 import QRCode from 'qrcode';
-import { Match, nearby, RULES } from './match.js';
+import { Match, RULES } from './match.js';
+import { Room } from './room.js';
 
 const pages = new Map([
   ['/phone', ['index.html', 'text/html']],
@@ -32,7 +33,7 @@ async function listen(server, port) {
 export async function serve({port = 8787, screenPort = 8788, publicOrigin, openTunnel, fullRoster = false, match = new Match({fullRoster})} = {}) {
   const allowBots = match.fullRoster && !publicOrigin && !openTunnel;
   let key, path, rotating = false;
-  const owners = new Map();
+  let room = new Room(match);
   const connections = new Map();
   const sockets = new WebSocketServer({noServer: true, maxPayload: 512, perMessageDeflate: false});
   let origin, qr, timer, heartbeat;
@@ -53,9 +54,9 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
       await invite();
       match = new Match({fullRoster:match.fullRoster});
       connections.clear();
-      owners.clear();
+      room = new Room(match);
       // A new socket also renews the Unity welcome/QR. Old inputs lose ownership first.
-      for (const ws of sockets.clients) ws.close(ws.player ? 4003 : 4004, 'New round');
+      for (const ws of sockets.clients) ws.close(ws.member ? 4003 : 4004, 'New round');
       return true;
     } finally {
       rotating = false;
@@ -104,14 +105,17 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
         ws.active = true;
         if (screen) {
           send(ws, {type:'welcome', key, qr, url:origin + path, rules:RULES, allowBots});
-          send(ws, match.snapshot());
+          send(ws, room.snapshot(performance.now()));
           ws.on('message', (data, binary) => {
             if (binary || ws.readyState !== WebSocket.OPEN) return;
             let message;
             try { message = JSON.parse(data.toString()); }
             catch { return ws.close(1007, 'Bad JSON'); }
             if (message?.type === 'fill' && allowBots && message.key === key && !rotating) {
-              match.fillWithBots();
+              room.fillWithBots();
+            }
+            if (message?.type === 'start' && message.key === key && !rotating) {
+              if (room.start(performance.now())) broadcast();
             }
             if (message?.type === 'next') {
               nextRound(message.key).catch(error => console.error('새 경기 준비 실패', error.message));
@@ -119,22 +123,20 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
           });
           return;
         }
-        const player = owners.get(token) || match.join();
-        if (!player) return match.locked ? ws.close(4005, 'Roster closed') : ws.close(4002, 'Full');
-        owners.set(token, player);
-        const old = connections.get(player);
-        connections.set(player, ws);
+        const member = room.enter(token);
+        ws.member = member;
+        const old = connections.get(member);
+        connections.set(member, ws);
         if (old) old.close(4001, 'Replaced');
-        player.online = true;
         ws.on('close', () => {
-          if (connections.get(player) !== ws) return;
-          connections.delete(player);
-          player.online = false;
+          if (connections.get(member) !== ws) return;
+          connections.delete(member);
+          room.leave(member);
         });
         let budget = 30;
         let refill = Date.now();
         ws.on('message', (data, binary) => {
-          if (connections.get(player) !== ws) return;
+          if (connections.get(member) !== ws) return;
           const now = Date.now();
           budget = Math.min(30, budget + (now - refill) / 50);
           refill = now;
@@ -143,28 +145,45 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
           let request;
           try { request = JSON.parse(data.toString()); }
           catch { return ws.close(1007, 'Bad JSON'); }
+          if (request?.type === 'profile') {
+            const status = room.save(member, request, performance.now());
+            send(ws, {type:'profileAck', status, registered:!!member.nickname, revision:request.revision});
+            return;
+          }
+          const player = member.player;
+          const loadout = player || (member.nickname && !room.started ? member.loadout : null);
           if (request?.type === 'augment') {
-            const status = match.augment(player, request);
-            send(ws, {type:'augmentAck', status, augment:player.augment, tick:match.tick});
+            const status = loadout ? match.augment(loadout, request) : 'invalid';
+            send(ws, {type:'augmentAck', status, augment:loadout?.augment, tick:match.tick});
             return;
           }
           if (request?.type === 'watch') {
-            const accepted = match.watch(player, request);
+            const accepted = match.watch(player || member, request);
             send(ws, {type:'watchAck', accepted});
-            send(ws, nearby(match.snapshot(), player));
+            send(ws, room.view(room.snapshot(performance.now()), member));
             return;
           }
-          const status = match.choose(player, request);
-          send(ws, {type:'ack', status, seq:player.seq, mode:player.mode, tick:match.tick});
+          const strategy = match.fullRoster ? loadout : player;
+          const status = strategy ? match.choose(strategy, request) : 'invalid';
+          send(ws, {type:'ack', status, seq:strategy?.seq, mode:strategy?.mode, tick:match.tick});
         });
-        ws.player = player;
-        send(ws, {type:'welcome', key, id:player.id, rules:RULES});
-        send(ws, nearby(match.snapshot(), player));
+        send(ws, {type:'welcome', key, id:member.id, rules:RULES,
+          nickname:member.nickname, victoryLine:member.victoryLine});
+        send(ws, room.view(room.snapshot(performance.now()), member));
       });
     });
   }
   upgrade(phones, false);
   upgrade(display, true);
+
+  function broadcast() {
+    const state = room.snapshot(performance.now());
+    for (const ws of sockets.clients) {
+      if (ws.bufferedAmount > 256 * 1024) { ws.terminate(); continue; }
+      if (!ws.member) send(ws, state);
+      else if (connections.get(ws.member) === ws) send(ws, room.view(state, ws.member));
+    }
+  }
 
   function close() {
     clearTimeout(timer);
@@ -189,22 +208,16 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
     let due = performance.now() + RULES.tickMs;
     function advance() {
       const now = performance.now();
-      let broadcast = false;
+      let shouldBroadcast = false;
       // Bound catch-up after a suspended laptop, and send only the newest snapshot.
       if (now - due > 4 * RULES.tickMs) due = now;
       while (now >= due) {
-        match.step();
+        room.step(due);
         due += RULES.tickMs;
-        if (++pulse % 2 === 0) broadcast = true;
+        if (++pulse % 2 === 0) shouldBroadcast = true;
       }
       timer = setTimeout(advance, Math.max(1, Math.ceil(due - performance.now())));
-      if (!broadcast || !sockets.clients.size) return;
-      const state = match.snapshot();
-      for (const ws of sockets.clients) {
-        if (ws.bufferedAmount > 256 * 1024) { ws.terminate(); continue; }
-        if (!ws.player) send(ws, state);
-        else if (connections.get(ws.player) === ws) send(ws, nearby(state, ws.player));
-      }
+      if (shouldBroadcast && sockets.clients.size) broadcast();
     }
     timer = setTimeout(advance, RULES.tickMs);
     heartbeat = setInterval(() => {
