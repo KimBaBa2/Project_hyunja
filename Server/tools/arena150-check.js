@@ -212,10 +212,10 @@ async function run(game,browser) {
   await display.locator('#next').click();
   await display.waitForFunction(()=>frame?.phase==='waiting' && frame.count===0 && frame.required===150);
   assert.notEqual(await display.locator('#link').getAttribute('href'),url);
-  assert.equal((await fetch(url)).status,404);
+  assert.equal((await fetch(url)).url,game.url);
   const roundMs=elapsed();
   // Separate smoke check on the fresh QR. No bots were involved in the measured round.
-  await a.goto(await display.locator('#link').getAttribute('href'));
+  await a.waitForURL(game.url);
   await a.fill('#nickname','시연');
   await display.waitForFunction(()=>frame?.count===1);
   await display.locator('#fill').click();

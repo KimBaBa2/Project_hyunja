@@ -98,12 +98,12 @@ try {
   await capture(wall,'result-wall');
   await capture(a,'result-phone');
   await wall.locator('#next').click();
-  await see(a,'#connection','새 QR');
+  await a.waitForURL(current=>current.href!==url);
   await wall.locator('#qr').waitFor({state:'visible'});
   const next = await decode(wall);
   assert.notEqual(next,url);
   assert.equal(next,game.url);
-  await a.goto(next);
+  assert.equal(a.url(),next);
   await see(a,'#stage','참가 대기실');
   assert.equal(await a.inputValue('#nickname'),'');
   assert.equal(await a.inputValue('#victoryLine'),'');
