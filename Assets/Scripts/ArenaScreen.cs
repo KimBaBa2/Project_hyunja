@@ -27,18 +27,12 @@ namespace Hyunja
     {
         public int id = 0, x = 0, y = 0, hp = 0, walkFrame = 0;
         public string mode = "", augment = "";
-        public bool online = false, outside = false;
+        public bool online = false;
     }
 
     [Serializable] internal class Hit
     {
         public int id = 0, tick = 0, from = 0, to = 0, damage = 0, hp = 0;
-    }
-
-    [Serializable] internal class SafeZone
-    {
-        public float x = 0, y = 0, radius = 0;
-        public int startsIn = 0, closesIn = 0;
     }
 
     [Serializable] internal class Finalist
@@ -69,7 +63,6 @@ namespace Hyunja
         public string notice = "";
         public bool canJoin = false;
         public string phase = "";
-        public SafeZone zone = null;
         public RoundResult result = null;
         public Fighter[] players = Array.Empty<Fighter>();
         public Hit[] hits = Array.Empty<Hit>();
@@ -317,25 +310,6 @@ namespace Hyunja
                 Label(1076, 575, 320, $"관전 {state.spectators}명", 16, Mint, TextAnchor.MiddleCenter);
         }
 
-        void DrawZone()
-        {
-            var zone = state.zone;
-            string status = zone.radius <= 0 ? "안전 구역 폐쇄 · 지속 피해" :
-                zone.startsIn > 0 ? $"안전 구역 축소 {zone.startsIn}초 전" :
-                $"안전 구역 축소 중 · 폐쇄까지 {zone.closesIn}초";
-            if (state.phase != "finished")
-                Label(318, 162, 460, status, 17, zone.radius > 0 ? Mint : Red, TextAnchor.MiddleCenter);
-
-            Box(68, 215, 960, 600, new Color32(71, 45, 61, 255));
-            if (zone.radius <= 0) return;
-            float x = 68 + 960f * zone.x / room.rules.width;
-            float y = 215 + 600f * zone.y / room.rules.height;
-            float radius = zone.radius * 960f / room.rules.width;
-            var bounds = new Rect(x - radius, y - radius, radius * 2, radius * 2);
-            GUI.DrawTexture(bounds, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0, Panel, 0, radius);
-            GUI.DrawTexture(bounds, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0, Mint, 3, radius);
-        }
-
         void DrawResult()
         {
             var result = state.result;
@@ -376,7 +350,7 @@ namespace Hyunja
             Label(824, 162, 70, "공격", 17, Red);
             Label(900, 162, 70, "수비", 17, Mint);
             Label(976, 162, 70, "회피", 17, Blue);
-            DrawZone();
+            Box(68, 215, 960, 600, Panel);
             for (int x = 0; x <= 960; x += 80) Box(68 + x, 215, 1, 600, Grid);
             for (int y = 0; y <= 600; y += 60) Box(68, 215 + y, 960, 1, Grid);
 
@@ -390,8 +364,8 @@ namespace Hyunja
                 if (hasAugment) augmented++;
                 float x = 68 + 960f * p.x / room.rules.width;
                 float y = 215 + 600f * p.y / room.rules.height;
-                Color color = p.outside ? Gold : p.mode == "attack" ? Red : p.mode == "guard" ? Mint : Blue;
-                string mode = p.outside ? "복귀" : p.mode == "attack" ? "공격" : p.mode == "guard" ? "수비" : "회피";
+                Color color = p.mode == "attack" ? Red : p.mode == "guard" ? Mint : Blue;
+                string mode = p.mode == "attack" ? "공격" : p.mode == "guard" ? "수비" : "회피";
                 int r = crowded ? 10 : 19;
                 if (!crowded)
                 {
@@ -434,7 +408,7 @@ namespace Hyunja
             for (int i = 0; i < Mathf.Min(3,state.hits.Length); i++)
             {
                 var h = state.hits[state.hits.Length-1-i];
-                string source = h.from == 0 ? "구역" : h.from.ToString();
+                string source = h.from.ToString();
                 int row = 708 + i*37;
                 Label(1098, row, 62, $"#{h.id}", 15, Color.white);
                 Label(1160, row, 94, $"{source} → {h.to}", 15, Color.white);

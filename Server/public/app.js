@@ -87,7 +87,7 @@ function setMode(player) {
   if (player.seq < confirmed) return;
   confirmed = player.seq;
   seq = Math.max(seq, confirmed);
-  label('current', player.outside ? '복귀 중 · ' + names[player.mode] + ' 선택' : names[player.mode] + ' 중');
+  label('current', names[player.mode] + ' 중');
   for (const button of buttons) button.setAttribute('aria-pressed', String(button.dataset.mode === player.mode));
   const remaining = Math.ceil(((frame.evadeReady ?? 0) - frame.tick) * rules.tickMs / 1000);
   $('evadeTime').parentElement.disabled = !active || remaining > 0;
@@ -250,26 +250,6 @@ function draw() {
   ctx.stroke();
   ctx.strokeStyle = '#507797';
   ctx.strokeRect(ox, oy, rules.width * scale, rules.height * scale);
-  // Draw the unsafe part of the map in a different color, clipped at the arena edges.
-  const zone = frame.zone;
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(ox, oy, rules.width * scale, rules.height * scale);
-  ctx.clip();
-  ctx.beginPath();
-  ctx.rect(ox, oy, rules.width * scale, rules.height * scale);
-  ctx.moveTo(ox + (zone.x + zone.radius) * scale, oy + zone.y * scale);
-  ctx.arc(ox + zone.x * scale, oy + zone.y * scale, zone.radius * scale, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(169, 60, 63, .34)';
-  ctx.fill('evenodd');
-  if (zone.radius > 0) {
-    ctx.beginPath();
-    ctx.arc(ox + zone.x * scale, oy + zone.y * scale, zone.radius * scale, 0, Math.PI * 2);
-    ctx.strokeStyle = '#59e3ba';
-    ctx.lineWidth = wall ? 3 : 2;
-    ctx.stroke();
-  }
-  ctx.restore();
   const positions = new Map([...world].map(([id, p]) => [id, {x:ox + p.x*scale, y:oy + p.y*scale}]));
   const crowded = frame.players.filter(p => p.hp).length > (wall ? 16 : 6);
   const r = crowded ? 10 : wall ? Math.min(20,Math.max(12,scale * 23)) : Math.min(18, Math.max(10, scale * 18));
@@ -287,7 +267,7 @@ function draw() {
     if (!p.hp && p.id !== focusId) continue;
     const {x,y} = positions.get(p.id);
     if (!wall && (x < -r || x > w+r || y < top-r || y > h-46+r)) continue;
-    const color = p.hp ? p.outside ? '#ffd380' : colors[p.mode] : '#8898ad';
+    const color = p.hp ? colors[p.mode] : '#8898ad';
     if (sage.naturalWidth) {
       ctx.imageSmoothingEnabled = false;
       const size = Math.round(r * 2);
@@ -317,7 +297,7 @@ function draw() {
       ctx.fillStyle = '#f1f7ff';
       ctx.fillText(tag + (p.id === me ? ' 나' : ' · ' + p.hp), x, y-r-22);
       ctx.fillStyle = color;
-      ctx.fillText(!p.hp ? '탈락' : p.outside ? '복귀' : names[p.mode] + (p.online ? '' : ' · 자동'),x,y+r+16);
+      ctx.fillText(!p.hp ? '탈락' : names[p.mode] + (p.online ? '' : ' · 자동'),x,y+r+16);
       const selected = augments.get(p.augment);
       if (p.hp && selected) {
         ctx.fillStyle = '#ffd380';
@@ -472,7 +452,6 @@ function showRecord(state, previous) {
     label('duration', record.seconds + '초');
     label('dealt', record.dealt);
     label('received', record.received);
-    label('zoneDamage', record.zoneDamage);
   }
   $('watch').hidden = Boolean(state.result);
   if (state.result) return;
@@ -525,16 +504,10 @@ function update(state) {
   label('tick', '진행 ' + Math.floor(state.tick * rules.tickMs / 1000) + '초' +
     (count ? ' · 증강 ' + count + '명' : ''));
   label('count', '생존 ' + state.alive + ' / ' + state.count + '명');
-  const zone = state.zone;
-  const outside = focus?.outside;
-  label('zone', !zone.radius ? '안전 구역 폐쇄 · 지속 피해' :
-    outside ? '구역 밖 · 자동 복귀 중' : zone.startsIn ? '안전 구역 축소 ' + zone.startsIn + '초 전' :
-    '안전 구역 축소 중 · 폐쇄까지 ' + zone.closesIn + '초');
-  $('zone').classList.toggle('danger', outside || !zone.radius);
   label('notice', !wall && !state.watching && !state.result ?
     !me ? '아래 목록에서 관전할 현자를 선택하세요' : state.record ? '탈락했습니다' : '' : '');
   const lines = state.hits.filter(h => wall || h.from === id || h.to === id).slice(wall ? -3 : -2);
-  label('hit', lines.reverse().map(h => '#' + h.id + '　' + (h.from || '구역') + ' → ' + h.to +
+  label('hit', lines.reverse().map(h => '#' + h.id + '　' + h.from + ' → ' + h.to +
     '　−' + h.damage + '　체력 ' + h.hp).join('\n') || (wall ? '최근 타격이 없습니다' : ''));
   showOutcome(state.result);
   if (!wall) {
