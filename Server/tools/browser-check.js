@@ -51,14 +51,18 @@ try {
   await capture(wall,'lobby');
   await capture(a,'profile');
   assert.ok(await b.locator('#augment').isHidden());
+  for (const phone of [a,b]) {
+    await phone.locator('[data-choice=hwasan]').tap();
+    await see(phone,'appearanceTitle','화산파');
+  }
   await wall.click('#start');
-  await see(b,'countdown','문파 선택');
+  await see(b,'countdown','선택 마감');
   assert.ok(await b.locator('#augment').isHidden());
-  await see(a,'countdown','문파 선택');
+  await see(a,'countdown','선택 마감');
   await a.fill('#victoryLine', '끝까지 망설였다.');
   await see(a,'saveStatus','저장 완료');
   await a.reload();
-  await see(a,'countdown','문파 선택');
+  await see(a,'countdown','선택 마감');
   assert.equal(await a.inputValue('#victoryLine'),'끝까지 망설였다.');
   await capture(a,'countdown');
   await see(a,'name','#1');
@@ -69,20 +73,19 @@ try {
   await a.locator('#later').tap();
   await a.locator('#augment').tap();
   for (const phone of [a,b]) {
-    assert.equal(await phone.locator('[data-choice]').count(),3);
-    await phone.locator('[data-choice=hwasan]').tap();
-    await see(phone,'augmentName','화산파');
-    assert.ok(await phone.locator('#augment').isDisabled());
+    assert.equal(await phone.locator('#choices [data-choice]').count(),3);
+    await phone.locator('#choices [data-choice=H02]').tap();
+    await see(phone,'current','선택 완료');
     assert.ok(await phone.locator('[data-mode=guard]').isDisabled());
   }
   await a.reload();
-  await see(a,'augmentName','화산파');
+  await see(a,'current','선택 완료');
   assert.ok(await a.locator('#picker').isHidden());
-  await see(wall,'tick','문파 확정 2명');
+  await see(wall,'tick','확정 2명');
   // Observe the first steps before the fighters meet and stop walking.
   await Promise.all([wall,a,b].map(page => page.waitForFunction(() =>
     dust.length > 0 && dustSheet.naturalHeight > 0 &&
-    dustSheet.naturalWidth === 12 * dustSheet.naturalHeight, null, {timeout:15000})));
+    dustSheet.naturalWidth === 12 * dustSheet.naturalHeight, null, {timeout:70000})));
   await a.waitForSelector('[data-mode=guard]:enabled',{timeout:82000});
   await a.locator('[data-mode=guard]').tap();
   await see(a,'current','수비');
