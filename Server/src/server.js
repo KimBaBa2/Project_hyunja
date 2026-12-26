@@ -11,7 +11,12 @@ import { Room } from './room.js';
 import '../public/frame.js';
 
 const skillSheets = ['Fist','Gold','Mint','Wall','Rain','Fan','InkSlash','PlumSeal','PlumBlink'].map(name=>'/Skill'+name+'.webp');
+const soundBanks = Object.values(JSON.parse(readFileSync(new URL('../public/sfx.json', import.meta.url), 'utf8')));
 const pages = new Map([
+  ...soundBanks.map(({file}) => [file,[file.slice(1),'audio/mpeg']]),
+  ['/sfx.json', ['sfx.json', 'application/json']],
+  ['/sfx.js', ['sfx.js', 'text/javascript']],
+  ['/sfx-events.js', ['sfx-events.js', 'text/javascript']],
   ...skillSheets.map(file=>[file,[file.slice(1),'image/webp']]),
   ['/phone', ['index.html', 'text/html']],
   ['/wall', ['screen.html', 'text/html']],
@@ -91,7 +96,7 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
     res.setHeader('Cache-Control', 'no-store');
     const expectedHost = screen ? display.host : origin && new URL(origin).host;
     const wsOrigin = screen ? 'ws://' + expectedHost : origin?.replace(/^http/, 'ws');
-    res.setHeader('Content-Security-Policy', "default-src 'self'; img-src 'self' data:; connect-src " +
+    res.setHeader('Content-Security-Policy', "default-src 'self'; img-src 'self' data:; connect-src 'self' " +
       wsOrigin + "; frame-ancestors 'none'; base-uri 'none'; object-src 'none'");
     res.setHeader('Referrer-Policy', 'no-referrer');
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -115,7 +120,9 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
     if (!entry) {
       // Every round reloads all phones at once. Images are reused without asking,
       // code is revalidated so an updated server never runs with an old client.
-      res.setHeader('Cache-Control', asset[1].startsWith('image/') ? 'public, max-age=3600' : 'no-cache');
+      // Only the versioned MP3 URLs are immutable. Revalidate the index on every round.
+      res.setHeader('Cache-Control', asset[1] === 'audio/mpeg' ? 'public, max-age=31536000, immutable' :
+        asset[1].startsWith('image/') ? 'public, max-age=3600' : 'no-cache');
       res.setHeader('ETag', asset[2]);
       // A proxy that recompresses the body marks the same tag as weak.
       if (req.headers['if-none-match']?.replace(/^W\//, '') === asset[2]) {

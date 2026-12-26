@@ -1,0 +1,230 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Match, RULES, nearby } from '../src/match.js';
+import { ultimate, privateState } from '../src/effects.js';
+import '../public/frame.js';
+import '../public/sfx-events.js';
+
+function listen(wall = true) {
+  const sounds = [];
+  const events = globalThis.createSfxEvents(key => sounds.push(key));
+  return {
+    reset:events.reset,
+    send(frame) {
+      events.update(frame, wall, frame.selfId);
+      return sounds.splice(0);
+    }
+  };
+}
+
+function fighter(id, more = {}) {
+  return {id, x:420, y:300, mode:'attack', hp:300, walkFrame:0, impact:0, ...more};
+}
+
+function state(tick, changes = {}) {
+  return {phase:'battle', tick, selfId:1, watching:0, alive:2, players:[fighter(1),fighter(2)],
+    hits:[], swings:[], hazards:[], cues:[], walls:[], kills:0, ...changes};
+}
+
+// Exercise the actual filter and binary frame seen on a phone.
+function personal(snapshot, player) {
+  const view = nearby(snapshot, player);
+  const {encodeFrame, decodeFrame} = globalThis.battleFrame;
+  return decodeFrame(encodeFrame(view, player, RULES), RULES,
+    {phase:view.phase, watching:view.watching, selfId:player.id, result:view.result,
+      cards:player.cards, ...privateState(player)}, {});
+}
+
+function duel() {
+  const match = new Match();
+  const [a,b] = [match.join(),match.join()];
+  match.tick = 20;
+  for (const p of [a,b]) Object.assign(p, {augment:'hwasan', x:400, y:300, now:20, ready:999,
+    walls:match.walls, cards:['H02','H04','H09','H10','H15','HU1']});
+  b.x = 480;
+  b.root = 999;
+  return {match,a,b};
+}
+
+test('wall phases fire once, even with a frozen clock, and never leak to phones', () => {
+  const wall = listen(), phone = listen(false);
+  const sequence = [
+    ['waiting',{},[]],
+    ['countdown',{remaining:5},['count']],
+    ['countdown',{remaining:4},['count']],
+    ['selection',{round:1},['pick']],
+    ['selection',{round:2},['round']],
+    ['zone',{},['zone']],
+    ['battle',{},['battle']],
+    ['finished',{result:{winner:1}},['victory']]
+  ];
+  for (const [phase,data,expected] of sequence) {
+    const frame = state(phase === 'finished' ? 2 : 0,{phase,...data});
+    assert.deepEqual(wall.send(frame), expected);
+    assert.deepEqual(wall.send(frame), []);
+    assert.deepEqual(phone.send(frame), []);
+  }
+  wall.reset();
+  wall.send(state(20));
+  assert.deepEqual(wall.send(state(22,{phase:'finished',result:{winner:0,reason:'draw'}})), ['result']);
+});
+
+test('HU1 rejection, warning and release use server timing, hit sound requires real damage', () => {
+  for (const hit of [false,true]) {
+    const {match,a,b} = duel();
+    const wall = listen(), caster = listen(false), victim = listen(false);
+    const read = () => {
+      const frame = match.snapshot();
+      return [wall.send(frame),caster.send(personal(frame,a)),victim.send(personal(frame,b))];
+    };
+    const advance = () => { match.step(); match.step(); return read(); };
+    read();
+    a.stunUntil = 21;
+    assert.equal(ultimate(a,match.tick,match.players),'invalid');
+    assert.deepEqual(advance(), [[],[],[]]);
+    assert.equal(ultimate(a,match.tick,match.players),'applied');
+    if (!hit) b.y += 28; // outside the blade's half-width, without a separate dash
+    assert.deepEqual(advance(), [['HU1'],['HU1'],[]]);
+    for (let i=0; i<3; i++) assert.deepEqual(advance(), [[],[],[]]);
+    assert.deepEqual(advance(), hit ? [['slash','heavy'],['slash'],['heavy']] : [['slash'],['slash'],[]]);
+    assert.deepEqual(read(), [[],[],[]]);
+  }
+});
+
+test('public cut survives caster elimination but personal combat stops', () => {
+  const wall = listen(), phone = listen(false);
+  const warning = {kind:'HU1',owner:1,start:19};
+  const out = {alive:2,players:[fighter(1,{hp:0}),fighter(2),fighter(3)]};
+  const start = state(22,{alive:3,cues:[warning]});
+  wall.send(start); phone.send(start);
+  const end = state(24,{...out,cues:[warning]});
+  assert.deepEqual(wall.send(end), ['down']);
+  assert.deepEqual(phone.send(end), ['defeat']);
+  const last = state(26,{...out,cues:[warning]});
+  wall.send(last); phone.send(last);
+  assert.deepEqual(wall.send(state(28,out)), ['slash']);
+  assert.deepEqual(phone.send(state(28,out)), []);
+});
+
+test('all nine cast cues and two distinct finishing events fire once for the right audience', () => {
+  for (const kind of ['HU1','HU2','HU3','SU1','SU2','SU3','TU1','TU2','TU3','SU1Finish','TU3Burst']) {
+    const key = {SU1Finish:'finish',TU3Burst:'burst'}[kind] ?? kind;
+    const {a,b} = duel();
+    const wall = listen(), caster = listen(false), other = listen(false);
+    const start = state(20);
+    wall.send(start); caster.send(personal(start,a)); other.send(personal(start,b));
+    const cue = {kind,start:21,owner:1,target:2,x:420,y:300,angle:0};
+    const frame = state(22,{cues:[cue]});
+    assert.deepEqual(wall.send(frame), [key]);
+    assert.deepEqual(caster.send(personal(frame,a)), kind === 'SU3' ? [] : [key]);
+    assert.deepEqual(other.send(personal(frame,b)), []);
+    assert.deepEqual(wall.send({...frame,tick:24}), []);
+    assert.deepEqual(caster.send(personal({...frame,tick:24},a)), []);
+  }
+});
+
+test('SU3 is not inferred from anonymous wall coordinates or the caster movement on a phone', () => {
+  const {match,a} = duel();
+  a.augment = 'shaolin';
+  a.cards = ['S01','S06','S08','S11','S15','SU3'];
+  const wall = listen(), phone = listen(false);
+  wall.send(match.snapshot()); phone.send(personal(match.snapshot(),a));
+  assert.equal(ultimate(a,match.tick,match.players),'applied');
+  match.step(); match.step();
+  assert.deepEqual(wall.send(match.snapshot()), ['SU3']);
+  assert.deepEqual(phone.send(personal(match.snapshot(),a)), []);
+  match.walls = [];
+  match.step();
+  assert.deepEqual(wall.send(match.snapshot()), ['wallEnd']);
+  assert.deepEqual(phone.send(personal(match.snapshot(),a)), []);
+});
+
+test('overlapping snapshots, old packets and reconnects cannot repeat swings or hits', () => {
+  const wall = listen(), phone = listen(false);
+  const start = state(10,{swings:[{from:1,tick:11}]});
+  wall.send(start); phone.send(start);
+  const frame = state(12,{swings:[{from:1,tick:11},{from:2,tick:12,thrust:true}],
+    hits:[{id:1,tick:11,from:1,to:2,damage:5},{id:2,tick:12,from:2,to:1,damage:0}]});
+  assert.deepEqual(wall.send(frame), ['hit','sword','fist']);
+  assert.deepEqual(phone.send(frame), ['sword']);
+  for (const listener of [wall,phone]) {
+    assert.deepEqual(listener.send(start), []);
+    assert.deepEqual(listener.send(frame), []);
+    listener.reset();
+    assert.deepEqual(listener.send(frame), []);
+    assert.deepEqual(listener.send({...frame,tick:14}), []);
+    assert.deepEqual(listener.send(state(50,{hits:[{id:3,tick:20,to:1,damage:30}],
+      cues:[{owner:1,kind:'TU2',start:20}]})), []);
+  }
+});
+
+test('personal impact bits cover truncated hit history and skip repeats after reconnect or spectating', () => {
+  const phone = listen(false);
+  phone.send(state(10));
+  const frame = state(12,{players:[fighter(1,{impact:6}),fighter(2,{spraying:true,shield:8})]});
+  assert.deepEqual(phone.send(frame), ['hit','guard']);
+  assert.deepEqual(phone.send(state(13,{players:[fighter(1,{impact:8})]})), []);
+  for (const [tick,watching] of [[14,2],[16,2],[18,3],[20,0]]) {
+    assert.deepEqual(phone.send(state(tick,{watching,players:[fighter(1,{hp:0}),fighter(2,{impact:2})],
+      swings:[{from:2,tick}],cues:[{kind:'SU1',owner:2,start:tick}]})), []);
+  }
+});
+
+test('confirmed personal state changes, not predictions, select feedback', () => {
+  const phone = listen(false);
+  const start = state(10);
+  phone.send(start);
+  start.players[0].mode = 'evade'; // app.js mutates its view on acknowledgement
+  const send = (tick,more,data) => phone.send(state(tick,{players:[fighter(1,more)],...data}));
+  assert.deepEqual(send(12,{mode:'evade'}), ['dodge']);
+  assert.deepEqual(send(14,{mode:'evade',hidden:true}), ['stealth']);
+  assert.deepEqual(send(16,{shield:8}), ['shield']);
+  assert.deepEqual(send(18,{hp:250,stunUntil:36,impact:2}), ['stun','hit']);
+  assert.deepEqual(send(20,{hp:260,stunUntil:36},{kills:1}), ['kill','heal']);
+  assert.deepEqual(send(22,{mode:'guard'},{kills:1,cards:['S01','S04','S08'],guardReady:180}), ['counter']);
+  assert.deepEqual(send(24,{mode:'guard'},{kills:1,cards:['S01','S04','S08'],guardReady:180}), []);
+});
+
+test('150-player volleys merge repeated sounds, preserve warnings and separate hazard launches', () => {
+  const wall = listen();
+  const crowd = more => Array.from({length:150},(_,i) => fighter(i+1,more));
+  wall.send(state(20,{alive:150,players:crowd({})}));
+  const hazards = [{kind:'rock',id:1,start:21,due:51},{kind:'sword',id:2,start:21,due:41}];
+  const volley = tick => state(tick,{alive:150,hazards,
+    players:crowd({walkFrame:1,spraying:tick === 22 || tick === 34}),
+    swings:crowd({}).map(p => ({from:p.id,tick,thrust:p.id % 3 === 1})),
+    hits:crowd({}).map(p => ({id:tick*150+p.id,tick,to:p.id,damage:7}))});
+  assert.deepEqual(wall.send(volley(22)), ['warn','hit','sword','step']);
+  assert.deepEqual(wall.send(volley(24)), []);
+  assert.deepEqual(wall.send(volley(26)), []);
+  assert.deepEqual(wall.send(volley(28)), ['fist']);
+  assert.deepEqual(wall.send(volley(30)), ['hit']);
+  assert.deepEqual(wall.send(volley(32)), []);
+  assert.deepEqual(wall.send(volley(34)), ['poison']);
+  assert.deepEqual(wall.send(state(40,{alive:150,hazards})), []);
+  assert.deepEqual(wall.send(state(42,{alive:150,hazards:hazards.slice(0,1)})), ['hazard']);
+  assert.deepEqual(wall.send(state(52,{alive:150,hazards:hazards.slice(0,1)})), ['hazard']);
+});
+
+test('movement uses foot contacts and actual displacement, never a damaging knockback', () => {
+  const phone = listen(false);
+  const frame = (tick,more) => state(tick,{players:[fighter(1,more)]});
+  phone.send(frame(20,{}));
+  assert.deepEqual(phone.send(frame(22,{walkFrame:1})), ['step']);
+  assert.deepEqual(phone.send(frame(24,{walkFrame:1})), []);
+  assert.deepEqual(phone.send(frame(26,{x:456})), ['dash']);
+  assert.deepEqual(phone.send(frame(28,{x:456})), []);
+  assert.deepEqual(phone.send(frame(30,{x:456})), []);
+  assert.deepEqual(phone.send(frame(32,{x:492,impact:2,hp:276})), ['hit']);
+});
+
+test('health tiebreaks and draws do not report a personal defeat for the winner or tied finalists', () => {
+  for (const winner of [0,1,2]) {
+    const phone = listen(false);
+    phone.send(state(10));
+    const final = state(12,{phase:'finished',alive:0,players:[fighter(1,{hp:0}),fighter(2,{hp:0})],
+      result:{winner,reason:winner ? 'health' : 'draw'}});
+    assert.deepEqual(phone.send(final), winner === 2 ? ['defeat'] : []);
+    assert.deepEqual(phone.send(final), []);
+  }
+});

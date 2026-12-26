@@ -8,11 +8,19 @@
   <link rel="stylesheet" href="/style.css">
   <script defer src="/frame.js"></script>
   <script defer src="/lighting.js"></script>
+  <script defer src="/sfx.js"></script>
+  <script defer src="/sfx-events.js"></script>
   <script defer src="/app.js"></script>
 </head>
 <body>
   <main class="phone">
-    <header><h1>현자 배틀로얄</h1><span id="connection" role="status">연결 중</span></header>
+    <header>
+      <h1>현자 배틀로얄</h1>
+      <div class="row">
+        <span id="connection" role="status">연결 중</span>
+        <button type="button" id="soundToggle" aria-label="효과음" aria-pressed="false" hidden>효과음 끔</button>
+      </div>
+    </header>
     <section id="lobby" hidden>
       <div class="lobby-title">
         <div class="row">

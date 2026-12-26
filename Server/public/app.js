@@ -57,6 +57,90 @@ function label(id, value) {
   if ($(id).textContent !== String(value)) $(id).textContent = value;
 }
 
+// Keep optional audio isolated from the input and render paths.
+function setupSound() {
+  const toggle = $('soundToggle');
+  let audio, events;
+  try {
+    audio = globalThis.createSfx?.({wall});
+    if (!audio || !toggle) return;
+    events = globalThis.createSfxEvents?.(play);
+  } catch { return; }
+
+  let enabled = wall, waitingForGesture = wall, generation = 0;
+  let disconnected = false;
+  function showSetting(on) {
+    enabled = on;
+    toggle.setAttribute('aria-pressed', String(on));
+    toggle.title = on ? '소리 끄기' : '소리 켜기';
+    label('soundToggle', on ? '효과음 켬' : '효과음 끔');
+  }
+  function mute() {
+    generation++;
+    showSetting(false);
+    try { audio.mute(); } catch { /* The audio device may be unavailable. */ }
+  }
+  function play(key) {
+    if (!enabled || waitingForGesture || (!wall && document.hidden)) return;
+    try { audio.play(key); } catch { mute(); }
+  }
+  async function unlock(feedback) {
+    const request = ++generation;
+    showSetting(true);
+    let ready = false;
+    try { ready = await audio.enable(); } catch { /* Allow a manual retry. */ }
+    if (request !== generation) return;
+    if (!ready) mute();
+    else if (feedback) play('confirm');
+  }
+  function reset() {
+    try { audio.reset(); events?.reset(); } catch { mute(); }
+  }
+  function update(state) {
+    if (!wall && document.hidden) return;
+    try { events?.update(state,wall,me); } catch { mute(); }
+  }
+
+  showSetting(enabled);
+  toggle.hidden = false;
+  toggle.onclick = () => {
+    waitingForGesture = false;
+    if (enabled) mute();
+    else unlock(true);
+  };
+  // A host can choose silence as the very first action. Phones always opt in.
+  document.addEventListener('click', event => {
+    const button = event.target.closest('button');
+    if (button === toggle) return;
+    if (waitingForGesture) {
+      waitingForGesture = false;
+      unlock(false);
+    }
+    if (!button || button.disabled) return;
+    if (button.matches('[aria-haspopup="dialog"]')) play('open');
+    else if (button.matches('#later, form[method="dialog"] button:not([type=reset])')) play('close');
+    else play('tap');
+  }, true);
+  document.addEventListener('cancel', event => {
+    if (event.target instanceof HTMLDialogElement) play('close');
+  }, true);
+  // A host may project Unity over the browser while the browser owns the speakers.
+  if (!wall) document.addEventListener('visibilitychange', reset);
+  function disconnect() {
+    reset();
+    if (!disconnected) play('error');
+    disconnected = true;
+  }
+  function welcome() {
+    reset();
+    if (disconnected) play('confirm');
+    disconnected = false;
+  }
+  return {play, reset, update, disconnect, welcome};
+}
+
+const sound = setupSound();
+
 function status(text, online = false) {
   label('connection', text);
   $('connection').classList.toggle('online', online);
@@ -174,6 +258,7 @@ function setMode(player) {
   if (start === undefined) return;
   const id = confirmed;
   pending.delete(id);
+  sound?.play('strategy');
   requestAnimationFrame(() => {
     if (!active || confirmed !== id || document.hidden) return;
     requestAnimationFrame(() => {
@@ -1338,7 +1423,7 @@ function showOutcome(result) {
     '\n탈락 직전 체력   ' + hp + extra);
 }
 
-let revision = 0, lastProfile = '', lobbyId;
+let revision = 0, lastProfile = '', lobbyId, registered = false;
 const nameKey = 'hyunja.lastNickname';
 
 function rememberName(nickname) {
@@ -1597,6 +1682,7 @@ function update(state) {
     document.querySelector('.arena').hidden = lobby || zoning;
     document.querySelector('.vitals').hidden = lobby || zoning;
   }
+  sound?.update(state);
   if (zoning) {
     if (wall) label('count','참가 '+state.count+'명');
     else {
@@ -1678,6 +1764,7 @@ function connect() {
       setupAugments();
       roomKey = msg.key;
       resetEffects();
+      sound?.welcome();
       frame = null;
       me = msg.id;
       attempt = 0;
@@ -1692,6 +1779,7 @@ function connect() {
         label('link', msg.url);
       } else {
         lobbyId = msg.lobbyId;
+        registered = !!msg.nickname;
         if (msg.nickname) rememberName(msg.nickname);
         lastProfile = '';
         $('nickname').maxLength = rules.nameLimit;
@@ -1706,21 +1794,39 @@ function connect() {
       if (msg.status === 'saved') {
         rememberName(msg.nickname);
         const ready = msg.registered;
+        if (ready && !registered) sound?.play('join');
+        registered = ready;
         saved(ready ? '저장 완료 · 참가 확정' : '저장 완료 · 닉네임을 입력해 주세요', ready);
       } else {
         lastProfile = '';
+        sound?.play('error');
         saved(msg.status === 'full' ? '정원이 찼습니다. 이번 경기는 관전할 수 있어요.' : '입력이 마감됐습니다.');
       }
     } else if (msg.type === 'state') update(msg);
     else if (msg.type === 'info') info = msg;
     else if (msg.type === 'names') nicknames = msg.names;
-    else if(msg.type==='ultimateAck' && msg.status!=='applied')label('current','시전 불가 · 대상과 거리 확인');
-    else if(msg.type==='cardAck') choosing=false;
-    else if (msg.type === 'watchAck' && !msg.accepted) {
-      label('watchHint','관전할 수 없습니다. 다른 생존자를 선택하세요.');
-    } else if (msg.type === 'ack' && msg.status === 'stunned') {
-      pending.delete(msg.rejectedSeq);
-      label('current','기절 중');
+    else if (msg.type === 'ultimateAck') {
+      if (msg.status !== 'applied') {
+        sound?.play('error');
+        label('current','시전 불가 · 대상과 거리 확인');
+      } else if (frame?.cards?.[5] === 'SU3') {
+        // Phone frames omit the caster of a wall. Confirm only our own request.
+        sound?.play('ready');
+      }
+    } else if (['cardAck','augmentAck','customAck','zoneAck'].includes(msg.type)) {
+      if (msg.type === 'cardAck') choosing = false;
+      if (msg.status === 'applied') sound?.play(msg.type === 'cardAck' ? 'card' : 'confirm');
+      else if (msg.status !== 'duplicate') sound?.play('error');
+    } else if (msg.type === 'watchAck') {
+      if (msg.accepted) sound?.reset();
+      sound?.play(msg.accepted ? 'watch' : 'error');
+      if (!msg.accepted) label('watchHint','관전할 수 없습니다. 다른 생존자를 선택하세요.');
+    } else if (msg.type === 'ack' && msg.status !== 'applied') {
+      if (msg.status !== 'stale') sound?.play('error');
+      if (msg.status === 'stunned') {
+        pending.delete(msg.rejectedSeq);
+        label('current','기절 중');
+      }
     } else if (msg.type === 'ack' && msg.status === 'applied' && active) {
       const mine = frame.loadout || frame.players.find(p => p.id === me);
       mine.mode = msg.mode;
@@ -1732,6 +1838,8 @@ function connect() {
   socket.onclose = event => {
     if (socket !== ws) return;
     resetEffects();
+    if (stopped || event.code === 4003 || event.code === 4004) sound?.reset();
+    else sound?.disconnect();
     enable(false);
     pending.clear();
     if (wall) { $('qr').hidden = true; $('link').removeAttribute('href'); label('link', ''); }
@@ -1772,6 +1880,7 @@ function connect() {
 }
 window.addEventListener('pagehide', () => {
   stopped = true;
+  sound?.reset();
   clearTimeout(reconnect);
   ws.close();
 });
@@ -1783,6 +1892,7 @@ setInterval(() => {
   if (Date.now() - lastUpdate > 6000 && ws.readyState !== WebSocket.CLOSED) {
     // A mobile network change may leave a half-open socket for minutes.
     resetEffects();
+    sound?.disconnect();
     enable(false);
     pending.clear();
     status('다시 연결 중');

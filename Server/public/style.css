@@ -33,6 +33,15 @@ canvas { position:absolute; width:100%; height:100% }
 button { --accent:var(--hot); font:inherit; padding:15px 0; background:#182942; border:1px solid #39516d;
   border-radius:13px; font-size:20px; font-weight:bold; color:var(--ink); cursor:pointer; touch-action:manipulation;
   user-select:none; -webkit-tap-highlight-color:transparent }
+#soundToggle { --accent:var(--sea); padding:6px 10px; min-height:36px; border-radius:10px;
+  font-size:13px; white-space:nowrap }
+#soundToggle:is(:hover,:focus-visible) { border-color:var(--ink) }
+.phone header { flex-wrap:wrap }
+.phone header .row { margin-left:auto }
+@media (max-width:360px), (orientation:landscape) and (max-height:510px) {
+  .phone h1 { font-size:18px }
+  .phone header, .phone header .row { gap:6px }
+}
 button[data-mode=guard] { --accent:var(--sea) }
 button[data-mode=evade] { --accent:var(--sky) }
 button[aria-pressed=true] { color:#0b192d; background:var(--accent); border-color:var(--accent) }

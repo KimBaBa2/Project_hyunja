@@ -6,13 +6,18 @@
   <title>공용 전장 · 현자 배틀로얄</title>
   <link rel="stylesheet" href="/style.css">
   <script defer src="/lighting.js"></script>
+  <script defer src="/sfx.js"></script>
+  <script defer src="/sfx-events.js"></script>
   <script defer src="/app.js"></script>
 </head>
 <body>
   <main class="wall">
     <header>
       <div><small>공용 전장</small><h1>현자 배틀로얄</h1></div>
-      <div class="row"><b id="count"></b><span id="connection">연결 중</span></div>
+      <div class="row">
+        <b id="count"></b><span id="connection">연결 중</span>
+        <button type="button" id="soundToggle" aria-label="효과음" aria-pressed="false" hidden>효과음 끔</button>
+      </div>
     </header>
     <section class="arena" aria-label="전체 전장">
       <div id="lobby" hidden>
@@ -48,7 +53,7 @@
         <h2 id="join">QR로 참가</h2>
         <a id="link" target="_blank" rel="noreferrer"></a>
         <button id="fill" hidden>빈자리에 봇 채우기</button>
-        <button id="botSetup" hidden>봇 설정 · 랜덤</button>
+        <button id="botSetup" aria-haspopup="dialog" aria-controls="botDialog" hidden>봇 설정 · 랜덤</button>
         <span id="spectators"></span>
         <button id="start" disabled>게임 시작</button>
       </div>
