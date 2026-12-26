@@ -1,0 +1,7 @@
+{
+    "name": "Unity.Hub.OpenProjectAuditor",
+    "includePlatforms": [
+        "Editor"
+    ],
+    "autoReferenced": false
+}
