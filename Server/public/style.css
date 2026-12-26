@@ -64,6 +64,7 @@ button small { display:block; font-size:12px; font-weight:600; opacity:.8; margi
 #sects [data-choice=shaolin] { --accent:var(--amber) }
 #sects [data-choice=tang] { --accent:var(--sea) }
 #pickerHint { font-size:14px; color:#c8d8ec; margin:6px 0 16px; word-break:keep-all }
+#pickerCondition { display:block; color:var(--sea) }
 #choices { --accent:var(--amber); display:grid; gap:8px }
 #choices button { display:grid; text-align:left; gap:3px; color:var(--accent);
   padding:13px 15px; font-size:18px; background:#1d304a; border:1px solid #405879; border-left:4px solid var(--accent) }
