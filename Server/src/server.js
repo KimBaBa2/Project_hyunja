@@ -6,6 +6,7 @@ import { WebSocket, WebSocketServer } from 'ws';
 import QRCode from 'qrcode';
 import { Match, RULES } from './match.js';
 import {ultimate} from './effects.js';
+import { cards } from './cards.js';
 import { Room } from './room.js';
 import '../public/frame.js';
 
@@ -138,7 +139,8 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
         ws.on('pong', () => { ws.active = true; });
         ws.active = true;
         if (screen) {
-          send(ws, {type:'welcome', key, qr, url:origin + path, rules:RULES, allowBots});
+          send(ws, {type:'welcome', key, qr, url:origin + path, rules:RULES, allowBots,
+            botCards:allowBots ? cards.map(({id,name,sect,round}) => ({id,name,sect,round})) : undefined});
           send(ws, room.snapshot(performance.now()));
           ws.on('message', (data, binary) => {
             if (binary || ws.readyState !== WebSocket.OPEN) return;
@@ -149,7 +151,7 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
               room.fillWithBots();
             }
             if (message?.type === 'start' && message.key === key && !rotating) {
-              if (room.start(performance.now())) broadcast();
+              if (room.start(performance.now(), allowBots ? message.botPlan : undefined)) broadcast();
             }
             if (message?.type === 'next') {
               nextRound(message.key).catch(error => console.error('새 경기 준비 실패', error.message));

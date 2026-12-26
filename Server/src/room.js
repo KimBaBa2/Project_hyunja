@@ -5,6 +5,17 @@ import { RULES, nearby } from './match.js';
 const hairChoices = {shaolin:[0, 2], hwasan:[0, 1, 2, 3]};
 const countdownMs = RULES.countdownSeconds * 1000;
 
+function validBotPlan(plan) {
+  if (!plan || typeof plan !== 'object' || Array.isArray(plan)) return false;
+  return Object.entries(plan).every(([augment, preset]) =>
+    RULES.augments.some(a => a.id === augment) &&
+    Number.isInteger(preset?.count) && preset.count >= 1 &&
+    preset.count <= RULES.capacity / RULES.augments.length &&
+    Array.isArray(preset.cards) && preset.cards.length === RULES.selectionRounds - 1 &&
+    preset.cards.every((id, i) => id === null ||
+      choices({augment, cards:[]}, i + 1).some(card => card.id === id)));
+}
+
 function clean(value) {
   return value.toWellFormed().normalize('NFC')
     .replace(/[\p{Cc}\p{Zl}\p{Zp}\u202a-\u202e\u2066-\u2069]/gu, ' ').trim();
@@ -51,8 +62,13 @@ export class Room {
     if (this.waiting && this.match.fullRoster) this.fillBots = true;
   }
 
-  start(now) {
+  start(now, botPlan = {}) {
     if (!this.waiting || (!this.fillBots && this.roster.length < this.match.required)) return false;
+    if (this.fillBots && !this.roster.length && !validBotPlan(botPlan)) {
+      this.notice = '봇 설정의 문파별 인원과 카드를 확인하세요.';
+      return false;
+    }
+    this.botPlan = this.roster.length ? {} : botPlan;
     this.notice = '';
     this.deadline = now + countdownMs;
     return true;
@@ -101,16 +117,38 @@ export class Room {
     return 'applied';
   }
 
+  assignDefaults() {
+    this.match.assignSects();
+    for (const player of this.match.players) this.assignAppearance(player);
+  }
+
+  autoPick(player, round, fixed) {
+    const options = choices(player, round);
+    player.cards.push(fixed ?? options[Math.floor((this.match.random ?? Math.random)() * options.length)].id);
+  }
+
+  prepareBots() {
+    this.assignDefaults();
+    const counts = new Map();
+    for (const player of this.match.players) {
+      const sect = player.augment;
+      const index = counts.get(sect) ?? 0;
+      counts.set(sect, index + 1);
+      const preset = this.botPlan[sect];
+      const cards = preset && index < preset.count ? preset.cards : [];
+      for (let round = 1; round < RULES.selectionRounds; round++) {
+        this.autoPick(player, round, cards[round - 1]);
+      }
+    }
+  }
+
   step(now) {
     // Keep broadcasting the room clock without advancing a single combat timer.
     if (this.selectionEnd !== null) {
       while (this.selectionEnd!==null && now >= this.selectionEnd) {
-        if (!this.round) {
-          this.match.assignSects();
-          for (const player of this.match.players) this.assignAppearance(player);
-        }
-        else for(const p of this.match.players){
-          if(p.cards.length<this.round) p.cards.push(choices(p,this.round)[Math.floor((this.match.random??Math.random)()*3)].id);
+        if (!this.round) this.assignDefaults();
+        else for (const p of this.match.players) {
+          if (p.cards.length < this.round) this.autoPick(p, this.round);
         }
         this.round++;
         if (this.round === RULES.selectionRounds) {
@@ -138,6 +176,7 @@ export class Room {
       Object.assign(member.player, member.loadout, {online:member.online});
     }
     if (this.fillBots) this.match.fillWithBots(this.nextId);
+    if (this.fillBots && !roster.length) return this.prepareBots();
     this.selectionEnd = now + RULES.selectionSeconds * 1000;
   }
 

@@ -98,7 +98,16 @@ aside { display:flex; flex-direction:column; justify-content:space-between; gap:
   border:1px solid var(--edge); background:#152741 }
 #invite { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:9px }
 #qr { width:min(100%,30vh); aspect-ratio:1; image-rendering:pixelated; border-radius:8px }
-#fill { width:100%; padding:10px; font-size:15px; color:var(--sea); border-color:#427871 }
+#botSetup, #fill { width:100%; padding:10px; font-size:15px; color:var(--sea); border-color:#427871 }
+#botDialog { width:min(720px,95vw); color:var(--ink); background:#101f35; border:1px solid var(--edge); border-radius:16px; padding:22px }
+#botDialog::backdrop { background:#040c19bf }
+#botDialog p { color:var(--dim); font-size:14px }
+#botGroups { display:grid; grid-template-columns:repeat(auto-fit,minmax(175px,1fr)); gap:12px; margin:16px 0 }
+#botGroups fieldset { min-width:0; border:1px solid var(--edge); border-radius:10px; padding:12px }
+#botGroups legend { color:var(--sea); font-weight:700 }
+#botGroups label { display:grid; grid-template-columns:3em 1fr; align-items:center; margin:6px 0; font-size:14px }
+#botGroups select { min-width:0; padding:7px 3px; border-radius:6px; background:#19314a; color:var(--ink); border:1px solid #427871 }
+#botDialog button:last-child { background:var(--sea); color:#0b192d }
 #invite:has(#fill:not([hidden])) #qr { width:min(100%,25vh) }
 #join { font-size:clamp(16px,1.4vw,23px); margin-top:6px; color:var(--amber) }
 #link { color:#c3d7ec; word-break:break-all; font-size:12px }
