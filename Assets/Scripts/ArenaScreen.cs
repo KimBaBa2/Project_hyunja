@@ -118,7 +118,10 @@ namespace Hyunja
         Welcome room;
         BattleState state;
         Texture2D qr, characters, attack, dustSheet, thrust, background;
-        Texture2D skillFist, skillGold, skillMint, skillWall, skillFan, skillRain;
+        Texture2D skillFist, skillGold, skillMint, skillWall, skillFan, skillRain, skillInk, skillPlum, skillPlumBlink;
+        // HU1 leaves the snapshot after eight ticks. Keep its original line through the petal tail.
+        readonly List<Hazard> inkSlashes = new();
+        const int InkFrames = 73;
         readonly Dictionary<int, Hazard> flurries = new();
         const float DustSeconds = 0.3f;
         readonly List<(Vector2 center, double start)> dust = new();
@@ -213,6 +216,9 @@ namespace Hyunja
             skillWall = LoadSheet("SkillWall.png");
             skillFan = LoadSheet("SkillFan.png");
             skillRain = LoadSheet("SkillRain.png");
+            skillInk = LoadSheet("SkillInkSlash.png");
+            skillPlum = LoadSheet("SkillPlumSeal.png");
+            skillPlumBlink = LoadSheet("SkillPlumBlink.png");
             feed = new ArenaFeed(new Uri("ws://127.0.0.1:8788/screen"));
             font = Font.CreateDynamicFontFromOSFont(new[] {"Malgun Gothic", "Apple SD Gothic Neo", "Arial"}, 20);
         }
@@ -235,6 +241,10 @@ namespace Hyunja
             if (skillWall) Destroy(skillWall);
             if (skillFan) Destroy(skillFan);
             if (skillRain) Destroy(skillRain);
+            if (skillInk) Destroy(skillInk);
+            if (skillPlum) Destroy(skillPlum);
+            if (skillPlumBlink) Destroy(skillPlumBlink);
+            inkSlashes.Clear();
             flurries.Clear();
             slashes.Clear();
             impacts.Clear();
@@ -362,6 +372,16 @@ namespace Hyunja
 
         void UpdateEffects(BattleState next, double now)
         {
+            if (state == null || next.tick < state.tick || next.phase != "battle")
+                inkSlashes.Clear();
+            if (next.phase == "battle" && next.cues != null)
+            {
+                inkSlashes.RemoveAll(c => next.tick - c.start >= InkFrames);
+                foreach (var cue in next.cues)
+                    if (cue.kind == "HU1" && !inkSlashes.Exists(c => c.owner == cue.owner && c.start == cue.start))
+                        inkSlashes.Add(cue);
+            }
+
             if (state == null || next.tick < state.tick ||
                 (next.phase != "battle" && next.phase != "finished"))
             {
@@ -428,6 +448,12 @@ namespace Hyunja
             float elapsed = (float)(Time.unscaledTimeAsDouble - receivedAt);
             float opacity = crowded ? .46f : .88f;
             GUI.BeginGroup(new Rect(68, 215, 960, 600));
+            foreach (var ink in inkSlashes)
+            {
+                int index = state.tick - ink.start + (int)(elapsed * 1000 / room.rules.tickMs);
+                if (index < InkFrames)
+                    SkillFrame(skillInk, 8, 10, index, ArenaPoint(ink.x, ink.y), 162 * ArenaScale / .82f, .1f, .5f, ink.angle, opacity);
+            }
             if (state.walls != null) foreach (var wall in state.walls)
             {
                 int index = state.tick - (wall.until - 60) + (int)(elapsed * 1000 / room.rules.tickMs);
@@ -440,6 +466,15 @@ namespace Hyunja
                 var center = fighters.TryGetValue(cue.owner, out var owner) ? Position(owner) : at;
                 switch (cue.kind)
                 {
+                    case "HU3":
+                        // 36 frames over the 12 server ticks before landing.
+                        int blinkFrame = (state.tick - cue.start) * 3 + (int)(elapsed * 60);
+                        SkillFrame(skillPlumBlink, 6, 6, blinkFrame, center, 240 * ArenaScale, .5f, .5f, 0, opacity);
+                        break;
+                    case "HU2":
+                        if (fighters.TryGetValue(cue.target, out var target))
+                            SkillFrame(skillPlum, 6, 6, (int)(t * 30), Position(target), 128 * ArenaScale, .5f, .5f, 0, opacity);
+                        break;
                     case "SU1":
                         flurries[cue.owner] = cue;
                         if (t >= 2.5f && t < 3)
@@ -1109,16 +1144,6 @@ namespace Hyunja
                 {
                     GUIUtility.RotateAroundPivot(cue.angle, center);
                     Box(center.x, center.y-21.6f*ArenaScale, 162*ArenaScale, 43.2f*ArenaScale, new Color(1,.7f,.2f,.4f));
-                }
-                else if (cue.kind == "HU2")
-                {
-                    if (fighters.TryGetValue(cue.target, out var target))
-                    {
-                        center = ScreenPoint(target.x, target.y);
-                        float elapsed = state.tick-cue.start+(float)(Time.unscaledTimeAsDouble-receivedAt)*1000/room.rules.tickMs;
-                        GUIUtility.RotateAroundPivot(Mathf.Floor(elapsed)*137.5f,center);
-                        Box(center.x-24*ArenaScale, center.y-1,48*ArenaScale,2,Gold);
-                    }
                 }
                 else if (cue.kind is "TU1" or "TU2" or "TU3" or "HU3")
                 {

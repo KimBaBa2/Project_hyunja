@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { setTimeout as wait } from 'node:timers/promises';
 import { Match, RULES, nearby } from '../src/match.js';
 import { choices } from '../src/cards.js';
-import { ultimate } from '../src/effects.js';
+import { ultimate, prepare } from '../src/effects.js';
 import { serve } from '../src/server.js';
 import { peer, ticket } from '../tools/peer.js';
 
@@ -140,6 +140,40 @@ test('card ranges, shields, ultimates, walls and afterimages travel in the binar
     }
   }
   assert.deepEqual([...seen].sort(),['HU1','HU2','HU3','SU1','SU1Finish','SU2','TU1','TU2','TU3','TU3Burst','hidden','image','shield','wall']);
+});
+
+test('Plum Blink follows an omitted caster for 12 ticks without extra frame fields or hits',()=>{
+  const m=new Match({fullRoster:true});
+  const focus=m.join();
+  Object.assign(focus,{x:300,y:450});
+  for(let i=1;i<=RULES.nearbyEnemies;i++) Object.assign(m.join(),{x:300+i,y:450});
+  const caster=m.join();
+  Object.assign(caster,{x:500,y:450,augment:'hwasan',cards:['H01','H02','H03','H04','H14','HU3']});
+  m.tick=40;
+  assert.equal(ultimate(caster,m.tick,m.players),'invalid');
+  assert.equal(m.snapshot().cues.length,0);
+  caster.x=390;
+  assert.equal(ultimate(caster,m.tick,m.players),'applied');
+  const hits=[];
+  for(let age=0;age<=12;age++){
+    m.tick++;
+    caster.y=450+age;
+    prepare(m,m.players,hits);
+    const local=nearby(m.snapshot(),focus);
+    assert.ok(!local.players.some(p=>p.id===caster.id));
+    const data=encodeFrame(local,focus,RULES);
+    const {cues}=decodeFrame(data,RULES,{},{});
+    assert.equal(data.byteLength,19+16*local.players.length+(age<12?12:0));
+    if(age===12) assert.deepEqual(cues,[]);
+    else {
+      assert.equal(cues.length,1);
+      const {kind,start,owner,x,y}=cues[0];
+      assert.deepEqual([kind,start,owner,x,y],['HU3',41,caster.id,390,450+age]);
+    }
+  }
+  assert.equal(caster.invulnerable,53);
+  assert.deepEqual([caster.x,caster.y],[321,450]);
+  assert.deepEqual(hits.map(h=>h[2]),[16,16,16,16]);
 });
 
 test('walls retain 1..60 ticks alongside images, and a finishing cue can reach an observer outside the actor list',()=>{
