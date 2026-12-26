@@ -23,6 +23,64 @@ function setup(...sects){
 }
 const advance=(m,n)=>{while(n-->0)m.step();};
 
+test('H09 stores up to three charges before tick 40 and expires at tick 80',()=>{
+  const [m,p,q]=setup('hwasan','shaolin');
+  m.choose(p,{type:'choose',mode:'guard',seq:1});
+  m.step();
+  const start=m.tick;
+  assert.equal(p.charge,start+40);
+  assert.equal(p.charged,start+80);
+  const hit=()=>fx.damage([q,p,1],m.players);
+  p.now=m.tick=start+39;
+  hit();
+  assert.equal(m.snapshot().players[0].force,1);
+  p.now=m.tick=start+40;
+  hit();
+  assert.equal(m.snapshot().players[0].force,1);
+  p.now=m.tick=start+79;
+  assert.equal(m.snapshot().players[0].force,1);
+  p.now=m.tick=start+80;
+  assert.equal(m.snapshot().players[0].force,undefined);
+  fx.slash(p,m.players,[],q);
+  assert.equal(p.blades[0].force,undefined);
+});
+
+test('leaving guard stops H09 accrual but a release on tick 79 still spends the held stack',()=>{
+  const [m,p,q]=setup('hwasan','shaolin');
+  m.choose(p,{type:'choose',mode:'guard',seq:1});
+  m.step();
+  const start=m.tick;
+  fx.damage([q,p,1],m.players);
+  m.choose(p,{type:'choose',mode:'attack',seq:2});
+  assert.equal(p.charge,0);
+  fx.damage([q,p,1],m.players);
+  assert.equal(m.snapshot().players[0].force,1);
+  p.now=m.tick=start+79;
+  fx.slash(p,m.players,[],q);
+  assert.equal(p.blades[0].force,1);
+  assert.equal(m.snapshot().players[0].force,undefined);
+});
+
+test('H09 marks only the consuming blade, even with H02 and H04',()=>{
+  for(const n of [1,2,3]){
+    const [m,p,q]=setup('hwasan','shaolin');
+    Object.assign(p,{first:true,charge:60,charged:100,mode:'guard',count:4,stored:0});
+    for(let i=0;i<(n===3?4:n);i++)fx.damage([q,p,1],m.players);
+    assert.equal(m.snapshot().players[0].force,n);
+    const hits=[];
+    q.x+=500;
+    fx.slash(p,m.players,hits,q);
+    assert.equal(p.stored,n);
+    q.x-=500;
+    fx.slash(p,m.players,hits,q);
+    assert.equal(m.snapshot().players[0].force,undefined);
+    assert.deepEqual(hits.map(h=>h[2]),[13,...Array(n).fill(4)]);
+    for(let i=0;i<4;i++){m.tick++;fx.prepare(m,m.players,hits);}
+    assert.deepEqual(p.blades.map(b=>[b.tick,b.force]),[[20,n],[22,undefined],[24,undefined]]);
+    assert.ok(p.blades[0].strong);
+  }
+});
+
 test('Sword Veil plays once, counts simultaneous parries and leaves the fourth hit alone',()=>{
   const [m,p,q]=setup('hwasan','shaolin');
   p.cards[2]='H07';

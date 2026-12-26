@@ -281,6 +281,7 @@ export function prepare(game,list,hits){
 export function slash(p,list,hits,q){
   const t=p.now;
   if(!q?.hp||hidden(q)||dist(p,q)>reach(p))return [];
+  const force=p.charged>t ? p.stored : 0;
   const triple=p.first&&has(p,'H02');
   const echo=p.echo>t;
   if(p.targetId!==q.id)p.speedStacks=0;
@@ -297,7 +298,7 @@ export function slash(p,list,hits,q){
       // A delayed strike can trigger H04 independently. Echo and charge damage share this blade.
       p.blades.push({from:p.id,tick:p.now,x:Math.round(p.x),y:Math.round(p.y),
         angle:Math.round(direction(p,q)*18000/Math.PI)/100,reach:reach(p)*unit,width:unit,
-        ...(strong&&{strong:true}),...(i&&{followUp:true})});
+        ...(strong&&{strong:true}),...(i&&{followUp:true}),...(!i&&force&&{force})});
       if(prime&&i===(triple?2:0))p.count=4;
       if(echo)contact(rows,p,q,3,'H10');
       if(has(p,'H05'))p.swift=p.now+40;
@@ -305,7 +306,7 @@ export function slash(p,list,hits,q){
     };
     if(i)after(p,2*i,strike);else strike(list,hits);
   }
-  if(p.charged>t)for(let i=0;i<p.stored;i++)contact(hits,p,q,4,'H09');
+  for(let i=0;i<force;i++)contact(hits,p,q,4,'H09');
   p.stored=0;
   return [q];
 }

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
 import { Match, nearby, RULES } from '../src/match.js';
 import { serve } from '../src/server.js';
@@ -286,6 +286,123 @@ async function checkPlum(page, phone) {
   await page.screenshot({path:'../Logs/browser/plum-'+(phone?'phone':'wall')+'.png'});
 }
 
+function forceStates(n,side=1) {
+  const m=new Match({random:()=>.5});
+  const p=Object.assign(m.join({nickname:'매화'}),{x:690,y:450,ready:999,mode:'guard',augment:'hwasan',
+    cards:'H03 H04 H09 H10 H15 HU1'.split(' ')});
+  const q=Object.assign(m.join({nickname:'소림'}),{x:690+side*64,y:450,ready:999,augment:'shaolin'});
+  const states=[];
+  for(let t=1;t<=62;t++){
+    if([3,13,23].slice(0,n).includes(t))q.extra.push([q,p,5]);
+    if(t===37){
+      m.choose(p,{type:'choose',mode:'attack',seq:1});
+      Object.assign(p,{first:false,count:4,ready:0});
+      q.x=p.x+side*54;
+      q.y=p.y;
+    }
+    m.step();
+    if(t===37)p.ready=999;
+    if([1,3,13,23,36,37,40,45,62].includes(t))states.push(structuredClone({...m.snapshot(),spectators:0}));
+  }
+  return states;
+}
+
+async function checkForce(page,phone) {
+  for(const n of [1,2,3]){
+    const states=forceStates(n,n===2?-1:1);
+    assert.deepEqual(states[4].players[0].force,n);
+    assert.ok(states[5].swings[0].strong);
+    assert.equal(states[5].swings[0].force,n);
+    if(!phone && n===3)await writeFile('../Logs/browser/force.json',JSON.stringify(states));
+    const views=phone?cardView(states):states;
+    await page.evaluate(states=>{
+      frame=null;
+      let now=0;
+      performance.now=()=>now;
+      window.forceSample=(index,time,cut=false)=>{
+        const state=states[index];
+        now=time??state.tick*rules.tickMs;
+        if(cut)frame=null;
+        update(state);
+        const draws=[];
+        const original=ctx.drawImage;
+        ctx.drawImage=function(image,x,y,w,h,...rest){
+          if(image===attack||image===attackStrong)draws.push('base');
+          for(const key of ['forceStack','forceCombo']){
+            const s=skills[key];
+            if(image===s.image)draws.push([key,y/h*s.columns+x/w,Math.sign(ctx.getTransform().a)]);
+          }
+          original.call(this,image,x,y,w,h,...rest);
+        };
+        try{draw();}finally{ctx.drawImage=original;}
+        return draws;
+      };
+    },views);
+    const sample=(...args)=>page.evaluate(a=>forceSample(...a),args);
+    assert.deepEqual(await sample(0),[]);
+    for(let i=1;i<=3;i++)assert.equal((await sample(i)).length,Math.min(i,n));
+    const full=Array.from({length:n},(_,i)=>['forceStack',20*i+19,1]);
+    assert.deepEqual(await sample(4),full);
+    const capture=key=>page.screenshot({path:'../Logs/browser/force-'+key+'-'+(phone?'phone':'wall')+'.png'});
+    if(n===3)await capture('stack');
+    const combo=i=>[['forceCombo',(n-1)*33+i,n===2?1:-1]];
+    assert.deepEqual(await sample(5),combo(0));
+    assert.deepEqual(await sample(6),combo(4));
+    assert.deepEqual(await sample(6,2100),combo(7));
+    if(n===3)await capture('combo');
+    assert.deepEqual(await sample(7),combo(12)); // Server no longer includes the swing.
+    assert.deepEqual(await sample(8),[]);
+    assert.deepEqual(await sample(4,null,true),full);
+    assert.deepEqual(await sample(6,null,true),[]);
+  }
+}
+
+// Stress the visible roster independently of the server's hit log and the
+// live load probe. Every fighter releases three stacks in the same tick.
+async function checkForceCrowd(wall,phone) {
+  const m=new Match({fullRoster:true});
+  m.fillWithBots();
+  for (const p of m.players)
+    Object.assign(p,{augment:'hwasan',mode:'guard',charged:80,stored:3});
+  m.tick=20;
+  const before={...m.snapshot(),spectators:0};
+  m.tick++;
+  for(const p of m.players) {
+    p.stored=0;
+    p.blades.push({from:p.id,tick:m.tick,x:Math.round(p.x),y:Math.round(p.y),angle:0,reach:72,width:36,force:3});
+  }
+  const after={...m.snapshot(),spectators:0};
+  const local=cardView([before,after]);
+  for (const [page,states] of [[wall,[before,after]],[phone,local]]) {
+    const counts=await page.evaluate(([held,released])=>{
+      frame=null;
+      let now=1000;
+      performance.now=()=>now;
+      function count(state){
+        update(state);
+        let marks=0,combos=0;
+        const original=ctx.drawImage;
+        ctx.drawImage=function(sheet,...rest){
+          if(sheet===skills.forceStack.image)marks++;
+          if(sheet===skills.forceCombo.image)combos++;
+          original.call(this,sheet,...rest);
+        };
+        try{draw();}finally{ctx.drawImage=original;}
+        return [marks,combos,slashes.length];
+      }
+      const start=count(held);
+      now+=50;
+      count(released);
+      now+=150;
+      const repeated=count(released);
+      now+=1100;
+      return [start,repeated,count(released)];
+    },states);
+    const [held,released]=states;
+    assert.deepEqual(counts,[[held.players.length*3,0,0],[0,released.swings.length,0],[0,0,0]]);
+  }
+}
+
 const game = await serve({port:0,screenPort:0});
 let browser;
 try {
@@ -296,11 +413,15 @@ try {
   await wall.goto(game.screen.replace('ws:', 'http:').replace('/screen','/'));
   await phone.goto(game.url);
   for (const page of [wall,phone]) {
-    await page.waitForFunction(()=>frame && rules && background.naturalWidth && characters.naturalWidth && attack.naturalHeight && attackStrong.naturalHeight && thrust.naturalHeight);
+    await page.waitForFunction(()=>frame && rules && background.naturalWidth && characters.naturalWidth && attack.naturalHeight && attackStrong.naturalHeight && thrust.naturalHeight &&
+      skills.forceCombo.image.naturalWidth && skills.forceStack.image.naturalWidth);
     await page.evaluate(()=>{ ws.onmessage = null; });
   }
   await checkPlum(wall,false);
   await checkPlum(phone,true);
+  await checkForce(wall,false);
+  await checkForce(phone,true);
+  await checkForceCrowd(wall,phone);
   assert.deepEqual(await inspect(wall,fan),[1,3,0]);
   assert.deepEqual(await inspect(phone,view(fan,1)),[1,3,0]);
   assert.deepEqual(await inspect(phone,view(fan,2),true),[1,3,1.1]);
@@ -385,7 +506,7 @@ try {
     return [...first, slashes.length,impacts.size,shake];
   },{previous,current,watch});
   assert.deepEqual(baseline,[0,0,null,0,0,null]);
-  console.log('Card and no-card attacks, sect motion, miss, victim-only shake, shield and white pixels with ink, four hit strengths, bounded rebound, grouped damage, repeat, reconnect and cut passed');
+  console.log('H09 stacks, 150 concurrent combos, card and no-card attacks, sect motion, miss, victim-only shake, shield and white pixels with ink, four hit strengths, bounded rebound, grouped damage, repeat, reconnect and cut passed');
 } finally {
   await browser?.close();
   game.close();

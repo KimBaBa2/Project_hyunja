@@ -47,6 +47,8 @@ thrust.onload = draw;
 thrust.src = '/thrust.png';
 const slashMs = 300;
 const slashes = [];
+const forceMarks = new Map(), forceCombos = new Map();
+const forceFrames = 33; // 30 fps, independent of the 300 ms swing history.
 let animation = 0;
 const pending = new Map();
 const augments = new Map();
@@ -485,6 +487,8 @@ function resetEffects() {
   inkSlashes.clear();
   lighting.reset();
   slashes.length = 0;
+  forceMarks.clear();
+  forceCombos.clear();
   impacts.clear();
   attacks.clear();
   facingRight.clear();
@@ -512,14 +516,27 @@ function updateEffects(state, now) {
   const players = new Map(state.players.map(p=>[p.id,p]));
   for (const p of frame.players) {
     if (!players.has(p.id)) {
+      forceMarks.delete(p.id);
       attacks.delete(p.id);
       facingRight.delete(p.id);
     }
   }
+  // Keep the existing blossoms still when another stack arrives. On a camera cut
+  // a missing start time means the blossom is already fully drawn.
+  for (const p of state.players) {
+    if (!p.force) { forceMarks.delete(p.id); continue; }
+    const previous = before.get(p.id);
+    const starts = forceMarks.get(p.id) || [];
+    starts.length = p.force;
+    for (let i = previous?.force || 0; previous && i < p.force; i++) starts[i] = now;
+    forceMarks.set(p.id,starts);
+  }
   for (const s of state.swings) {
     if (s.tick <= frame.tick || s.tick > state.tick) continue;
     const age = (state.tick - s.tick) * rules.tickMs;
-    if (!s.thrust && age < slashMs)
+    if (s.force)
+      forceCombos.set(s.from,{s,start:now-age});
+    else if (!s.thrust && age < slashMs)
       slashes.push({strong:s.strong,reach:s.reach,x:s.x,y:s.y,angle:s.angle*Math.PI/180,start:now-age});
     if (s.followUp || !players.has(s.from) || !before.has(s.from) || age >= (s.thrust ? 280 : 180)) continue;
     const prev = attacks.get(s.from);
@@ -637,6 +654,8 @@ const skills = {
   blink:skillSheet('PlumBlink',176,176,6),
   veilBack:skillSheet('VeilBack',96,96,16),
   veilFront:skillSheet('VeilFront',96,96,16),
+  forceStack:skillSheet('ForceStack',110,110,10),
+  forceCombo:skillSheet('ForceCombo',180,180,11),
   parry:skillSheet('Parry',96,96,6),
   fist:skillSheet('Fist',160,100,12),
   gold:skillSheet('Gold',64,60,12),
@@ -649,18 +668,36 @@ const flurries = new Map();
 const veils = new Map(), parries = new Map();
 const skillRanges = {TU1:144,TU2:172.8,TU3:144,HU3:108};
 
-function skillFrame(sheet, index, x, y, size, pivotX, pivotY, angle, opacity) {
+function skillFrame(sheet, index, x, y, size, pivotX, pivotY, angle, opacity, mirror=false) {
   const {image,width,height,columns} = sheet;
   if (!image.naturalWidth || index < 0 || index >= columns * image.naturalHeight / height) return;
   ctx.save();
   ctx.translate(x,y);
   if (angle) ctx.rotate(angle*Math.PI/180);
+  if (mirror) ctx.scale(-1,1);
   ctx.globalAlpha = opacity;
   ctx.imageSmoothingEnabled = false;
   const h = size * height / width;
   ctx.drawImage(image,index%columns*width,Math.floor(index/columns)*height,width,height,
     -size*pivotX,-h*pivotY,size,h);
   ctx.restore();
+}
+
+// Both graphs share a body pivot, with source sizes 22 and 36. Mirror the
+// left-facing cut for rightward attacks so the flowers stay above the head.
+function drawForceCombos(markers,ox,oy,scale,r,now,crowded) {
+  for (const [id,{s,start}] of forceCombos) {
+    const i = Math.floor((now-start)*.03);
+    if (i >= forceFrames) { forceCombos.delete(id); continue; }
+    const at = markers?.get(id);
+    const right = Math.abs(s.angle) <= 90;
+    skillFrame(skills.forceCombo,(s.force-1)*forceFrames+i,at?.x ?? ox+s.x*scale,at?.y ?? oy+s.y*scale,
+      7.2*r,.5,.5,right ? s.angle : s.angle+180,crowded ? .82 : 1,right);
+  }
+}
+
+function forceGap(p) {
+  return p.force || forceCombos.has(p.id) ? 16 : 0;
 }
 
 function drawSkills(positions,ox,oy,scale,r,crowded,now) {
@@ -859,7 +896,7 @@ function phoneLabels(players, positions, focusId, r, w, h, top, focusColor) {
     ctx.font = font;
     const number = '#' + p.id;
     let text = p.nickname || number;
-    let cy = Math.max(top+10, y-r-(primary ? 32 : 22));
+    let cy = Math.max(top+10, y-r-forceGap(p)-(primary ? 32 : 22));
     const bounds = () => {
       const half = Math.min(w/2-4, ctx.measureText(text).width/2+5);
       const cx = Math.max(half+3, Math.min(w-half-3, x));
@@ -1102,7 +1139,8 @@ function crowdMarkers(players, positions, focusId, w, h, top, focusColor, hideDe
 }
 
 function drawMarker(p, mark, color, r) {
-  const {x,y,name,half}=mark;
+  const {x,name,half}=mark;
+  const y=mark.y-forceGap(p);
   if (wall) {
     const width = mark.box.half*2-4;
     const title = p.nickname && width>=60 ? p.nickname+' #'+p.id : '#'+p.id;
@@ -1120,10 +1158,10 @@ function drawMarker(p, mark, color, r) {
   const primary=!!name;
   if (p.augment) {
     ctx.fillStyle = p.augment==='hwasan' ? '#ff9776' : p.augment==='shaolin' ? '#ffd380' : '#59e3ba';
-    ctx.fillRect(x+8,y-13,4,4);
+    ctx.fillRect(x+8,mark.y-13,4,4);
   }
   const bar=primary ? 32 : 22;
-  const barY=primary ? y+r+1 : y-20;
+  const barY=primary ? mark.y+r+1 : y-20;
   ctx.fillStyle='#081324ee';
   const labelY=primary ? y-r-17 : y-25;
   const radius=half || 12;
@@ -1285,6 +1323,7 @@ function draw() {
   }
   drawDust(ox, oy, scale, r);
   const swingWarning = drawSwings(ox, oy, scale, now, crowded);
+  drawForceCombos(markers,ox,oy,scale,r,now,crowded);
   for (const [id,impact] of impacts) if (now - impact.last >= impactMs) impacts.delete(id);
   let posing = false;
   for (const [id,motion] of attacks) {
@@ -1334,6 +1373,14 @@ function draw() {
     }
     ctx.restore();
     if (veil!=null) skillFrame(skills.veilFront,veil,x,y,4.4*r,.5,.5,0,.95);
+    if (p.force) {
+      const starts = forceMarks.get(p.id);
+      for (let i=0;i<p.force;i++) {
+        const age = starts?.[i] == null ? 19 : Math.floor((now-starts[i])*.03);
+        posing ||= age < 19;
+        skillFrame(skills.forceStack,20*i+Math.min(19,age),x,y,4.4*r,.5,.5,0,1,flip);
+      }
+    }
     const blocks = parries.get(p.id);
     if (blocks) for (const c of blocks) {
       // The captured burst faces left. Anchor its clash on the incoming side of the veil.
@@ -1350,19 +1397,20 @@ function draw() {
       ctx.stroke();
       ctx.restore();
     }
+    const head = y-r-forceGap(p);
     if (hideDetails) {
-      if (!wall && p.id===focusId) focusArrow(x,y-r,focusColor);
+      if (!wall && p.id===focusId) focusArrow(x,head,focusColor);
       continue;
     }
     if (mark) {
       drawMarker(p,mark,color,r);
-      if (mark.name) focusArrow(x,y-r,focusColor);
+      if (mark.name) focusArrow(x,head,focusColor);
       continue;
     }
     const tag = '#' + p.id;
     const bw = crowded ? 19 : wall ? 50 : r * 2 + 8;
-    ctx.fillStyle = '#070f20'; ctx.fillRect(x-bw/2-1,y-r-12,bw+2,6);
-    ctx.fillStyle = color; ctx.fillRect(x-bw/2,y-r-11,bw*p.hp/rules.maxHp,4);
+    ctx.fillStyle = '#070f20'; ctx.fillRect(x-bw/2-1,head-12,bw+2,6);
+    ctx.fillStyle = color; ctx.fillRect(x-bw/2,head-11,bw*p.hp/rules.maxHp,4);
     if (crowded && p.augment) {
       ctx.fillStyle = p.augment==='hwasan' ? '#ff9776' : p.augment==='shaolin' ? '#ffd380' : '#59e3ba';
       ctx.fillRect(x+r-3, y-r, 4, 4);
@@ -1370,14 +1418,14 @@ function draw() {
     if (crowded && wall) {
       ctx.fillStyle = '#f1f7ff';
       ctx.font = 'bold 9px sans-serif';
-      battleText(tag, x, y-r-18);
+      battleText(tag, x, head-18);
     } else if (!crowded) {
       ctx.font = 'bold ' + (wall ? 14 : 12) + 'px sans-serif';
       ctx.fillStyle = '#f1f7ff';
       if (wall) {
         const title = p.nickname ? p.nickname + ' ' + tag : tag;
         const half = ctx.measureText(title).width/2 + 3;
-        const labelY = Math.max(top+8,y-r-38);
+        const labelY = Math.max(top+8,head-38);
         battleText(title, Math.max(half, Math.min(w-half,x)), labelY);
         ctx.fillStyle = color;
         battleText(String(p.hp), x, labelY+16);
@@ -1448,7 +1496,7 @@ function draw() {
   const moving = frame.players.some(p => world.get(p.id).x !== p.x || world.get(p.id).y !== p.y);
   const effects = (inkSlashes.size || frame.hazards.length || frame.cues?.length || frame.walls?.length) &&
     now-tickArrived < (frame.phase==='finished' ? 2000 : 150);
-  if ((moving || posing || feedback.active || dust.length || swingWarning || effects || slashes.length || impacts.size || shake || lighting.lights.length) && !animation) {
+  if ((moving || posing || feedback.active || dust.length || swingWarning || effects || forceCombos.size || slashes.length || impacts.size || shake || lighting.lights.length) && !animation) {
     animation = requestAnimationFrame(() => {
       animation = 0;
       draw();
