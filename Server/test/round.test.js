@@ -53,12 +53,13 @@ test('evade expires at 3s and can restart exactly 10s after activation', () => {
 test('fighters trade attacks at the map edge and the final state freezes', () => {
   const m = new Match();
   const a = m.join(), b = m.join();
+  for (const p of m.players) p.augment='hwasan';
   Object.assign(a,{x:790, ready:0, hp:5});
   Object.assign(b,{x:755, ready:0});
   step(m,1+RULES.windup);
   assert.equal(a.hp,0);
-  assert.equal(b.hp,295);
-  assert.deepEqual(m.hits.map(h => [h.from,h.damage]),[[a.id,5],[b.id,5]]);
+  assert.equal(b.hp,294);
+  assert.deepEqual(m.hits.map(h => [h.from,h.damage]),[[a.id,6],[b.id,5]]);
   assert.equal(m.result.winner,b.id);
   assert.equal(m.result.reason,'survivor');
   assert.equal(m.choose(b,choose('guard')), 'finished');
@@ -73,13 +74,14 @@ for (const [hpA,hpB,reason,winner] of [[12,3,'survivor',1],[4,3,'health',1],[4,4
     for (const reverse of [false,true]) {
       const m = new Match();
       const a = m.join(), b = m.join();
+      for (const p of m.players) p.augment='hwasan';
       Object.assign(a,{hp:hpA, x:480, ready:0, online:false});
       Object.assign(b,{hp:hpB, x:480, ready:0});
       if (reverse) m.players.reverse();
       step(m,1+RULES.windup);
       assert.equal(m.result.reason,reason);
       assert.equal(m.result.winner,winner);
-      assert.equal(a.hp, Math.max(0,hpA-5));
+      assert.equal(a.hp, Math.max(0,hpA-6));
       assert.equal(a.rank,1);
       assert.equal(b.rank, winner ? 2 : 1);
       assert.equal(a.tied,!winner);
@@ -91,6 +93,7 @@ for (const [hpA,hpB,reason,winner] of [[12,3,'survivor',1],[4,3,'health',1],[4,4
 test('simultaneous attacks on one tick use the HP of all and only the final survivors', () => {
   const m = new Match();
   const a = m.join(), b = m.join(), c=m.join(), d=m.join(), e=m.join();
+  for (const p of m.players) p.augment='hwasan';
   Object.assign(d,{x:a.x, y:a.y, hp:1});
   a.ready=0;
   step(m,1+RULES.windup);
@@ -99,6 +102,7 @@ test('simultaneous attacks on one tick use the HP of all and only the final surv
   Object.assign(b,{x:775,y:300,hp:3,ready:0});
   Object.assign(c,{x:850,y:300,hp:5,ready:0});
   Object.assign(e,{x:860,y:300,hp:3,ready:0});
+  a.target=b; b.target=a; c.target=e; e.target=c;
   step(m,1+RULES.windup);
   assert.equal(m.result.winner,c.id);
   assert.equal(m.result.finalists.length,4);
@@ -109,6 +113,7 @@ test('simultaneous attacks on one tick use the HP of all and only the final surv
 test('spectator can only see and follow a survivor and must reselect when that survivor falls', () => {
   const m = new Match();
   const a=m.join(), b=m.join(), c=m.join(), d=m.join();
+  for (const p of m.players) p.augment='hwasan';
   assert.equal(m.watch(a,watch(b.id)),false);
   Object.assign(a,{x:20,hp:1});
   Object.assign(b,{x:720});
@@ -152,6 +157,7 @@ test('four phones, observer reconnect, target loss, result and a clean local-onl
   }
   const [a,b,c,d] = phones;
   await wall.start();
+  for (const p of match.players) p.augment='hwasan';
   assert.equal(await game.restart(),false);
   const request = async (peer, target) => {
     const reply=peer.until(m=>m.type==='watchAck');
@@ -162,6 +168,7 @@ test('four phones, observer reconnect, target loss, result and a clean local-onl
   function eliminate(index) {
     const attacker = match.players[2];
     attacker.ready = 0;
+    attacker.target = match.players[index];
     Object.assign(match.players[index],{x:attacker.x,y:attacker.y,hp:1});
   }
   eliminate(0);

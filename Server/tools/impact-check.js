@@ -9,7 +9,8 @@ function scenario(points, attackers, action) {
   const m = new Match();
   for (const [x,y] of points) {
     const p = m.join({nickname:'현자' + (m.players.length+1)});
-    Object.assign(p,{x,y,mode:'guard',ready:attackers.includes(p.id) ? 0 : 100});
+    const sword = attackers.includes(p.id);
+    Object.assign(p,{x,y,mode:sword?'attack':'guard',augment:sword?'hwasan':'shaolin',ready:sword?0:100});
   }
   m.step();
   m.step();
@@ -20,6 +21,19 @@ function scenario(points, attackers, action) {
   m.step();
   m.step();
   return [warning, m.snapshot()];
+}
+
+function otherSect(augment) {
+  const m = new Match();
+  Object.assign(m.join(), {x:480,y:300,augment});
+  Object.assign(m.join(), {x:540,y:300,ready:100,
+    augment:augment==='shaolin'?'tang':'hwasan',mode:augment==='shaolin'?'attack':'guard'});
+  const release = augment === 'shaolin' ? 7 : 25;
+  while (m.tick < release-1) m.step();
+  const setup = m.snapshot();
+  assert.equal(setup.hits.length,0);
+  m.step();
+  return [setup,m.snapshot()];
 }
 
 const fan = scenario([[480,300],[535,300],[490,234],[490,366],[415,300]], [1]);
@@ -78,7 +92,9 @@ async function inspect(page, states, capture = false) {
   const at = await page.evaluate(()=>paint(100));
   assert.equal(at.warnings,0);
   assert.deepEqual(at.buttons,before.buttons);
-  assert.deepEqual(at.offset,[3*at.shake,0]);
+  // Canvas stores transform components with single-precision rounding.
+  assert.ok(Math.abs(at.offset[0] - 3*at.shake) < 1e-5);
+  assert.equal(at.offset[1],0);
   if (capture) await page.screenshot({path:'../Logs/browser/strike.png'});
   assert.equal((await page.evaluate(()=>paint(149))).impacts,at.impacts);
   const release = await page.evaluate(()=>paint(150));
@@ -110,11 +126,11 @@ try {
   }
   assert.deepEqual(await inspect(wall,fan),[1,3,0]);
   assert.deepEqual(await inspect(phone,view(fan,1)),[1,3,0]);
-  assert.deepEqual(await inspect(phone,view(fan,2),true),[1,3,1]);
+  assert.deepEqual(await inspect(phone,view(fan,2),true),[1,3,1.1]);
   assert.deepEqual(await inspect(phone,view(fan,0,2)),[1,3,0]);
   assert.deepEqual(await inspect(phone,view(miss,1)),[1,0,0]);
   const movingView = view(moving,2);
-  assert.deepEqual(await inspect(phone,movingView),[1,1,1]);
+  assert.deepEqual(await inspect(phone,movingView),[1,1,1.1]);
   const positions = await phone.evaluate(([before,after])=>{
     let now = 0;
     performance.now = () => now;
@@ -129,6 +145,9 @@ try {
     });
   },movingView);
   assert.deepEqual(positions,[535,535,541,547]);
+  // Shaolin deals 24, guarded Tang deals 14. Neither should create a sword blade.
+  assert.deepEqual(await inspect(phone,view(otherSect('shaolin'),2)),[0,1,2]);
+  assert.deepEqual(await inspect(phone,view(otherSect('tang'),2)),[0,1,1.7]);
   const crowded = view(group,150);
   assert.equal(crowded[1].hits.length,3);
   assert.equal(crowded[1].players.length,13);
@@ -147,7 +166,7 @@ try {
     return [...first, slashes.length,impacts.size,shake];
   },{previous,current,watch});
   assert.deepEqual(baseline,[0,0,null,0,0,null]);
-  console.log('Area strike, miss, victim-only shake, 50/100 ms timing, grouped damage, repeat, reconnect and cut passed');
+  console.log('Hwasan area strike, Shaolin, Tang, miss, victim-only shake, 50/100 ms timing, grouped damage, repeat, reconnect and cut passed');
 } finally {
   await browser?.close();
   game.close();

@@ -163,7 +163,7 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
           const player = member.player;
           const loadout = player || (member.nickname && !room.started ? member.loadout : null);
           if (request?.type === 'augment') {
-            const status = player ? match.augment(player, request) : 'invalid';
+            const status = room.pick(member, request, performance.now());
             send(ws, {type:'augmentAck', status, augment:player?.augment, tick:match.tick});
             return;
           }

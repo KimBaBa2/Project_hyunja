@@ -41,7 +41,7 @@ test('20 in lobby, late QR, one last-second name and one blank leave 19 fighters
   assert.equal(room.save(writer, profile('바꾼 이름'), 35000), 'closed');
   room.step(35000);
   const state = room.snapshot(35000);
-  assert.deepEqual([state.phase,state.count,state.spectators,state.entering], ['battle',19,2,0]);
+  assert.deepEqual([state.phase,state.count,state.spectators,state.entering], ['selection',19,2,0]);
   assert.equal(state.players.at(-1).nickname, '달빛');
   for (const observer of [late,empty]) {
     const view = room.view(state,observer);
@@ -62,14 +62,15 @@ test('a confirmed phone keeps its fighter offline and can reclaim it only with i
   room.leave(original);
   room.start(0);
   room.step(5000);
-  room.step(5050);
+  room.step(15000);
+  room.step(15050);
   assert.equal(original.player.online,false);
   assert.ok(original.player.x > 390);
   const other = room.enter('otherPhone');
-  assert.equal(room.save(other,profile('현자1'),5100),'closed');
+  assert.equal(room.save(other,profile('현자1'),15100),'closed');
   assert.equal(room.enter('phone1').player,original.player);
   assert.equal(original.player.online,true);
-  assert.equal(room.snapshot(5100).count,2);
+  assert.equal(room.snapshot(15100).count,2);
 });
 
 test('minimum, cancel after a nickname is cleared, reopen, and enforce the 150 name cap', () => {
@@ -90,7 +91,7 @@ test('minimum, cancel after a nickname is cleared, reopen, and enforce the 150 n
   assert.equal(room.save(late,profile('현자1'),5200),'saved');
   assert.equal(room.start(5300),true);
   room.step(10300);
-  assert.equal(room.snapshot(10300).phase,'battle');
+  assert.equal(room.snapshot(10300).phase,'selection');
 
   const full = readyRoom(RULES.capacity);
   const extra = full.enter('new');
@@ -114,12 +115,13 @@ for (const [hp,reason,line] of [[12,'survivor','최후의 현자'],[4,'health','
     const match = room.match;
     match.players[0].hp=hp;
     match.players[1].hp=3;
-    for (const p of match.players) Object.assign(p,{x:480,ready:0});
-    room.step(5050);
-    room.step(5100);
+    for (const p of match.players) Object.assign(p,{x:480,ready:0,augment:'hwasan'});
+    room.step(15000);
+    room.step(15050);
+    room.step(15100);
     assert.equal(match.hits.length,0);
-    room.step(5150);
-    const state = room.snapshot(5150);
+    room.step(15150);
+    const state = room.snapshot(15150);
     assert.equal(state.result.reason,reason);
     assert.equal(state.result.nickname,reason === 'draw' ? undefined : '승자');
     assert.equal(state.result.victoryLine,reason === 'draw' ? undefined : line);

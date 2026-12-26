@@ -33,7 +33,7 @@ function status(text, online = false) {
   $('connection').classList.toggle('online', online);
 }
 
-function enable(value, allowAugment = value) {
+function enable(value, allowAugment = false) {
   active = value;
   canAugment = allowAugment;
   for (const button of buttons) button.disabled = !value;
@@ -72,8 +72,8 @@ function showAugment(id) {
   if (selected && $('picker').open) $('picker').close();
   $('augment').disabled = !canAugment || choosing || !!selected || !augments.size;
   $('augment').classList.toggle('chosen', !!selected);
-  label('augmentName', selected ? '증강 · ' + selected.name : choosing ? '선택 확인 중' : '증강 선택');
-  label('augmentEffect', selected?.effect || '경기당 1개');
+  label('augmentName', selected ? selected.name : choosing ? '선택 확인 중' : '문파 선택');
+  label('augmentEffect', selected ? ({hwasan:'선회 연타',shaolin:'직선 넉백',tang:'범위 중독'})[id] : '첫 증강');
 }
 
 function report() {
@@ -123,6 +123,22 @@ for (const button of buttons) {
     ws.send(JSON.stringify({type:'choose', mode:button.dataset.mode, seq}));
   });
 }
+
+const credits = $('credits');
+credits.innerHTML = `
+  <h2 lang="en">CREDIT</h2>
+  <h3>기획</h3>
+  <p>김효장 이수성</p>
+  <h3>프로그래밍</h3>
+  <p>박민영</p>
+  <h3>아트</h3>
+  <p><span>오지현 백하은</span> <span>박진우 신수현</span></p>
+  <form method="dialog"><button>닫기</button></form>`;
+$('openCredits').addEventListener('click', () => {
+  // Keep the host's QR code and start button available beside the roster.
+  if (wall) credits.show();
+  else credits.showModal();
+});
 
 if (wall) {
   $('fill').addEventListener('click', () => {
@@ -183,7 +199,7 @@ function resetEffects() {
 function updateEffects(state, now) {
   // Welcome, rematch and spectator cuts establish a baseline, never replay history.
   if (!frame || state.watching !== frame.watching || state.selfId !== frame.selfId ||
-      state.tick < frame.tick || state.phase === 'waiting' || state.phase === 'countdown') {
+      state.tick < frame.tick || !['battle','finished'].includes(state.phase)) {
     resetEffects();
     return;
   }
@@ -352,9 +368,33 @@ function draw() {
   const positions = new Map([...world].map(([id, p]) => [id, {x:ox + p.x*scale, y:oy + p.y*scale}]));
   const crowded = frame.players.filter(p => p.hp).length > (wall ? 16 : 6);
   const r = crowded ? 10 : wall ? Math.min(20,Math.max(12,scale * 23)) : Math.min(18, Math.max(10, scale * 18));
-  if (focus && frame.players.find(p => p.id === focusId).hp) {
+  for (const p of frame.players) {
+    if (!p.hp || (p.aim < 0 && !p.spraying)) continue;
+    const option = augments.get(p.augment);
+    if (!option) continue;
+    const {x,y} = positions.get(p.id);
+    ctx.save();
+    ctx.translate(x,y);
+    if (p.aim >= 0) {
+      ctx.rotate(p.aim*Math.PI/180);
+      ctx.fillStyle = crowded ? '#ffae3920' : '#ffae3940';
+      ctx.fillRect(0,-option.width*scale/2,option.reach*scale,option.width*scale);
+      ctx.fillStyle = '#ffd380';
+      ctx.fillRect(0,-1,option.reach*scale,2);
+    } else {
+      ctx.beginPath();
+      ctx.arc(0,0,option.reach*scale,0,2*Math.PI);
+      ctx.strokeStyle = crowded ? '#8aff9866' : '#8aff98';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+  const self = focus && frame.players.find(p => p.id === focusId);
+  const reach = augments.get(self?.augment)?.reach;
+  if (self?.hp && reach && self.aim < 0) {
     ctx.beginPath();
-    ctx.arc(w/2, h/2, rules.reach * scale, 0, Math.PI * 2);
+    ctx.arc(w/2, h/2, reach * scale, 0, 2*Math.PI);
     ctx.setLineDash([4,5]);
     ctx.strokeStyle = '#476783'; ctx.stroke();
     ctx.setLineDash([]);
@@ -391,6 +431,8 @@ function draw() {
       ctx.stroke();
       ctx.restore();
     }
+    ctx.save();
+    if (!impact && p.mode === 'evade') ctx.globalAlpha = 0.45;
     if (sage.naturalWidth) {
       ctx.imageSmoothingEnabled = false;
       const size = Math.round(r * 2);
@@ -401,12 +443,13 @@ function draw() {
     } else {
       ctx.beginPath(); ctx.arc(x,y,r,0,2*Math.PI); ctx.fillStyle = impact ? '#fff' : color; ctx.fill();
     }
+    ctx.restore();
     const tag = '#' + p.id;
     const bw = crowded ? 19 : wall ? 50 : r * 2 + 8;
     ctx.fillStyle = '#070f20'; ctx.fillRect(x-bw/2,y-r-11,bw,4);
     ctx.fillStyle = color; ctx.fillRect(x-bw/2,y-r-11,bw*p.hp/rules.maxHp,4);
     if (crowded && p.augment) {
-      ctx.fillStyle = '#ffd380';
+      ctx.fillStyle = p.augment==='hwasan' ? '#ff9776' : p.augment==='shaolin' ? '#ffd380' : '#59e3ba';
       ctx.fillRect(x+r-3, y-r, 4, 4);
     }
     if (crowded && wall) {
@@ -525,9 +568,10 @@ function saveProfile() {
 function showLobby(state) {
   const counting = state.phase === 'countdown';
   $('lobby').classList.toggle('counting', counting);
+  $('openCredits').hidden = counting;
   label('joined', '참가 확정 ' + state.count + '명' + (state.bots ? ' · 봇 ' + state.bots + '명 포함' : ''));
   label('editing', '입력 중 ' + state.entering + '명');
-  label('countdown', counting ? '게임 시작 ' + state.remaining + '초 전' :
+  label('countdown', counting ? '문파 선택 ' + state.remaining + '초 전' :
     wall ? '참가자 명단' : !state.editable ? '관전 대기 중' : state.registered ? '참가가 확정됐습니다' : '현자의 이름을 지어 주세요');
   if (wall) {
     label('lobbyHint', counting ? '신규 참가는 마감됐습니다. 닉네임과 승리 대사 입력을 마쳐 주세요.' :
@@ -557,7 +601,7 @@ function showLobby(state) {
     enable(strategy, false);
     if (strategy) setMode(state.loadout);
     label('stage', state.editable ? '참가 대기실' : '관전 대기실');
-    let hint = state.registered ? '진행자가 시작하면 5초 뒤 전투에 들어갑니다.' :
+    let hint = state.registered ? '시작 5초 뒤 문파를 고릅니다. 선택 시간은 10초입니다.' :
       '닉네임을 입력하면 참가가 확정됩니다. 승리 대사는 우승할 때만 공개됩니다.';
     if (state.notice) hint = state.notice;
     if (counting) hint = state.registered ? '0초 전까지 승리 대사를 수정할 수 있습니다.' :
@@ -625,6 +669,7 @@ function update(state) {
   updateEffects(state, arrived);
   frame = state;
   const lobby = state.phase === 'waiting' || state.phase === 'countdown';
+  if (credits.open && state.phase !== 'waiting') credits.close();
   $('lobby').hidden = !lobby;
   if (wall) {
     showWall(state);
@@ -644,8 +689,9 @@ function update(state) {
   const id = state.watching || me;
   const focus = wall ? null : state.players.find(p => p.id === id);
   const count = wall ? state.players.filter(p => p.hp && p.augment).length : 0;
-  label('tick', '진행 ' + Math.floor(state.tick * rules.tickMs / 1000) + '초' +
-    (count ? ' · 증강 ' + count + '명' : ''));
+  const selecting = state.phase === 'selection';
+  label('tick', selecting ? (wall ? '문파 확정 ' + count + '명' : '전투 준비') + ' · ' + state.remaining + '초' : '진행 ' + Math.floor(state.tick * rules.tickMs / 1000) + '초' +
+    (count ? ' · 문파 ' + count + '명' : ''));
   label('count', '생존 ' + state.alive + ' / ' + state.count + '명');
   label('notice', !wall && !state.watching && !state.result ?
     !me ? '아래 목록에서 관전할 현자를 선택하세요' : state.record ? '탈락했습니다' : '' : '');
@@ -666,12 +712,18 @@ function update(state) {
     document.querySelector('.controls').hidden = observing;
     document.querySelector('.records').hidden = !observing || (!me && !!state.result);
     if (observing) {
-      if (active) enable(false);
+      if (active || canAugment) enable(false);
       showRecord(state, previous);
     } else {
-      enable(true);
+      enable(!selecting, selecting && !selected);
       setMode(focus);
       showAugment(focus.augment);
+      if (selecting) {
+        label('current', selected ? '선택 완료 · 시작 대기' : '문파 선택 중');
+        label('pickerTime', state.remaining + '초');
+        $('pickProgress').value = state.remaining;
+        if (!selected && previous?.phase !== 'selection') $('picker').showModal();
+      }
     }
   }
   draw();

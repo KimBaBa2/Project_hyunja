@@ -48,7 +48,7 @@ export function peer(url, cookie) {
       return (await reply).status;
     },
     async start() {
-      const playing = until(m => m.phase === 'battle', 7500);
+      const playing = until(m => m.phase === 'battle', (hello.rules.countdownSeconds + hello.rules.selectionSeconds + 3) * 1000);
       ws.send(JSON.stringify({type:'start',key:hello.key}));
       await playing;
     },

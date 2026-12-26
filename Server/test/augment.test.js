@@ -1,69 +1,56 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Match, RULES } from '../src/match.js';
+import { Room } from '../src/room.js';
+import { Match } from '../src/match.js';
 import { serve } from '../src/server.js';
 import { peer, ticket } from '../tools/peer.js';
 
 const pick = choice => ({type:'augment', choice});
 
-test('a single valid augment per round, no stacking or changes to strategy sequence', () => {
-  const game = new Match(), a = game.join();
-  for (const request of [null, {}, pick(''), pick('other'), pick(['power']), {...pick('armor'),id:2}]) {
-    assert.equal(game.augment(a,request),'invalid');
+test('only three sects, one immutable pick; countdown, spectator and expired requests denied', () => {
+  const game = new Match(), room = new Room(game);
+  const a = room.enter('a'), b = room.enter('b'), c = room.enter('c');
+  for (const [i,m] of [a,b,c].entries()) room.save(m,{nickname:'현자'+i,victoryLine:''},0);
+  room.start(0);
+  assert.equal(room.pick(a,pick('hwasan'),4999),'invalid');
+  room.step(5000);
+  assert.equal(room.snapshot(5000).remaining,10);
+  assert.equal(room.pick(room.enter('late'),pick('tang'),6000),'invalid');
+  for (const request of [null, {}, pick(''), pick('power'), pick('haste'), pick('armor'), pick(['tang']), {...pick('tang'),id:2}]) {
+    assert.equal(room.pick(a,request,6000),'invalid');
   }
-  assert.equal(a.augment,'');
-  assert.equal(game.augment(a,pick('power')),'applied');
-  assert.equal(game.augment(a,pick('power')),'duplicate');
-  assert.equal(game.augment(a,pick('armor')),'locked');
-  assert.equal(a.augment,'power');
-  assert.equal(game.choose(a,{type:'choose',mode:'guard',seq:1}),'applied');
-  assert.equal(a.seq,1);
+  assert.equal(room.pick(a,pick('hwasan'),6000),'applied');
+  assert.equal(room.pick(a,pick('hwasan'),6100),'duplicate');
+  assert.equal(room.pick(a,pick('tang'),6200),'locked');
+  assert.equal(a.player.seq,0);
+  room.leave(a);
+  room.leave(c);
+  room.step(14000);
+  assert.equal(room.enter('a').player.augment,'hwasan');
+  assert.equal(room.snapshot(14000).remaining,1);
+  assert.equal(room.pick(b,pick('tang'),14999),'applied');
+  assert.equal(room.pick(c,pick('tang'),15000),'invalid');
+  room.step(15000);
+  assert.equal(game.tick,0);
+  assert.deepEqual(game.players.map(p=>p.augment),['hwasan','tang','shaolin']);
+  assert.equal(room.pick(b,pick('tang'),15001),'invalid');
+  room.step(15050);
+  assert.equal(game.tick,1);
 });
 
-test('compare the same strike before and after power, armor and guard, including auto-combat', () => {
-  const game = new Match(), a = game.join(), b = game.join();
-  function strike(damage) {
-    const hp = b.hp;
-    for (let i=0; i<RULES.cooldown; i++) game.step();
-    assert.equal(hp - b.hp,damage);
-    assert.equal(game.hits.filter(h=>h.from===a.id).at(-1).damage,damage);
-    assert.equal(a.dealt,RULES.maxHp - b.hp);
-  }
-  strike(5);
-  game.augment(a,pick('power'));
-  game.augment(a,pick('power'));
-  strike(7);
-  game.augment(b,pick('armor'));
-  strike(6);
-  game.choose(b,{type:'choose',mode:'guard',seq:1});
-  a.online = false;
-  strike(3);
-});
-
-test('haste affects chasing and evasion', () => {
-  const game = new Match(), a = game.join(), b = game.join();
-  game.augment(a,pick('haste'));
-  game.step();
-  assert.equal(a.x,396.5);
-  assert.equal(b.x,565);
-  game.choose(a,{type:'choose',mode:'evade',seq:1});
-  game.step();
-  assert.ok(Math.abs(396.5-a.x-6.5*1.16)<1e-6);
-  assert.equal(a.mode,'evade');
-});
-
-test('a spectator cannot select for a fighter, and the winner cannot pick after the round', () => {
-  const game = new Match(), a = game.join(), b = game.join(), c = game.join();
-  Object.assign(a,{x:b.x,y:b.y,hp:1});
-  b.ready=0;
-  for (let i=0; i<=RULES.windup; i++) game.step();
-  assert.equal(game.watch(a,{type:'watch',target:b.id}),true);
-  assert.equal(game.augment(a,pick('armor')),'out');
-  assert.equal(b.augment,'');
-  Object.assign(c,{x:b.x,y:b.y,hp:1});
-  b.ready=0;
-  for (let i=0; i<=RULES.windup; i++) game.step();
-  assert.equal(game.augment(b,pick('power')),'finished');
+test('everyone choosing early still leaves all clocks and players frozen for ten seconds',()=>{
+  const room = new Room(new Match());
+  const players = ['a','b'].map(name=>room.enter(name));
+  for(const member of players) room.save(member,{nickname:String(member.id),victoryLine:''},0);
+  room.start(0);
+  room.step(5000);
+  for(const member of players) room.pick(member,pick('tang'),5001);
+  const before = room.snapshot(5002);
+  for(let now=5050; now<15000; now+=50) room.step(now);
+  assert.deepEqual(room.snapshot(14999),{...before,remaining:1});
+  assert.equal(before.phase,'selection');
+  room.step(15000);
+  assert.equal(room.snapshot(15000).phase,'battle');
 });
 
 test('wall and phones see one confirmed choice across retries, reconnect and rematch', async t => {
@@ -72,7 +59,7 @@ test('wall and phones see one confirmed choice across retries, reconnect and rem
   t.after(game.close);
   const wall = peer(game.screen);
   const {rules} = await wall.ready;
-  assert.deepEqual(rules.augments.map(o=>o.name),['강타','철벽','신속']);
+  assert.deepEqual(rules.augments.map(o=>o.name),['화산파','소림','사천당가']);
   const cookie = await ticket(game.url);
   const a = peer(game.url,cookie);
   await a.ready;
@@ -83,32 +70,34 @@ test('wall and phones see one confirmed choice across retries, reconnect and rem
     client.ws.send(JSON.stringify(message));
     assert.equal((await ack).status,status);
   }
-  await request(a,pick('power'),'invalid');
+  await request(a,pick('hwasan'),'invalid');
   assert.equal(await a.profile('하늘'),'saved');
   assert.equal(await b.profile('구름'),'saved');
-  await request(a,pick('power'),'invalid');
+  await request(a,pick('hwasan'),'invalid');
   const starting = wall.start();
   await a.until(m=>m.phase==='countdown');
-  await request(a,pick('armor'),'invalid');
-  await starting;
+  await request(a,pick('shaolin'),'invalid');
+  await a.until(m=>m.phase==='selection',7000);
   assert.ok(match.players.every(p=>!p.augment));
-  await request(a,{...pick('power'),id:b.id},'invalid');
-  await request(a,pick('power'),'applied');
-  await request(a,pick('power'),'duplicate');
+  await request(a,{...pick('hwasan'),id:b.id},'invalid');
+  await request(a,pick('hwasan'),'applied');
+  await request(a,pick('hwasan'),'duplicate');
   assert.equal((await a.send({type:'ultimate'})).status,'invalid');
   await a.close();
   const back = peer(game.url,cookie);
   await back.ready;
   assert.equal(back.id,a.id);
-  await request(back,pick('haste'),'locked');
+  await request(back,pick('tang'),'locked');
   const spectator = peer(game.url,await ticket(game.url));
   await spectator.ready;
-  await request(spectator,pick('armor'),'invalid');
+  await request(spectator,pick('shaolin'),'invalid');
   assert.equal(match.players.length,2);
+  await starting;
+  await request(back,pick('tang'),'invalid');
   const frames = await Promise.all([wall,back,b].map(p=>p.until(m=>m.hits?.some(h=>h.from===a.id))));
   for (const frame of frames) {
-    assert.deepEqual(frame.players.map(p=>p.augment),['power','']);
-    assert.equal(frame.hits.find(h=>h.from===a.id).damage,7);
+    assert.deepEqual(frame.players.map(p=>p.augment),['hwasan','shaolin']);
+    assert.equal(frame.hits.find(h=>h.from===a.id).damage,6);
   }
   match.players[1].hp=1;
   await wall.until(m=>m.phase==='finished');
@@ -117,5 +106,5 @@ test('wall and phones see one confirmed choice across retries, reconnect and rem
   await next.ready;
   assert.equal(await next.profile('하늘'),'saved');
   assert.equal((await next.until(m=>m.registered)).loadout.augment,'');
-  await request(next,pick('armor'),'invalid');
+  await request(next,pick('shaolin'),'invalid');
 });

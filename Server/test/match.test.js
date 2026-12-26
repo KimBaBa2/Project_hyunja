@@ -17,15 +17,16 @@ test('wait, chase, block on the server tick, do not repair earlier damage', () =
   const b = game.join();
   game.step();
   assert.ok(a.x > 390 && b.x < 570);
-  for (let i=0; i<20; i++) game.step();
+  a.x=450; b.x=510;
+  b.augment='hwasan';
   game.choose(a, choose('guard', 1));
   const before = a.hp;
-  game.step();
+  for (let i=0; i<=RULES.windup; i++) game.step();
   assert.equal(a.hp, before - 2);
   assert.equal(game.hits.at(-1).damage, 2);
-  assert.equal(b.hp, RULES.maxHp - 5);
+  assert.equal(b.hp, RULES.maxHp);
   game.choose(b, choose('guard', 1));
-  assert.equal(b.hp, RULES.maxHp - 5);
+  assert.equal(b.hp, RULES.maxHp);
 });
 
 test('last accepted strategy wins over invalid, duplicate and late commands', () => {
@@ -48,9 +49,11 @@ test('a disconnected fighter fights to zero HP and cannot act again', () => {
   const { game, a, b } = duel();
   a.online = false;
   a.hp = 1;
-  for (let i=0; i<RULES.cooldown; i++) game.step();
+  a.x=450; b.x=510;
+  a.augment=b.augment='hwasan';
+  for (let i=0; i<=RULES.windup; i++) game.step();
   assert.equal(a.hp, 0);
-  assert.equal(b.hp, RULES.maxHp - 5);
+  assert.equal(b.hp, RULES.maxHp - 6);
   assert.equal(game.choose(a, choose('evade', 1)), 'out');
   assert.equal(game.snapshot().alive, 1);
 });

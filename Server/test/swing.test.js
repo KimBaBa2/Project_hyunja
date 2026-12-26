@@ -1,11 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Match, RULES, nearby } from '../src/match.js';
+import { sword } from '../src/combat.js';
 
 function battle(count) {
   const m = new Match();
   for (let i=0; i<count; i++) {
-    Object.assign(m.join(), {x:480+i*8, y:300, mode:'guard', ready:i===0 ? 0 : 100});
+    Object.assign(m.join(), {x:480+i*8,y:300,mode:i ? 'guard' : 'attack',
+      augment:i ? 'shaolin' : 'hwasan',ready:i ? 1000 : 0});
   }
   return m;
 }
@@ -14,67 +16,77 @@ function advance(m, ticks) {
   for (let i=0; i<ticks; i++) m.step();
 }
 
-test('windup locks facing for 100 ms, then chooses all occupants once before movement', () => {
+// Use the announced direction after the initial orbit step.
+function place(p,swing,distance,angle) {
+  const radians = (swing.angle + angle) * Math.PI/180;
+  p.x = swing.x + distance * Math.cos(radians);
+  p.y = swing.y + distance * Math.sin(radians);
+}
+
+test('Hwasan locks a 100 ms warning and hits only occupants at release once per 300 ms', () => {
   const m = battle(5);
-  const [source, original, left, first, second] = m.players;
-  Object.assign(left,{x:420});
+  const [source, original, rear, first, second] = m.players;
+  rear.x=420;
   first.x=second.x=560;
   m.step();
   assert.equal(RULES.tickMs*RULES.windup,100);
-  assert.deepEqual(m.snapshot().swings,[{from:source.id,tick:3,x:480,y:300,angle:0}]);
-  original.x=479;
-  first.x=510;
+  const [s] = m.snapshot().swings;
+  assert.equal(s.tick,3);
+  assert.equal(s.from,source.id);
+  assert.ok(s.angle<0);
+  place(original,s,10,180);
+  place(first,s,30,0);
   m.step();
+  assert.deepEqual(m.snapshot().swings,[s]);
   assert.equal(m.hits.length,0);
-  second.x=552;
+  place(second,s,72,0);
   m.step();
   assert.deepEqual(m.hits.map(h=>h.to),[first.id,second.id]);
-  assert.equal(m.snapshot().swings.length,1);
-  original.x=520;
-  advance(m,6);
+  assert.deepEqual(m.snapshot().swings,[s]);
+  advance(m,4);
   assert.equal(m.hits.length,2);
-  assert.deepEqual(m.snapshot().swings,[]);
-  advance(m,RULES.cooldown-6);
-  assert.equal(m.hits.at(-1).tick,3+RULES.cooldown);
+  assert.deepEqual(m.snapshot().swings.map(s=>s.tick),[3,9]);
+  advance(m,2);
+  assert.equal(m.hits.at(-1).tick,3+sword.period);
+  assert.deepEqual(m.snapshot().swings.map(s=>s.tick),[9]);
 });
 
 test('apex, radial and angular boundaries included; behind and outside excluded', () => {
   const m = battle(8);
   const [a,aim,apex,top,bottom,far,wide,rear]=m.players;
   m.step();
-  apex.x=a.x;
-  const polar = (p,d,angle) => {
-    p.x=a.x+d*Math.cos(angle*Math.PI/180);
-    p.y=a.y+d*Math.sin(angle*Math.PI/180);
-  };
-  polar(top,72,-85);
-  polar(bottom,72,85);
-  polar(far,72.01,0);
-  polar(wide,40,85.1);
-  polar(rear,10,180);
+  place(apex,a.windup,0,0);
+  place(top,a.windup,72,-85);
+  place(bottom,a.windup,72,85);
+  place(far,a.windup,72.01,0);
+  place(wide,a.windup,40,85.1);
+  place(rear,a.windup,10,180);
   advance(m,2);
   assert.deepEqual(m.hits.map(h=>h.to),[aim.id,apex.id,top.id,bottom.id]);
 });
 
-test('miss consumes cooldown; cancelled windups do not land', () => {
-  const m=battle(2);
-  m.step();
-  m.players[1].x=400;
-  advance(m,2);
-  assert.equal(m.hits.length,0);
-  assert.equal(m.snapshot().swings[0].tick,m.tick);
-  assert.equal(m.players[0].ready,m.tick+RULES.cooldown);
-  m.players[1].x=490;
-  advance(m,RULES.cooldown-RULES.windup);
-  assert.equal(m.choose(m.players[0],{type:'choose',mode:'evade',seq:1}),'applied');
-  advance(m,2);
-  assert.equal(m.hits.length,0);
-  assert.deepEqual(m.snapshot().swings,[]);
+test('miss consumes the full cycle; guard or evade cancels only a pending swing', () => {
+  for (const mode of ['guard','evade']) {
+    const m=battle(2);
+    m.step();
+    m.players[1].x=400;
+    advance(m,2);
+    assert.equal(m.hits.length,0);
+    assert.equal(m.snapshot().swings[0].tick,m.tick);
+    m.players[1].x=490;
+    advance(m,sword.period-RULES.windup);
+    assert.equal(m.players[0].windup.tick,9);
+    assert.equal(m.choose(m.players[0],{type:'choose',mode,seq:1}),'applied');
+    assert.deepEqual(m.snapshot().swings.map(s=>s.tick),[3]);
+    advance(m,2);
+    assert.equal(m.hits.length,0);
+    assert.deepEqual(m.snapshot().swings,[]);
+  }
 });
 
 test('death during a warning cancels only the pending attack', () => {
   const m=battle(3);
-  Object.assign(m.players[1],{ready:4,hp:1});
+  Object.assign(m.players[1],{augment:'hwasan',mode:'attack',ready:2,hp:1});
   advance(m,2);
   assert.equal(m.snapshot().swings.length,2);
   advance(m,2);
@@ -83,31 +95,21 @@ test('death during a warning cancels only the pending attack', () => {
   assert.equal(m.players[0].hp,300);
 });
 
-test('each target receives full damage with its own guard and armor at impact', () => {
-  for (const power of [false,true]) {
-    const m=battle(5);
-    const [a,b,c,,e]=m.players;
-    advance(m,2);
-    if (power) m.augment(a,{type:'augment',choice:'power'});
-    c.augment=e.augment='armor';
-    b.mode=c.mode='attack';
-    m.step();
-    assert.deepEqual(m.hits.map(h=>h.damage),power?[7,6,4,3]:[5,4,2,1]);
-    assert.equal(a.dealt,power?20:12);
-  }
-  for (const power of [false,true]) {
-    const m=battle(6);
-    for (const p of m.players) p.mode='attack';
-    if (power) m.players[0].augment='power';
-    advance(m,3);
-    assert.equal(m.players[0].dealt,power?35:25);
-  }
+test('full sword damage per target, with guard and fractional carry applied individually', () => {
+  const m=battle(6);
+  const [a,b,c,d,e,f]=m.players;
+  advance(m,2);
+  for (const p of [b,c,d]) p.mode='attack';
+  f.remainder=4;
+  m.step();
+  assert.deepEqual(m.hits.map(h=>h.damage),[6,6,6,2,3]);
+  assert.deepEqual([a.dealt,e.remainder,f.remainder],[23,2,1]);
 });
 
-test('150 overlapping players trade blows and draw, independent of capped hit history', () => {
+test('150 simultaneous sword attacks can wipe everyone independently of capped hit history', () => {
   const m = new Match({fullRoster:true});
-  while (m.canJoin) Object.assign(m.join(),{x:480,y:300});
-  advance(m,RULES.cooldown);
+  while (m.canJoin) Object.assign(m.join(),{x:480,y:300,augment:'hwasan'});
+  advance(m,3);
   const state=m.snapshot();
   assert.equal(state.alive,0);
   assert.equal(state.swings.length,150);
