@@ -23,6 +23,65 @@ function setup(...sects){
 }
 const advance=(m,n)=>{while(n-->0)m.step();};
 
+test('Sword Veil plays once, counts simultaneous parries and leaves the fourth hit alone',()=>{
+  const [m,p,q]=setup('hwasan','shaolin');
+  p.cards[2]='H07';
+  m.choose(p,{type:'choose',mode:'guard',seq:1});
+  m.step();
+  const start=m.tick;
+  assert.deepEqual(m.snapshot().cues,[{kind:'H07',owner:p.id,start,until:start+43,guards:3}]);
+  m.choose(p,{type:'choose',mode:'guard',seq:2});
+  for(let i=0;i<4;i++)q.extra.push([q,p,10]);
+  m.step();
+  assert.deepEqual(m.tickHits.map(h=>h.damage),[0,0,0,6]);
+  const cues=m.snapshot().cues;
+  assert.equal(cues[0].guards,0);
+  assert.deepEqual(cues.slice(1),[2,1,0].map(guards=>({
+    kind:'H07Parry',owner:p.id,start:start+1,until:start+17,guards,angle:0
+  })));
+  assert.deepEqual(m.snapshot().cues,cues);
+  advance(m,16);
+  assert.deepEqual(m.snapshot().cues,[cues[0]]);
+  advance(m,26);
+  assert.deepEqual(m.snapshot().cues,[]);
+});
+
+test('losing a Plum Seal target does not cancel Sword Veil or an active parry',()=>{
+  const [m,p,q]=setup('hwasan','shaolin');
+  p.cards[2]='H07';p.cards[5]='HU2';
+  m.choose(p,{type:'choose',mode:'guard',seq:1});
+  assert.equal(fx.ultimate(p,m.tick,m.players),'applied');
+  q.extra.push([q,p,10]);
+  m.step();
+  assert.deepEqual(m.snapshot().cues.map(c=>c.kind),['HU2','H07','H07Parry']);
+  q.x=700;
+  advance(m,4);
+  assert.deepEqual(m.snapshot().cues.map(c=>c.kind),['H07','H07Parry']);
+});
+
+test('Sword Veil ignores immunity, poison, expiry and cancellation even when damage is zero',()=>{
+  for(const cancel of [true,false]){
+    const [m,p,q]=setup('hwasan','shaolin');
+    p.cards[2]='H07';
+    m.choose(p,{type:'choose',mode:'guard',seq:1});
+    m.step();
+    const start=m.tick;
+    p.invulnerable=m.tick+2;
+    q.extra.push([q,p,10]);
+    m.step();
+    p.shield=30;p.shieldEnd=m.tick+60;
+    q.extra.push([q,p,10,undefined,undefined,'poison']);
+    m.step();
+    assert.equal(p.blocks,3);
+    if(cancel)m.choose(p,{type:'choose',mode:'attack',seq:2});
+    else advance(m,21);
+    q.extra.push([q,p,10]);
+    m.step();
+    assert.equal(m.tickHits[0].damage,0);
+    assert.deepEqual(m.snapshot().cues,[{kind:'H07',owner:p.id,start,until:start+43,guards:0}]);
+  }
+});
+
 test('impact history separates shield and damage, merges simultaneous hits, and expires',()=>{
   const [m,p,q]=setup('hwasan','shaolin');
   const strike=(...amounts)=>{

@@ -48,7 +48,7 @@ namespace Hyunja
     {
         public int id, batch, start, due;
         public float x, y, radius, endX, endY, travel, angle;
-        public int owner, target, until;
+        public int owner, target, until, guards;
         public string kind = "";
     }
 
@@ -119,6 +119,7 @@ namespace Hyunja
         BattleState state;
         Texture2D qr, characters, attack, attackStrong, dustSheet, thrust, background;
         Texture2D skillFist, skillGold, skillMint, skillWall, skillFan, skillRain, skillInk, skillPlum, skillPlumBlink;
+        Texture2D veilBack, veilFront, parry;
         // HU1 leaves the snapshot after eight ticks. Keep its original line through the petal tail.
         readonly List<Hazard> inkSlashes = new();
         const int InkFrames = 73;
@@ -291,6 +292,9 @@ namespace Hyunja
             skillInk = LoadSheet("SkillInkSlash.png");
             skillPlum = LoadSheet("SkillPlumSeal.png");
             skillPlumBlink = LoadSheet("SkillPlumBlink.png");
+            veilBack = LoadSheet("SkillVeilBack.png");
+            veilFront = LoadSheet("SkillVeilFront.png");
+            parry = LoadSheet("SkillParry.png");
             feed = new ArenaFeed(new Uri("ws://127.0.0.1:8788/screen"));
             font = Font.CreateDynamicFontFromOSFont(new[] {"Malgun Gothic", "Apple SD Gothic Neo", "Arial"}, 20);
         }
@@ -317,6 +321,9 @@ namespace Hyunja
             if (skillInk) Destroy(skillInk);
             if (skillPlum) Destroy(skillPlum);
             if (skillPlumBlink) Destroy(skillPlumBlink);
+            if (veilBack) Destroy(veilBack);
+            if (veilFront) Destroy(veilFront);
+            if (parry) Destroy(parry);
             ResetEffects();
             fighters.Clear();
             if (qr) Destroy(qr);
@@ -581,6 +588,29 @@ namespace Hyunja
             GUI.DrawTextureWithTexCoords(rect, sheet, uv);
             GUI.color = Color.white;
             GUI.matrix = saved;
+        }
+
+        void DrawVeils(bool dense, bool front)
+        {
+            float elapsed = (float)(Time.unscaledTimeAsDouble - receivedAt);
+            float r = compact ? 16 : 19;
+            foreach (var cue in state.cues)
+            {
+                if (cue.kind != "H07" && !(front && cue.kind == "H07Parry")) continue;
+                if (!fighters.TryGetValue(cue.owner, out var owner) || owner.hp <= 0) continue;
+                var center = dense ? markers[cue.owner] : ScreenPoint(owner.x, owner.y);
+                int i = (int)(((state.tick - cue.start) * room.rules.tickMs * .001f + elapsed) * 30);
+                if (cue.kind == "H07Parry")
+                {
+                    // The captured burst faces left and meets the attack at the veil's edge.
+                    SkillFrame(parry, 6, 4, i, center, 2.4f*r, 1.05f, .5f, cue.angle + 180, .98f);
+                    continue;
+                }
+                if (i >= 64) continue;
+                // 64 frames without blossoms, then 40 per remaining guard count.
+                if (cue.guards > 0 && i < 40) i += 64 + 40 * (cue.guards - 1);
+                SkillFrame(front ? veilFront : veilBack, 16, 12, i, center, 4.4f*r, .5f, .5f, 0, .95f);
+            }
         }
 
         void DrawSkills(bool crowded)
@@ -1312,7 +1342,9 @@ namespace Hyunja
                 DrawCrowdLinks();
                 lighting.DrawShadows();
             }
+            DrawVeils(dense, false);
             lighting.DrawBodies();
+            DrawVeils(dense, true);
             occupied.Clear();
             if (!crowded)
             {

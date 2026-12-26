@@ -137,7 +137,7 @@ function cast(p,c,list,hits,game){
       for(let i=1;i<=6;i++)after(p,i*4,(_,rows)=>{
         if(!q.hp||hidden(q)||dist(p,q)>reach(p)){
           stopped=true;
-          game.cues=game.cues.filter(v=>v.owner!==p.id);
+          game.cues=game.cues.filter(v=>v.owner!==p.id||v.kind!=='HU2');
         }
         if(!stopped)rows.push([p,q,6]);
       });
@@ -183,7 +183,11 @@ function skill(p,id,list,hits,game){
     for(const v of list)if(v.target===p)v.target=null;
   }
   switch(id){
-    case 'H07':p.parry=t+24;p.blocks=3;break;
+    case 'H07':
+      p.parry=t+24;p.blocks=3;
+      // The last 19 ticks are the graph's petal fade, never extra guard time.
+      game.cues.push({kind:'H07',owner:p.id,start:t,until:t+43});
+      break;
     case 'H08':p.turn*=-1;if(q)p.flank={q,until:t+8,goal:end(q,(q.facing??(a+Math.PI))+Math.PI,1.8)};break;
     case 'H09':p.charge=t+40;p.charged=t+80;p.stored=0;break;
     case 'H13':shift(p,a+p.turn*Math.PI/2,1.4);p.back=q;p.backUntil=t+20;break;
@@ -321,12 +325,17 @@ export function punch(p,list,hits){
   p.first=false;
   return targets;
 }
-export function damage(hit,list){
+export function damage(hit,list,cues){
   const [source,p,n,kind,,type]=hit,t=p.now;
   if(kind==='rock'||type==='zone')return n;
   if(immune(p)||p.invulnerable>t)return 0;
   const direct=source&&type!=='poison';
-  if(direct&&p.parry>t&&p.blocks>0){p.blocks--;return 0;}
+  if(direct&&p.parry>t&&p.blocks>0){
+    p.blocks--;
+    cues?.push({kind:'H07Parry',owner:p.id,start:t,until:t+16,
+      guards:p.blocks,angle:direction(p,source)*180/Math.PI});
+    return 0;
+  }
   let value=n;
   if(p.mode==='guard'){
     if(source&&p.charge>t)p.stored=Math.min(3,p.stored+1);
