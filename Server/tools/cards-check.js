@@ -22,12 +22,14 @@ try{
   await phone.locator('[data-choice="'+picks[0]+'"]').tap();
   const hair = n => phone.locator('[data-hair="'+n+'"]');
   await hair(2).waitFor({state:'visible',timeout:15000});
-  assert.equal(await phone.locator('[data-hair]:visible').count(), sect==='shaolin' ? 2 : 4);
-  await phone.waitForFunction(()=>characters.naturalWidth === 204 && characters.naturalHeight === 374);
-  for (const n of sect==='shaolin' ? [0,2] : [0,1,3,2]) {
-    const row = sect==='shaolin' ? (n===2 ? 2 : 1) : (sect==='tang' ? 7 : 3) + n;
+  assert.equal(await phone.locator('[data-hair]:visible').count(), sect==='shaolin' ? 3 : 4);
+  await phone.waitForFunction(()=>characters.naturalWidth === 204 && characters.naturalHeight === 408);
+  const sequence = sect==='shaolin' ? [0,2,1] : [0,1,3,2];
+  const selected = sequence.at(-1);
+  for (const n of sequence) {
+    const row = sect==='shaolin' ? [1,11,2][n] : (sect==='tang' ? 7 : 3) + n;
     const preview = await hair(n).locator('span').evaluate(el=>getComputedStyle(el).backgroundPositionY);
-    assert.equal(Math.round(parseFloat(preview) * 10 / 100), row);
+    assert.equal(Math.round(parseFloat(preview) * 11 / 100), row);
     await hair(n).tap();
     await phone.waitForFunction(n=>frame?.loadout?.hair===n,n);
   }
@@ -39,9 +41,9 @@ try{
   await hair(0).tap();
   await phone.waitForFunction(()=>frame.loadout.hair===0);
   await phone.locator('[data-choice="'+picks[0]+'"]').tap();
-  await phone.waitForFunction(()=>frame.loadout.hair===2);
+  await phone.waitForFunction(n=>frame.loadout.hair===n,selected);
   await phone.reload();
-  await phone.locator('[data-hair="2"][aria-pressed="true"]').waitFor({timeout:6000});
+  await phone.locator('[data-hair="'+selected+'"][aria-pressed="true"]').waitFor({timeout:6000});
   const started=wall.start();
   for(const [round,id] of picks.entries()){
     if(!round) continue;
@@ -65,8 +67,8 @@ try{
   await started;
   const chosen = wall.state.players.find(p=>p.nickname==='테스트');
   assert.equal(chosen.augment,sect);
-  assert.equal(chosen.hair,2);
-  await phone.waitForFunction(()=>frame.phase==='battle' && frame.players.find(p=>p.id===frame.selfId)?.hair===2);
+  assert.equal(chosen.hair,selected);
+  await phone.waitForFunction(n=>frame.phase==='battle' && frame.players.find(p=>p.id===frame.selfId)?.hair===n,selected);
   await phone.locator('#ultimate:enabled').waitFor();
   await phone.screenshot({path:'../Logs/outline-' + picks[0] + '-battle.png'});
   await phone.locator('#ultimate:enabled').tap();

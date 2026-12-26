@@ -67,10 +67,10 @@ Server 폴더에서 `node tools/crowd-check.js`를 실행하면 크롬에서 구
 - 화산파와 사천당가에서 머리를 고르지 않은 참가자와 봇은 파츠 없음 또는 머리 1·2·3번 중 하나를 각각 25% 확률로 배정받는다. 게임의 `hwasan`은 파일명의 `hwassan`과 연결된다.
 - 화산파 머리 파일의 첫 번호는 파츠, 마지막 번호는 레이어다. `Hair_run_hwassan_1_1`과 `Hair_run_hwassan_3_1`은 `Abata_run_hwassan_2` 뒤에, `Hair_run_hwassan_2_3`은 앞에 표시한다. 한 번에 한 파츠만 몸체와 같은 32×32 칸으로 그린다.
 - 사천당가의 게임 ID는 `tang`, 파일명은 `dang`이다. `Hair_run_dang_1_1`과 `Hair_run_dang_2_1`은 `Abata_run_dang_2` 뒤에, `Hair_run_dang_3_3`은 앞에 표시한다.
-- 머리를 고르지 않은 소림 참가자와 자동 배정된 봇은 파츠 없음 또는 머리 2번으로 시작한다. 서버는 경기마다 한 번씩 같은 확률로 배정한다.
+- 머리를 고르지 않은 소림 참가자와 자동 배정된 봇은 파츠 없음, 머리 1번, 머리 2번 중 하나로 시작한다. 서버는 경기마다 한 번씩 같은 확률로 배정한다.
 - 휴대폰은 문파와 머리 번호를 함께 보낸다. 예시 요청은 `{"type":"custom","augment":"hwasan","hair":3}`이다. 같은 경기에서 문파를 바꾸거나 재접속해도 서버가 문파별 마지막 선택을 기억한다. 파츠 없음(0번)도 유지된다. 새 경기에서는 선택을 초기화한다.
-- 게임의 `shaolin`은 파일명의 `sorim`과 연결된다. `Abata_run_sorim_1` 위에 선택한 경우만 `Hair_run_sorim_2_2`를 그린다. 두 레이어는 같은 32×32 칸을 사용한다. 웹용 PNG와 Unity의 동일한 PNG 바이트는 각각 `Server/public`과 `Assets/Resources`에 있다.
-- `Server/public`의 원본 PNG를 바꾸면 서버 폴더에서 `npm run bake:characters`를 실행한다. 32×32 원본의 불투명 픽셀을 레이어 순서대로 합성하고 상하좌우에 1px 테두리(`#211B2B`)를 더해 `public/characters.png`와 `Assets/Resources/Characters.png.bytes`를 함께 갱신한다. 각 칸은 34×34이고 가로 6프레임, 세로는 위부터 기본, 소림 0·2, 화산 0·1·2·3, 사천당가 0·1·2·3 순이다. 원본은 완전 투명 또는 불투명 픽셀만 사용한다.
+- 게임의 `shaolin`은 파일명의 `sorim`과 연결된다. `Abata_run_sorim_1` 위에 선택에 따라 `Hair_run_sorim_1_2` 또는 `Hair_run_sorim_2_2`를 그린다. 두 레이어는 같은 32×32 칸을 사용한다. 웹용 PNG와 Unity의 동일한 PNG 바이트는 각각 `Server/public`과 `Assets/Resources`에 있다.
+- `Server/public`의 원본 PNG를 바꾸면 서버 폴더에서 `npm run bake:characters`를 실행한다. 32×32 원본의 불투명 픽셀을 레이어 순서대로 합성하고 상하좌우에 1px 테두리(`#211B2B`)를 더해 `public/characters.png`와 `Assets/Resources/Characters.png.bytes`를 함께 갱신한다. 각 칸은 34×34이고 가로 6프레임, 세로는 위부터 기본, 소림 0·2, 화산 0·1·2·3, 사천당가 0·1·2·3, 소림 1 순이다. 원본은 완전 투명 또는 불투명 픽셀만 사용한다.
 - 서버 폴더에서 `node --test test/characters.test.js test/custom.test.js test/frame.test.js`로 합성 결과와 배정, 변경 시각, 재접속과 휴대폰 전송을 검사한다. Chrome에서 `node tools/cards-check.js`로 소림 선택과 재접속을 검사한다. 화산파는 `--hwasan`, 사천당가는 `--tang`을 붙인다.
 
 ## 시작 구역과 배치

@@ -26,7 +26,8 @@ const rows = [
   [tang],
   [read('Hair_run_dang_1_1'), tang],
   [read('Hair_run_dang_2_1'), tang],
-  [tang, read('Hair_run_dang_3_3')]
+  [tang, read('Hair_run_dang_3_3')],
+  [sorim, read('Hair_run_sorim_1_2')]
 ];
 
 const atlas = new PNG({width: frames * cell, height: rows.length * cell});

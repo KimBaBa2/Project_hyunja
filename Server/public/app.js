@@ -14,7 +14,7 @@ background.onload = draw;
 background.src = '/BG.webp';
 // Atlas rows from the top. Row 0 is the base sage.
 const appearances = {
-  shaolin: {0:1, 2:2},
+  shaolin: {0:1, 1:11, 2:2},
   hwasan: {0:3, 1:4, 2:5, 3:6},
   tang: {0:7, 1:8, 2:9, 3:10}
 };
@@ -23,7 +23,7 @@ characters.onload = () => {
   for (let row = 0; row <= lastAppearanceRow; row++) lighting.warm(row);
   draw();
 };
-characters.src = '/characters.png?v=11';
+characters.src = '/characters.png?v=12';
 
 if (!wall) {
   for (const option of document.querySelectorAll('[data-hair]')) {

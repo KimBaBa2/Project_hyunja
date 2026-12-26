@@ -182,7 +182,7 @@ namespace Hyunja
             int hair = p.hair >= 1 && p.hair <= 3 ? p.hair : 0;
             int row = p.augment switch
             {
-                "shaolin" => hair == 2 ? 2 : 1,
+                "shaolin" => hair switch { 1 => 11, 2 => 2, _ => 1 },
                 "hwasan" => 3 + hair,
                 "tang" => 7 + hair,
                 _ => 0

@@ -22,6 +22,7 @@ const pages = new Map([
   ['/wall', ['screen.html', 'text/html']],
   ['/BG.webp', ['BG.webp', 'image/webp']],
   ['/Abata_run_sorim_1.png', ['Abata_run_sorim_1.png', 'image/png']],
+  ['/Hair_run_sorim_1_2.png', ['Hair_run_sorim_1_2.png', 'image/png']],
   ['/Hair_run_sorim_2_2.png', ['Hair_run_sorim_2_2.png', 'image/png']],
   ['/Abata_run_hwassan_2.png', ['Abata_run_hwassan_2.png', 'image/png']],
   ['/Hair_run_hwassan_1_1.png', ['Hair_run_hwassan_1_1.png', 'image/png']],
@@ -56,7 +57,7 @@ const pages = new Map([
   return [route, [body, mime, '"' + createHash('sha256').update(body).digest('base64url') + '"']];
 }));
 // Bypass the previous seven-row sheet cached by returning clients.
-pages.set('/characters.png?v=11', pages.get('/characters.png'));
+pages.set('/characters.png?v=12', pages.get('/characters.png'));
 
 function session(req) {
   return /(?:^|; *)hyunja=([a-zA-Z0-9_-]{32})(?:;|$)/.exec(req.headers.cookie || '')?.[1];

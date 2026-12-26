@@ -33,6 +33,7 @@ test('분파별 외형을 복원하고 0초부터 선택을 잠근다', () => {
   room.start(0);
   room.pick(a,sect('shaolin'),1000);
   assert.equal(a.loadout.hair,undefined);
+  assert.equal(room.customize(a,hair('shaolin',1),1000),'applied');
   const request = hair('shaolin',2);
   for (const bad of [hair('hwasan',2),hair('shaolin',3),{...request,id:b.id}])
     assert.equal(room.customize(a,bad,1100),'invalid');
@@ -53,7 +54,7 @@ test('분파별 외형을 복원하고 0초부터 선택을 잠근다', () => {
   const {encodeFrame,decodeFrame}=globalThis.battleFrame;
   const phone=decodeFrame(encodeFrame(state,a.player,RULES),RULES,{},{});
   assert.deepEqual(phone.players.map(p=>p.hair),[2,b.player.hair,0]);
-  assert.ok([0,2].includes(b.player.hair));
+  assert.ok([0,1,2].includes(b.player.hair));
   assert.ok(room.view(state,a).options.every(card=>card.sect==='shaolin'));
   room.step(55000);
   assert.equal(room.pick(a,{type:'card',round:6,choice:'SU1'},55001),'applied');
@@ -101,7 +102,7 @@ test('미선택 머리만 문파별로 추첨하고 파츠 없음은 보존한�
     room.start(0);
     room.step(5000);
     assert.equal(a.player.hair,n);
-    assert.equal(b.player.hair,n<2 ? 0 : 2);
+    assert.equal(b.player.hair,Math.floor(n/4*3));
     assert.equal(c.player.hair,0);
   }
 });

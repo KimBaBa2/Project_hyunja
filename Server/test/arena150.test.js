@@ -175,7 +175,7 @@ test('bot-only countdown resolves all six picks at 5 seconds, including partial 
       assert.equal(group.length,50);
       for (const p of group) {
         assert.equal(p.cards.length,6);
-        if (id === 'shaolin') assert.ok([0,2].includes(p.hair));
+        if (id === 'shaolin') assert.ok([0,1,2].includes(p.hair));
         p.cards.forEach((card,i) => assert.ok(choices(p,i+1).some(c => c.id === card)));
       }
       if (plan && id === 'shaolin') assert.ok(group.every(p => p.cards[0] === 'S03'));

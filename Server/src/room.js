@@ -3,7 +3,7 @@ import {privateState} from './effects.js';
 import { choices } from './cards.js';
 import { RULES, nearby } from './match.js';
 
-const hairChoices = {shaolin:[0, 2], hwasan:[0, 1, 2, 3], tang:[0, 1, 2, 3]};
+const hairChoices = {shaolin:[0, 1, 2], hwasan:[0, 1, 2, 3], tang:[0, 1, 2, 3]};
 for (const [zone, points] of sites)
   if (points.length < RULES.capacity) throw new Error('Insufficient spawn sites in zone ' + zone);
 
