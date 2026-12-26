@@ -4,13 +4,12 @@ import {RULES} from './match.js';
 // The per-tab key is a second capability, checked only after host authentication.
 // A public room number, invite URL or round token never selects an admin target.
 export function createDirectory(base, create) {
-  const owners = new Map(), rooms = new Map(), issued = new Set(), codes = new Map();
+  const owners = new Map(), rooms = new Map(), issued = new Set();
   const nonce = () => randomBytes(12).toString('hex');
   let stopped = false, opening = 0, currentOrigin;
 
   function release(slot) {
     rooms.delete(slot.number);
-    codes.delete(slot.number);
     slot.arena?.close();
     slot.arena = undefined;
     slot.round = nonce();
@@ -47,18 +46,9 @@ export function createDirectory(base, create) {
         if (opening + rooms.size >= 16) return {limited:true};
         do { slot.number = String(randomInt(10_000_000,100_000_000)); } while (issued.has(slot.number));
         issued.add(slot.number);
-        // Reserve the code synchronously, including while another QR is rendering.
-        const reserve = code => {
-          for (const used of codes.values()) if (code === used) return true;
-          codes.set(slot.number,code);
-          return false;
-        };
         opening++;
         try {
-          slot.arena = await create(slot.number,command.required ?? RULES.capacity,reserve);
-        } catch (error) {
-          codes.delete(slot.number);
-          throw error;
+          slot.arena = await create(slot.number,command.required ?? RULES.capacity);
         } finally { opening--; }
         if (stopped) { release(slot); return null; }
         // The public tunnel may have changed while the QR was being generated.

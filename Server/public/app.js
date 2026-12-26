@@ -1805,7 +1805,7 @@ function showRoomCode(code) {
 }
 
 function showWall(state) {
-  showRoomCode(state.standby || state.result ? null : state.entryCode);
+  showRoomCode(state.standby || state.result ? null : state.roomNumber);
   const waiting = state.phase === 'waiting' && !state.standby;
   $('invite').hidden = !!state.result;
   $('closed').hidden = !state.result;
@@ -1825,8 +1825,7 @@ function showWall(state) {
   if (!state.result) return;
   label('phase', '경기 종료');
   label('summary', state.count + '명 참가');
-  label('note', roomKey ? '다음 경기를 열면 참가자가 새 대기실로 이동합니다.' :
-    '다음 경기가 열리면 새 참가번호를 입력하세요.');
+  label('note', '다음 경기를 열면 참가자가 새 대기실로 이동합니다.');
 }
 
 function showRecord(state, previous) {
@@ -2060,7 +2059,7 @@ function connect() {
         $('qr').src = 'data:image/png;base64,' + msg.qr;
         $('qr').hidden = false;
         $('link').href = msg.url;
-        label('link', msg.roomNumber ? '방 '+msg.roomNumber+' · '+msg.url : msg.url);
+        label('link', msg.url);
       } else {
         lobbyId = msg.lobbyId;
         registered = !!msg.nickname;
@@ -2170,7 +2169,7 @@ function connect() {
       fetch(location.pathname).then(async response => {
         if (socket !== ws || stopped) return;
         if (response.redirected) location.replace(response.url);
-        else if (response.ok && (await response.text()).includes('id="entryCode"') &&
+        else if (response.ok && (await response.text()).includes('id="entryTitle"') &&
                  socket === ws && !stopped) location.reload();
       }).catch(() => {});
     }

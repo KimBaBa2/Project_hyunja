@@ -100,13 +100,7 @@ async function createArena({display, origin, openTunnel, portal, adminCode, stan
   const retired = new Set();
   let lobbyId = randomBytes(12).toString('hex');
   let key, path, adminRound, rotating = false;
-  let admission, previousCode;
-  function beginAdmission() {
-    if (!adminCode) return;
-    admission = createAdmission(previousCode,codeInUse);
-    previousCode = admission.code;
-  }
-  if (!standby) beginAdmission();
+  let admission = adminCode && !standby ? createAdmission() : undefined;
   let room = new Room(match);
   const connections = new Map();
   // Players, spectators and unnamed lobby clients share one budget. The local
@@ -146,16 +140,15 @@ async function createArena({display, origin, openTunnel, portal, adminCode, stan
   }
 
   function snapshot() {
-    if (match.result && admission?.code) admission.expire();
+    if (match.result) admission?.expire();
     const state = room.snapshot(performance.now());
     // Keep the existing waiting phase for Unity and the browser wall.
     if (standby) Object.assign(state,{standby:true,canJoin:false,notice:'진행자가 홈페이지에서 경기를 개설하면 참가할 수 있습니다.'});
     return state;
   }
 
-  // The local screen and authenticated owner are the only recipients of the code.
   function wallState(state) {
-    return admission ? {...state,entryCode:admission.code} : state;
+    return roomNumber && !standby ? {...state,roomNumber} : state;
   }
 
   async function nextRound(expectedKey, required = match.required, closing = false) {
@@ -169,7 +162,7 @@ async function createArena({display, origin, openTunnel, portal, adminCode, stan
         admission = undefined;
         retired.clear();
         lobbyId = randomBytes(12).toString('hex');
-      } else beginAdmission();
+      } else admission = adminCode ? createAdmission() : undefined;
       match = new Match({fullRoster:required === RULES.capacity});
       match.required = required;
       connections.clear();
@@ -192,7 +185,7 @@ async function createArena({display, origin, openTunnel, portal, adminCode, stan
       if (!standby) return null;
       match.required = required;
       match.fullRoster = required === RULES.capacity;
-      beginAdmission();
+      admission = adminCode ? createAdmission() : undefined;
       standby = false;
       adminRound = randomBytes(12).toString('hex');
       broadcast();
@@ -236,12 +229,6 @@ async function createArena({display, origin, openTunnel, portal, adminCode, stan
       if (req.url === '/host' || req.url === '/host-session')
         return host(req,res).catch(() => res.writeHead(500).end());
       if (standby && !(multi && pages.has(req.url))) return res.writeHead(404).end('Waiting for the host.');
-      if (req.url === path && req.method === 'POST') {
-        const active = admission;
-        return active.verify(req,res,session(req),origin,
-          ()=>active===admission && !standby && !rotating && !match.result)
-          .catch(()=>{ if (!res.headersSent) res.writeHead(400).end(); });
-      }
     }
     if (!screen && qr && req.method === 'GET' && req.headers.host === expectedHost && retired.has(req.url)) {
       res.writeHead(302, {Location:path}).end();
@@ -256,13 +243,12 @@ async function createArena({display, origin, openTunnel, portal, adminCode, stan
       return;
     }
     if (entry && !screen && (admission || !hasSeat(session(req)))) {
-      if (match.result && admission?.code) admission.expire();
+      if (match.result) admission?.expire();
       const token = session(req);
       const action = admission ? admission.entry(token,res,path,origin.startsWith('https:'),!hasSeat(token)) : 'full';
       if (action !== 'member') {
         const page = fromSite ? siteEntry : pages.get('/entry')[0];
-        const html = roomNumber ? page.toString('utf8').replace('>경기 입장</h1>','>방 '+roomNumber+' 입장</h1>') : page;
-        const body = action === 'prompt' ? html : html.toString('utf8').replace('<body>','<body data-'+action+'>');
+        const body = page.toString('utf8').replace('<body>','<body data-'+action+'>');
         return res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}).end(body);
       }
       if (fromSite) return res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}).end(sitePhone);
@@ -579,10 +565,10 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
     if (origin === local) portal = undefined;
     const options = {display,openTunnel,portal,adminCode,host,multi};
     base = await createArena({...options,origin,standby,match,allowBots});
-    if (multi) directory = createDirectory(base,(roomNumber,required,codeInUse)=>{
+    if (multi) directory = createDirectory(base,(roomNumber,required)=>{
       const simulation = new Match({fullRoster:required === RULES.capacity});
       simulation.required = required;
-      return createArena({...options,origin,match:simulation,roomNumber,codeInUse});
+      return createArena({...options,origin,match:simulation,roomNumber});
     });
     function reconnectTunnel(nextOrigin) {
       const result = base.reconnectTunnel(nextOrigin);

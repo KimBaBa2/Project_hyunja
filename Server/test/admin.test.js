@@ -9,17 +9,6 @@ import {Match} from '../src/match.js';
 import {createPortal,hostGrant,portalUrl} from '../src/portal.js';
 import {peer,ticket} from '../tools/peer.js';
 
-const verify = (url,cookie,code,extra={})=>fetch(url,{
-  method:'POST',headers:{Cookie:cookie,Origin:new URL(url).origin,'Content-Type':'application/json',...extra},
-  body:JSON.stringify({code})
-});
-
-async function admit(url,code) {
-  const cookie = await ticket(url);
-  assert.equal((await verify(url,cookie,code)).status,204);
-  return cookie;
-}
-
 async function fixture(t, options={}) {
   const adminCode = options.adminCode || randomBytes(32).toString('hex');
   const game = await serve({port:0,screenPort:0,adminCode,standby:true,...options});
@@ -103,7 +92,7 @@ test('open, join and start share one roster and one countdown across the wall an
   const start = {action:'start',round:lobby.round};
   for (const name of ['하나','둘','셋']) {
     assert.equal((await post(start)).status,409);
-    const phone = peer(game.url,await admit(game.url,lobby.entryCode));
+    const phone = peer(game.url,await ticket(game.url));
     await phone.ready;
     assert.equal(await phone.profile(name,'비공개'), 'saved');
     if (name==='둘') await phone.close();
@@ -198,7 +187,7 @@ test('signed standby announcement exposes capability but never the operator code
   assert.equal(messages.length,1);
   assert.equal(messages[0].includes(adminCode),false);
   assert.equal(JSON.parse(messages[0]).admin,true);
-  assert.equal(JSON.parse(messages[0]).protected,true);
+  assert.equal(JSON.parse(messages[0]).protected,false);
   const {grant,signedAt} = JSON.parse(messages[0]);
   assert.equal(grant,hostGrant(adminCode,signedAt));
   assert.equal(JSON.parse(messages[0]).mode,'standby');
@@ -219,7 +208,7 @@ test('closing a waiting or finished lobby revokes old links and preserves the co
   const {game,post,admin} = await fixture(t);
   const lobby = await admin({action:'open',round:(await admin()).round,required:3});
   const previous = game.url;
-  const phone = peer(previous,await admit(previous,lobby.entryCode));
+  const phone = peer(previous,await ticket(previous));
   const hello = await phone.ready;
   assert.equal('key' in hello,false);
   assert.equal(await phone.profile('참가자'),'saved');
@@ -240,7 +229,7 @@ test('closing a waiting or finished lobby revokes old links and preserves the co
   assert.equal(fresh.required,3);
   assert.equal((await post(close)).status,409);
   assert.equal((await fetch(previous)).status,404);
-  const next = peer(game.url,await admit(game.url,fresh.entryCode));
+  const next = peer(game.url,await ticket(game.url));
   assert.notEqual((await next.ready).lobbyId,hello.lobbyId);
   assert.equal(await next.profile('재참가자'),'saved');
   assert.equal((await post({action:'start',round:fresh.round})).status,409);
@@ -273,12 +262,8 @@ test('managed Quick Tunnel renewal preserves the fixed QR and active match',asyn
       assert.ok(response.body.includes('="'+portalUrl+'/arena/'+file+'" crossorigin="anonymous" integrity="sha384-'));
     }
   };
-  checkAssets(initial,['entry.js','entry.css']);
+  checkAssets(initial,['app.js','style.css']);
   const cookie = initial.headers['set-cookie'][0].split(';')[0];
-  const status = await localRequest('/host','POST',{'Content-Type':'application/json',Authorization:'Bearer '+hostGrant(adminCode)},JSON.stringify({action:'status'}));
-  const {entryCode} = JSON.parse(status.body);
-  const proof = await localRequest(path,'POST',{'Content-Type':'application/json',Cookie:cookie,Origin:'https://old.trycloudflare.com'},JSON.stringify({code:entryCode}));
-  assert.equal(proof.status,204);
   checkAssets(await localRequest(path,'GET',{Cookie:cookie}),['style.css','frame.js','lighting.js','sfx.js','sfx-events.js','feedback.js','app.js']);
   const ws = new WebSocket(game.local.replace('http:','ws:')+path+'/play',{
     origin:'https://old.trycloudflare.com',headers:{Host:'old.trycloudflare.com',Cookie:cookie}
@@ -302,19 +287,18 @@ test('managed Quick Tunnel renewal preserves the fixed QR and active match',asyn
 
 test('connection limits keep a registered player’s seat and bound display sockets',async t=>{
   const {game,admin} = await fixture(t,{standby:false});
-  const {entryCode}=await admin();
-  const cookie = await admit(game.url,entryCode);
+  const cookie = await ticket(game.url);
   const registered = peer(game.url,cookie);
   await registered.ready;
   assert.equal(await registered.profile('현자'),'saved');
   await registered.close();
   assert.deepEqual((await admin()).seats,{used:1,reserved:1,limit:150});
-  const spare = await admit(game.url,entryCode);
+  const spare = await ticket(game.url);
   const guests = [];
   // Limit concurrent handshakes to stay below the OS listen backlog.
   while (guests.length < 149) {
     const batch = await Promise.all(Array.from({length:Math.min(15,149-guests.length)},async()=>
-      peer(game.url,await admit(game.url,entryCode))));
+      peer(game.url,await ticket(game.url))));
     await Promise.all(batch.map(p=>p.ready));
     guests.push(...batch);
   }
@@ -344,7 +328,7 @@ test('connection limits keep a registered player’s seat and bound display sock
   const closed = once(guests[0].ws,'close');
   guests[0].ws.send('x'.repeat(513));
   assert.equal((await closed)[0],1009);
-  const fresh = peer(game.url,await admit(game.url,entryCode));
+  const fresh = peer(game.url,await ticket(game.url));
   await fresh.ready;
   assert.equal(await fresh.profile('신규'),'saved');
   assert.deepEqual((await admin()).seats,{used:150,reserved:0,limit:150});
@@ -353,7 +337,7 @@ test('connection limits keep a registered player’s seat and bound display sock
 
 test('100 fighters and 50 spectators share the cap and reserve only confirmed seats',async t=>{
   const {game,admin} = await fixture(t);
-  const {round,entryCode} = await admin({action:'open',round:(await admin()).round,required:100});
+  const {round} = await admin({action:'open',round:(await admin()).round,required:100});
   const connect = async cookie=>{
     const phone=peer(game.url,cookie);
     await phone.ready;
@@ -362,7 +346,7 @@ test('100 fighters and 50 spectators share the cap and reserve only confirmed se
   const phones = [];
   for (let start=0;start<150;start+=10) {
     const batch = await Promise.all(Array.from({length:10},async(_,n)=>{
-      const cookie=await admit(game.url,entryCode);
+      const cookie=await ticket(game.url);
       const phone=await connect(cookie);
       if (start<100) assert.equal(await phone.profile('시험'+(start+n)),'saved');
       return {cookie,phone};
@@ -371,7 +355,7 @@ test('100 fighters and 50 spectators share the cap and reserve only confirmed se
   }
   const extra = phones.pop();
   await extra.phone.close();
-  const spare = await admit(game.url,entryCode);
+  const spare = await ticket(game.url);
   const observer = await connect(extra.cookie);
   await admin({action:'start',round});
   await observer.until(m=>m.phase==='selection',9000);
@@ -399,42 +383,33 @@ test('100 fighters and 50 spectators share the cap and reserve only confirmed se
   assert.match(await (await fetch(game.url,{headers:{Cookie:player.cookie}})).text(),/data-blocked/);
 });
 
-test('each managed round requires a fresh code for both players and spectators',async t=>{
+test('direct entry requires a server ticket and preserves kick, result and round boundaries',async t=>{
   const match = new Match();
   const {game,admin,post} = await fixture(t,{match});
   const initial = await admin();
-  assert.equal(initial.entryCode,null);
+  assert.equal(initial.entryCode,undefined);
   const lobby = await admin({action:'open',round:initial.round,required:2});
-  const code = lobby.entryCode;
-  assert.match(code,/^\d{6}$/);
+  assert.equal(lobby.entryCode,undefined);
   const wall = peer(game.screen);
   await wall.ready;
-  assert.equal((await wall.until(s=>s.type==='state')).entryCode,code);
+  assert.equal((await wall.until(s=>s.type==='state')).entryCode,undefined);
   const page=await fetch(game.url);
   const html=await page.text();
-  assert.ok(html.includes('id="entryCode"') && !html.includes('id="nickname"'));
-  assert.ok(!html.includes(code));
+  assert.ok(!html.includes('id="entryCode"') && html.includes('id="nickname"'));
   const cookie=page.headers.get('set-cookie').split(';')[0];
   const deny = async cookie=>{
     const ws = new WebSocket(game.url.replace('http:','ws:')+'/play',{origin:game.local,headers:{Cookie:cookie}});
     assert.match((await once(ws,'error'))[0].message,/403/);
   };
-  await deny(cookie);
   await deny('hyunja='+randomBytes(24).toString('base64url'));
-  assert.equal((await verify(game.url,cookie,code,{Origin:'https://different.test'})).status,403);
-  assert.equal((await verify(game.url,cookie,'x'.repeat(80))).status,413);
-  const wrong = code==='000000' ? '111111' : '000000';
-  for(let n=0;n<4;n++)assert.equal((await verify(game.url,cookie,wrong)).status,401);
-  const limited=await verify(game.url,cookie,wrong);
-  assert.equal(limited.status,429);
-  assert.ok(Number(limited.headers.get('retry-after'))>0);
-  const a=await admit(game.url,code);
+  assert.equal((await fetch(game.url,{method:'POST'})).status,404);
+  const a=cookie;
   const phone=peer(game.url,a);
   const welcome=await phone.ready;
   assert.equal(welcome.entryCode,undefined);
   assert.equal((await phone.until(m=>m.type==='state')).entryCode,undefined);
   assert.equal(await phone.profile('현자'), 'saved');
-  const b=await admit(game.url,code);
+  const b=await ticket(game.url);
   const other=peer(game.url,b);
   await other.ready;
   assert.equal(await other.profile('현 자'),'taken');
@@ -449,18 +424,16 @@ test('each managed round requires a fresh code for both players and spectators',
   assert.equal((await closed)[0],4006);
   assert.equal(kicked.count,1);
   await deny(a);
-  assert.equal((await verify(game.url,a,code)).status,403);
   assert.match(await (await fetch(game.url,{headers:{Cookie:a}})).text(),/data-blocked/);
   const unused=await ticket(game.url);
   match.result={winner:0};
-  assert.equal((await admin()).entryCode,null);
-  assert.equal((await verify(game.url,unused,code)).status,410);
+  assert.equal((await admin()).entryCode,undefined);
+  await deny(unused);
   assert.match(await (await fetch(game.url)).text(),/data-closed/);
   assert.match(await (await fetch(game.url,{headers:{Cookie:b}})).text(),/id="nickname"/);
   const next=await admin({action:'next',round:lobby.round,required:2});
-  assert.notEqual(next.entryCode,code);
-  assert.equal((await verify(game.url,await ticket(game.url),code)).status,401);
+  assert.equal(next.entryCode,undefined);
   await deny(b);
   assert.equal((await post({action:'kick',round:lobby.round,playerId:phone.id})).status,409);
-  assert.equal((await admin({action:'close',round:next.round})).entryCode,null);
+  assert.equal((await admin({action:'close',round:next.round})).entryCode,undefined);
 });

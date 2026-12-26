@@ -119,13 +119,12 @@ async function exercise(browser,site,game,match,setRole) {
   await see('phase','참가 접수 중');
   assert.ok(await page.isDisabled('#command'));
   console.log('opening OK');
-  const code = await page.textContent('#entryCode');
-  assert.match(code,/^\d{6}$/);
+  assert.ok(await page.isHidden('#access'));
   const wall = await browser.newPage({viewport:{width:1366,height:768}});
   wall.on('pageerror',err=>errors.push(err.stack));
   await wall.goto(game.screen.replace('ws:','http:').replace('/screen','/'));
-  await wall.waitForSelector('#roomCode:visible');
-  assert.equal(await wall.textContent('#roomCode'),code);
+  await wall.waitForSelector('#qr:visible');
+  assert.ok(await wall.isHidden('#roomCodePanel'));
   await wall.screenshot({path:'Logs/host-wall.png'});
   const phones=[];
   for (const n of [1,2,3]) {
@@ -133,16 +132,7 @@ async function exercise(browser,site,game,match,setRole) {
     phone.on('pageerror',err=>errors.push(err.stack));
     phones.push(phone);
     await phone.goto(game.url);
-    await phone.waitForSelector('#entryCode:visible');
-    assert.equal(await phone.locator('#nickname').count(),0);
-    if (n===1) {
-      await phone.screenshot({path:'Logs/host-phone.png'});
-      await phone.fill('#entryCode',code==='000000'?'111111':'000000');
-      await phone.click('#enter');
-      await phone.waitForFunction(()=>document.getElementById('entryStatus').textContent.includes('일치'));
-    }
-    await phone.fill('#entryCode',code);
-    await phone.click('#enter');
+    assert.equal(await phone.locator('#entryCode').count(),0);
     await phone.waitForSelector('#nickname:visible');
     await phone.fill('#nickname','참가점검'+n);
     await phone.waitForFunction(()=>document.getElementById('saveStatus').textContent.includes('저장 완료'));
@@ -162,7 +152,7 @@ async function exercise(browser,site,game,match,setRole) {
   await see('count','2');
   await see('seats','사용 중 2 / 150석');
   await see('seats','복귀 예약 0석');
-  console.log('wall, gate, kick and reconnect OK');
+  console.log('wall, direct entry, kick and reconnect OK');
   await snap('waiting');
   assert.equal(await page.locator('#roster li').count(),2);
   await confirm();
@@ -179,12 +169,10 @@ async function exercise(browser,site,game,match,setRole) {
   await see('phase','참가 접수 중');
   await see('number','5');
   assert.notEqual(game.url,first);
-  assert.notEqual(await page.textContent('#entryCode'),code);
-  await phones[0].waitForSelector('#entryCode:visible');
-  await phones[0].fill('#entryCode',code);
-  await phones[0].click('#enter');
-  await phones[0].waitForFunction(()=>document.getElementById('entryStatus').textContent.includes('일치'));
-  console.log('round change and old code expiry OK');
+  await phones[0].waitForURL(game.url);
+  await phones[0].waitForSelector('#nickname:visible');
+  assert.equal(await phones[0].locator('#entryCode').count(),0);
+  console.log('direct entry after round change OK');
   await page.click('#endRoom');
   await page.click('#cancel');
   assert.equal(await page.textContent('#phase'),'참가 접수 중');
@@ -217,23 +205,31 @@ async function concurrentHosts(browser,site,game) {
     const number=(await page.textContent('#inviteTitle')).slice(2);
     assert.match(number,/^\d{8}$/);
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
-    const code=await page.textContent('#entryCode');
+    assert.equal(await page.textContent('#roomNumber'),number);
     const wall=await browser.newPage();
     await wall.goto(game.screen.replace('ws:','http:').replace('/screen','/?room='+number));
     await wall.waitForSelector('#roomCode:visible');
-    assert.equal(await wall.textContent('#roomCode'),code);
+    assert.equal(await wall.textContent('#roomCode'),number);
     await wall.close();
-    return {url,number,code};
+    return {url,number};
   }));
-  for(const field of ['url','number','code']) assert.notEqual(rooms[0][field],rooms[1][field]);
+  for(const field of ['url','number']) assert.notEqual(rooms[0][field],rooms[1][field]);
   const phone=await browser.newPage({viewport:{width:320,height:568}});
   await phone.goto(rooms[0].url);
-  assert.ok((await phone.textContent('#entryTitle')).includes(rooms[0].number));
+  async function register(i) {
+    await phone.waitForSelector('#nickname:visible');
+    assert.equal(await phone.locator('#entryCode').count(),0);
+    const name='바로입장'+i;
+    await phone.fill('#nickname',name);
+    await pages[i].waitForFunction(n=>document.getElementById('roster').textContent.includes(n),name);
+  }
+  await register(0);
   await phone.goto(site);
   await phone.fill('#roomNumber',rooms[1].number);
   assert.ok(await phone.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   await phone.click('#join');
-  assert.ok((await phone.textContent('#entryTitle')).includes(rooms[1].number));
+  await register(1);
+  assert.ok(await pages[1].isVisible('#roster button[data-kick]'));
   await pages[0].click('#endRoom');
   await pages[0].click('#confirm');
   await pages[0].waitForSelector('#invite',{state:'hidden'});
@@ -241,7 +237,7 @@ async function concurrentHosts(browser,site,game) {
   await pages[1].fill('#password',testPassword);
   await pages[1].click('#unlock');
   await pages[1].waitForSelector('#roomQR:visible');
-  assert.equal(await pages[1].textContent('#entryCode'),rooms[1].code);
+  assert.equal(await pages[1].textContent('#roomNumber'),rooms[1].number);
   console.log('parallel host logins, rendered QR, numbered entry, wall and reauthentication OK');
 }
 

@@ -163,7 +163,7 @@ function reset(signedIn=false) {
   clearSecurity();
   dialog.close();
   pending = target = queued = null;
-  $('explain').textContent = $('entryCode').textContent = $('hint').textContent = '';
+  $('explain').textContent = $('roomNumber').textContent = $('hint').textContent = '';
   $('access').hidden = true;
   $('roster').replaceChildren();
   $('phase').textContent = '진행자 전용';
@@ -178,12 +178,8 @@ function presets() {
   for (const button of document.querySelectorAll('[data-n]'))
     button.setAttribute('aria-pressed',String(button.dataset.n === $('required').value));
 }
-function codeFor(s) {
-  if (['standby','finished'].includes(s.phase)) return '';
-  return typeof s.entryCode === 'string' && /^\d{6}$/.test(s.entryCode) ? s.entryCode : '';
-}
 function canKick(s,p) {
-  return codeFor(s) && ['waiting','selection','zone','battle'].includes(s.phase) &&
+  return ['waiting','selection','zone','battle'].includes(s.phase) &&
     Number.isSafeInteger(p.id) && p.id > 0 && !p.kicked;
 }
 function applicable(s,input,person) {
@@ -229,7 +225,7 @@ function invitation(s) {
   $('saveQR').download = 'hyunja-'+(s.roomNumber || 'qr')+'.png';
   $('inviteTitle').textContent = numbered ? '방 '+s.roomNumber : '참가 QR';
   $('roomHint').textContent = numbered ?
-    'QR을 스캔하거나 홈페이지에 방 번호 8자리를 입력하세요. 참가번호 6자리는 매 경기 바뀝니다.' :
+    'QR을 스캔하거나 홈페이지에 방 번호 8자리를 입력하세요. 닉네임을 입력하면 참가가 확정됩니다.' :
     '다음 경기에도 같은 QR을 사용합니다.';
   if (numbered) $('wallLink').href = 'http://127.0.0.1:8788/?room='+s.roomNumber;
 }
@@ -240,12 +236,12 @@ function display(s) {
   }
   if (dialog.open && !applicable(s,pending,target)) dialog.close();
   const rosterChanged = !state || state.round !== s.round || state.phase !== s.phase ||
-    !!codeFor(state) !== !!codeFor(s) || JSON.stringify(state.roster) !== JSON.stringify(s.roster);
+    JSON.stringify(state.roster) !== JSON.stringify(s.roster);
   state = s;
   if (!session && s.canChangePassword) $('security').hidden=false;
   else if (!$('security').hidden) clearSecurity();
-  $('entryCode').textContent = codeFor(s);
-  $('access').hidden = !codeFor(s);
+  $('roomNumber').textContent = s.roomNumber || '';
+  $('access').hidden = !s.roomNumber;
   $('login').hidden = true;
   $('lock').hidden = !session;
   $('logout').hidden = !!session;
@@ -265,7 +261,7 @@ function display(s) {
   const action = commands[s.phase];
   const missing = Math.max(0,s.required - s.count);
   const hints = {
-    standby:'방을 열면 전용 QR과 참가번호가 발급됩니다. 방을 닫을 때까지 이 관리 탭을 유지하세요.',
+    standby:'방을 열면 전용 QR과 방 번호가 발급됩니다. 방을 닫을 때까지 이 관리 탭을 유지하세요.',
     waiting:missing ? missing+'명이 더 참가하면 시작할 수 있습니다.' : '시작하면 참가 접수가 마감되고 5초 카운트다운이 시작됩니다.',
     countdown:'시작까지 '+s.remaining+'초',
     selection:'이번 선택 마감까지 '+s.remaining+'초',

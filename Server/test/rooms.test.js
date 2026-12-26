@@ -29,13 +29,8 @@ async function fixture(t) {
   }
   return {manager,game};
 }
-async function join(url,code,nickname,wrong) {
+async function join(url,nickname) {
   const cookie=await ticket(url);
-  const admit=code=>fetch(url,{method:'POST',headers:{
-    Cookie:cookie,Origin:new URL(url).origin,'Content-Type':'application/json'
-  },body:JSON.stringify({code})});
-  if (wrong) assert.notEqual((await admit(wrong)).status,204);
-  assert.equal((await admit(code)).status,204);
   const phone=peer(url,cookie);
   await phone.ready;
   assert.equal(await phone.profile(nickname),'saved');
@@ -51,7 +46,7 @@ test('independent hosts, QR, entry, wall, reconnect, commands and room shutdown'
   const [x,y]=await Promise.all([a('open',one.round,{required:2}),b('open',two.round,{required:3})]);
   await a('open',one.round,{required:2},409);
   assert.notEqual(x.roomNumber,y.roomNumber);
-  assert.notEqual(x.entryCode,y.entryCode);
+  assert.ok(!('entryCode' in x) && !('entryCode' in y));
   assert.notEqual(x.roomUrl,y.roomUrl);
   const urls=[];
   for(const s of [x,y]) {
@@ -61,13 +56,13 @@ test('independent hosts, QR, entry, wall, reconnect, commands and room shutdown'
     assert.equal(await target(game.local+'/room/'+s.roomNumber),path);
     const wall=peer(game.screen+'/'+s.roomNumber);
     assert.equal((await wall.ready).qr,s.qr);
-    assert.equal((await wall.until(m=>m.entryCode)).entryCode,s.entryCode);
+    assert.equal((await wall.until(m=>m.roomNumber)).roomNumber,s.roomNumber);
     urls.push(game.local+path);
   }
   const [first,second]=urls;
-  const {phone,cookie}=await join(first,x.entryCode,'하나',y.entryCode);
-  await join(first,x.entryCode,'둘');
-  await join(second,y.entryCode,'하나',x.entryCode);
+  const {phone,cookie}=await join(first,'하나');
+  await join(first,'둘');
+  await join(second,'하나');
   await phone.close();
   const restored=peer(first,cookie);
   assert.equal((await restored.ready).nickname,'하나');
@@ -86,7 +81,7 @@ test('independent hosts, QR, entry, wall, reconnect, commands and room shutdown'
   assert.equal((await fetch(y.roomUrl)).status,404);
 });
 
-test('next round retains the room QR and rotates only its own link and code',async t=>{
+test('next round retains the room QR and rotates only its own round link',async t=>{
   const {manager}=await fixture(t);
   const a=manager(),b=manager();
   const original=Match.prototype.snapshot;
@@ -101,10 +96,10 @@ test('next round retains the room QR and rotates only its own link and code',asy
   simulation.result={winner:0,reason:'draw',finalists:[]};
   const next=await a('next',x.round,{required:3});
   assert.equal(next.qr,x.qr);
-  assert.notEqual(next.entryCode,x.entryCode);
+  assert.equal(next.roomNumber,x.roomNumber);
   assert.notEqual(await target(x.roomUrl),old);
   assert.equal(await target(y.roomUrl),other);
-  assert.equal((await b()).entryCode,y.entryCode);
+  assert.equal((await b()).roomNumber,y.roomNumber);
 });
 
 test('both simulations reach selection independently and a kick stays in its room',async t=>{
@@ -113,8 +108,8 @@ test('both simulations reach selection independently and a kick stays in its roo
   const games=await Promise.all(hosts.map(async (admin,i)=>{
     const state=await admin('open',(await admin()).round,{required:2});
     const url=new URL(await target(state.roomUrl),state.roomUrl).href;
-    const {phone}=await join(url,state.entryCode,'현자'+i);
-    await join(url,state.entryCode,'검객'+i);
+    const {phone}=await join(url,'현자'+i);
+    await join(url,'검객'+i);
     return {state,phone,admin};
   }));
   await Promise.all(games.map(({admin,state})=>admin('start',state.round)));

@@ -49,7 +49,7 @@ aside p,#settings p,#empty{color:#46546a;font-size:.94rem}
 #access,#settings,#stats,#hint:not(:empty){margin-top:20px}
 #access{padding:14px 18px;border:1px solid #dac6a3;background:#f8f1e2;border-radius:5px}
 #access div{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:0 10px;font-weight:700}
-#entryCode{font:700 2rem/1.4 ui-monospace,monospace;color:var(--red);letter-spacing:.14em}
+#roomNumber{font:700 2rem/1.4 ui-monospace,monospace;color:var(--red);letter-spacing:.14em}
 #access p{margin-top:6px;font-size:.92rem;color:#46546a}
 #stats{background:#eeeae0;padding:14px 6px;border-radius:4px;text-align:center}
 #stats div{flex:1;font-size:.92rem}

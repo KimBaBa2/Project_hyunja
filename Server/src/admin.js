@@ -108,5 +108,5 @@ export function hostStatus(round, state, admission) {
   const roster = (state.roster || state.players).map(({id,nickname,online}) => ({
     id,nickname,online,...(admission?.kicked.has(id) ? {kicked:true} : {})
   }));
-  return {round,phase,entryCode:admission?.code ?? null,required,count,alive,spectators,remaining,roster,winner:state.result?.nickname || ''};
+  return {round,phase,required,count,alive,spectators,remaining,roster,winner:state.result?.nickname || ''};
 }
