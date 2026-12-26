@@ -209,7 +209,7 @@ export class Match {
     // A mutual elimination still counts as two kills, but never revives a fighter.
     for (const killer of killers) {
       killer.kills++;
-      if (killer.hp) killer.hp = killer.maxHp;
+      if (killer.hp) killer.hp = Math.min(killer.maxHp, killer.hp + Math.floor(killer.maxHp / 2));
     }
     applyPushes(pushes);
     applyHazardPushes(attacks,RULES);

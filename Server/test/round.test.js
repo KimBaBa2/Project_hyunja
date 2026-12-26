@@ -76,7 +76,7 @@ for (const [hpA,hpB,reason,winner] of [[12,3,'survivor',1],[4,3,'health',1],[4,4
       step(m,1+RULES.windup);
       assert.equal(m.result.reason,reason);
       assert.equal(m.result.winner,winner);
-      assert.equal(a.hp, reason==='survivor' ? a.maxHp : 0);
+      assert.equal(a.hp, reason==='survivor' ? hpA - 6 + 150 : 0);
       assert.equal(a.rank,1);
       assert.equal(b.rank, winner ? 2 : 1);
       assert.equal(a.tied,!winner);

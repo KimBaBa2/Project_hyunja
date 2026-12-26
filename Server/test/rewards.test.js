@@ -18,7 +18,7 @@ function fight(...sects) {
   return [m,...players];
 }
 
-test('only the lethal attacker heals after concurrent damage and gains +1 before guard and shield',()=>{
+test('only the lethal attacker heals half of max HP after concurrent damage and gains +1 before guard and shield',()=>{
   const [m,a,b,c] = fight('hwasan','hwasan','hwasan');
   assert.equal(RULES.attackPerKill,1);
   assert.deepEqual(m.players.map(p=>p.kills),[0,0,0]);
@@ -28,7 +28,7 @@ test('only the lethal attacker heals after concurrent damage and gains +1 before
   m.step();
   assert.deepEqual(m.tickHits.map(h=>h.damage),[6,4,6]);
   assert.deepEqual([a.kills,b.kills,c.kills],[0,1,0]);
-  assert.deepEqual([a.hp,b.hp,c.hp],[70,320,0]);
+  assert.deepEqual([a.hp,b.hp,c.hp],[70,234,0]); // 80 - 6 + 320 / 2
   Object.assign(a,{mode:'guard',shield:2,shieldEnd:99});
   b.ready=0;
   m.step();
@@ -60,7 +60,7 @@ test('a delayed ultimate gets the bonus and heals its caster on the final elimin
   p.hp=15; p.kills=2; q.hp=26;
   assert.equal(ultimate(p,m.tick,m.players),'applied');
   for (let i=0;i<9;i++) m.step();
-  assert.deepEqual([p.dealt,p.kills,p.hp,q.hp],[26,3,p.maxHp,0]);
+  assert.deepEqual([p.dealt,p.kills,p.hp,q.hp],[26,3,165,0]);
   assert.equal(m.result.winner,p.id);
 });
 
@@ -71,7 +71,7 @@ test('a Shaolin wall collision after ordinary damage grants the same kill reward
   q.ready=0; q.hp=25;
   m.step();
   assert.deepEqual(m.tickHits.map(h=>h.damage),[3,25]);
-  assert.deepEqual([p.kills,p.hp,q.hp],[2,p.maxHp,0]);
+  assert.deepEqual([p.kills,p.hp,q.hp],[2,187,0]);
 });
 
 test('a fatal environmental sword grants no kill or healing',()=>{
