@@ -18,9 +18,9 @@ function fight(...sects) {
   return [m,...players];
 }
 
-test('only the lethal attacker heals after concurrent damage and gains +2 before guard and shield',()=>{
+test('only the lethal attacker heals after concurrent damage and gains +1 before guard and shield',()=>{
   const [m,a,b,c] = fight('hwasan','hwasan','hwasan');
-  assert.equal(RULES.attackPerKill,2);
+  assert.equal(RULES.attackPerKill,1);
   assert.deepEqual(m.players.map(p=>p.kills),[0,0,0]);
   a.hp=70; b.hp=80; b.maxHp=320; c.hp=10;
   a.target=b.target=c; c.target=b;
@@ -32,7 +32,7 @@ test('only the lethal attacker heals after concurrent damage and gains +2 before
   Object.assign(a,{mode:'guard',shield:2,shieldEnd:99});
   b.ready=0;
   m.step();
-  assert.equal(a.hp,68); // floor((6 + 2) * 0.6) - 2 = 2
+  assert.equal(a.hp,68); // floor((6 + 1) * 0.6) - 2 = 2
   assert.equal(a.shield,0);
 });
 
@@ -51,16 +51,16 @@ test('poison can earn multiple kills with uncapped attack, without scaling later
   a.hp=5; b.hp=10; c.x=p.x+54;
   for (const q of [a,b,c]) p.poison.set(q,{count:4,until:99});
   m.step();
-  assert.deepEqual(m.tickHits.map(h=>h.damage),[5,10,272]); // T04 deals 72 + 100 * 2.
-  assert.deepEqual([p.kills,p.hp,p.dealt],[102,p.maxHp,287]);
+  assert.deepEqual(m.tickHits.map(h=>h.damage),[5,10,172]); // T04 deals 72 + 100 * 1.
+  assert.deepEqual([p.kills,p.hp,p.dealt],[102,p.maxHp,187]);
 });
 
 test('a delayed ultimate gets the bonus and heals its caster on the final elimination',()=>{
   const [m,p,q] = fight('hwasan','shaolin');
-  p.hp=15; p.kills=2; q.hp=28;
+  p.hp=15; p.kills=2; q.hp=26;
   assert.equal(ultimate(p,m.tick,m.players),'applied');
   for (let i=0;i<9;i++) m.step();
-  assert.deepEqual([p.dealt,p.kills,p.hp,q.hp],[28,3,p.maxHp,0]);
+  assert.deepEqual([p.dealt,p.kills,p.hp,q.hp],[26,3,p.maxHp,0]);
   assert.equal(m.result.winner,p.id);
 });
 
@@ -68,9 +68,9 @@ test('a Shaolin wall collision after ordinary damage grants the same kill reward
   const [m,p,q] = fight('shaolin','hwasan');
   Object.assign(p,{hp:40,kills:1,mode:'guard',counter:17});
   m.walls.push({x:p.x,y:p.y,until:100,owner:p.id});
-  q.ready=0; q.hp=26;
+  q.ready=0; q.hp=25;
   m.step();
-  assert.deepEqual(m.tickHits.map(h=>h.damage),[3,26]);
+  assert.deepEqual(m.tickHits.map(h=>h.damage),[3,25]);
   assert.deepEqual([p.kills,p.hp,q.hp],[2,p.maxHp,0]);
 });
 

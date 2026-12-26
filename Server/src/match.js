@@ -12,7 +12,7 @@ export const RULES = Object.freeze({
   width: arenaWidth, height: arenaHeight, sight: 300, capacity: 150, countdownSeconds: 5, zoneSeconds: 10, selectionRounds: 6, selectionSeconds: 10, nearbyEnemies: 12, augments,
   nameLimit: 12, lineLimit: 60,
   maxHp: 300, tickMs, speed: 5, reach:sword.reach, halfArc:sword.halfArc, windup:sword.windup,
-  attackPerKill: 2
+  attackPerKill: 1
 });
 const second = 1000 / RULES.tickMs;
 const strategies = new Set(['attack', 'guard', 'evade']);

@@ -82,7 +82,7 @@ try {
   self.hp = 1;
   Object.assign(near,{mode:'attack',target:self,ready:0});
   await wall.waitForFunction(()=>frame.alive===16);
-  await opponent.waitForFunction(()=>frame.kills===1 && document.getElementById('killBonus').textContent==='1킬 · 공격력 +2');
+  await opponent.waitForFunction(()=>frame.kills===1 && document.getElementById('killBonus').textContent==='1킬 · 공격력 +1');
   assert.equal(await runner.textContent('#killBonus'),'');
   assert.ok((await painted(wall)).some(([text])=>text==='현자2 #2'));
   await phone.waitForFunction(()=>frame.record);
