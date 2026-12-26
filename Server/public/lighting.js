@@ -8,6 +8,7 @@ const daylight = {
 const fire = 0, gold = 1, mint = 2;
 const directions = 8, levels = 6, columns = 5, cell = 32, strip = 6 * cell;
 const tau = Math.PI * 2;
+const litVariants = 1 + daylight.colours.length * directions * levels;
 // Compact phone snapshots carry a cue's start but omit its end. Use the
 // server's durations in ticks, and always respect an earlier removal.
 const cueTicks = {HU1:8,HU2:24,HU3:12,SU1:60,SU2:120,SU3:60,TU1:24,TU2:60,TU3:12};
@@ -44,7 +45,8 @@ function footShadow() {
 // Composite the approved body and optional hair once. Quantized light directions
 // and strengths keep each fighter to one draw, including while translucent.
 function lightSheet(layers) {
-  const variants = 1 + daylight.colours.length * directions * levels;
+  // The last two strips share the composited hair/body alpha, including dark ink.
+  const variants = litVariants + 2;
   const source = surface(strip,cell).getContext('2d',{willReadFrequently:true});
   for (const image of layers) source.drawImage(image,0,0);
   const pixels = source.getImageData(0,0,strip,cell).data;
@@ -86,6 +88,15 @@ function lightSheet(layers) {
     }
   }
   ctx.putImageData(atlas,0,0);
+  for (const [i,colour] of ['#8de5ff','#fff'].entries()) {
+    const n = litVariants + i;
+    const x = (n%columns)*strip, y = Math.floor(n/columns)*cell;
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.drawImage(source.canvas,x,y);
+    ctx.globalCompositeOperation = 'source-atop';
+    ctx.fillStyle = colour;
+    ctx.fillRect(x,y,strip,cell);
+  }
   return canvas;
 }
 
@@ -221,16 +232,16 @@ class ArenaLighting {
     return sheet;
   }
 
-  sprite(ctx,layers,pose,at,x,y,size,hit) {
+  sprite(ctx,layers,pose,at,x,y,size,flash) {
     const sheet = this.sheet(layers);
     let strength = 0, best;
-    if (!hit) for (const light of this.lights) {
+    if (!flash) for (const light of this.lights) {
       const dx = light.x - at.x, dy = light.y - at.y;
       const power = light.power * (1-(dx*dx+dy*dy)*light.inv);
       if (power > strength) { strength = power; best = light; }
     }
     const level = Math.round(strength*levels);
-    let n = 0;
+    let n = flash ? litVariants + flash - 1 : 0;
     if (level) {
       const angle = Math.atan2(best.y-at.y,best.x-at.x);
       const d = (directions+Math.round(angle*directions/tau))%directions;

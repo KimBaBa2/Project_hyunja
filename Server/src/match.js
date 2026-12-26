@@ -17,6 +17,12 @@ export const RULES = Object.freeze({
 const second = 1000 / RULES.tickMs;
 const strategies = new Set(['attack', 'guard', 'evade']);
 
+function applyDamage(target, amount) {
+  target.hp -= amount;
+  // Health damage wins over a shield block in the same tick, even if healed later.
+  if (amount > 0) target.impact = (target.impact & 12) | 2;
+}
+
 function startEvade(player, tick) {
   player.resumeMode = player.mode;
   player.mode = 'evade';
@@ -55,7 +61,7 @@ export class Match {
     const [x,y] = spawn(index,this.fullRoster,RULES.capacity);
     const player = {
       id: id ?? index + 1, nickname, victoryLine, maxHp:RULES.maxHp, hp: RULES.maxHp, mode: 'attack', augment: '', cards:[], pendingSkills:[], jobs:[], marks:new Map(), retaliated:new Map(),
-      shoves:[], extra:[], heals:[], shield:0, counter:0, counterReady:0, recover:0,
+      shoves:[], extra:[], heals:[], impact:0, shield:0, counter:0, counterReady:0, recover:0,
       lastCombat:0, regenTicks:0, received:0, combo:0, speedStacks:0, count:0, seq: 0, online: true,
       x, y,
       target:null, turn:1, windup:null, swing:null, punch:null, thrust:null, poison:new Map(), sprayUntil:0, remainder:0,
@@ -127,6 +133,8 @@ export class Match {
     if (!this.tick && this.players.some(p=>!p.augment)) this.assignSects();
     this.tick++;
     this.tickHits.length = 0;
+    // Two 50 ms ticks per broadcast. Low pair = current, high pair = previous.
+    for (const p of this.players) p.impact = (p.impact & 3) << 2;
     const alive = this.players.filter(p => p.hp > 0);
     const moves = [];
     const attacks = [];
@@ -191,7 +199,7 @@ export class Match {
     for (const [source, target, amount, kind,,,raw] of attacks) {
       if (!target.hp) continue;
       const damage = Math.min(target.hp,amount);
-      target.hp -= damage;
+      applyDamage(target, damage);
       fx.record(target,source,damage,raw);
       if (source) source.dealt += damage;
       else target.environment += damage;
@@ -205,7 +213,8 @@ export class Match {
     for(const p of alive)for(const [source,target,amount] of p.extra.splice(0)){
       if(!target.hp)continue;
       const loss=Math.min(fx.damage([source,target,amount,undefined,undefined,'collision'],alive),target.hp);
-      target.hp-=loss;source.dealt+=loss;target.received+=loss;
+      applyDamage(target, loss);
+      source.dealt+=loss;target.received+=loss;
       const hit={id:++this.event,tick:this.tick,from:p.id,to:target.id,damage:loss,hp:target.hp};
       this.tickHits.push(hit);this.hits.push(hit);
     }
@@ -258,7 +267,7 @@ export class Match {
 
   snapshot() {
     const players = this.players.map(p => ({
-      id:p.id, nickname:p.nickname, x:Math.round(p.x), y:Math.round(p.y), hp:p.hp, mode:p.mode, augment:p.augment, hair:p.hair ?? 0, online:p.online, seq:p.seq,
+      id:p.id, nickname:p.nickname, x:Math.round(p.x), y:Math.round(p.y), hp:p.hp, impact:p.impact, mode:p.mode, augment:p.augment, hair:p.hair ?? 0, online:p.online, seq:p.seq,
       aim:p.punch ? (Math.round(Math.atan2(p.punch.y,p.punch.x)*180/Math.PI)+360)%360 : -1,
       ...(p.cards.length?{reach:p.augment==='shaolin'?(p.punch?36*fx.length(p):p.punchSize?.r||108):
         p.augment==='tang'?(p.sprayUntil>this.tick?p.sprayRadius:36*fx.range(p)):36*fx.reach(p),
