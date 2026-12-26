@@ -110,7 +110,7 @@ namespace Hyunja
         bool compact;
         Welcome room;
         BattleState state;
-        Texture2D qr, sage, sorim, hair2, hwasan, hwasanHair1, hwasanHair2, hwasanHair3, attack, dustSheet, thrust, background;
+        Texture2D qr, characters, attack, dustSheet, thrust, background;
         Texture2D skillFist, skillGold, skillMint, skillWall, skillFan, skillRain;
         readonly Dictionary<int, Hazard> flurries = new();
         const float DustSeconds = 0.3f;
@@ -195,15 +195,8 @@ namespace Hyunja
             Application.runInBackground = true;
             background = LoadSheet("BG.png");
             background.filterMode = FilterMode.Bilinear;
-            sage = LoadSheet("Sage.png");
-            sorim = LoadSheet("Abata_run_sorim_1.png");
-            hair2 = LoadSheet("Hair_run_sorim_2_2.png");
-            hwasan = LoadSheet("Abata_run_hwassan_2.png");
-            hwasanHair1 = LoadSheet("Hair_run_hwassan_1_1.png");
-            hwasanHair2 = LoadSheet("Hair_run_hwassan_2_3.png");
-            hwasanHair3 = LoadSheet("Hair_run_hwassan_3_1.png");
-            lighting = new ArenaLighting(transform, sage, sorim, hair2,
-                hwasan, hwasanHair1, hwasanHair2, hwasanHair3);
+            characters = LoadSheet("Characters.png");
+            lighting = new ArenaLighting(transform, characters);
             attack = LoadSheet("Attack.png");
             dustSheet = LoadSheet("FootDust.png");
             thrust = LoadSheet("Thrust.png");
@@ -224,13 +217,7 @@ namespace Hyunja
             lighting?.Dispose();
             lighting = null;
             if (background) Destroy(background);
-            if (sage) Destroy(sage);
-            if (sorim) Destroy(sorim);
-            if (hair2) Destroy(hair2);
-            if (hwasan) Destroy(hwasan);
-            if (hwasanHair1) Destroy(hwasanHair1);
-            if (hwasanHair2) Destroy(hwasanHair2);
-            if (hwasanHair3) Destroy(hwasanHair3);
+            if (characters) Destroy(characters);
             if (attack) Destroy(attack);
             if (dustSheet) Destroy(dustSheet);
             dust.Clear();
@@ -946,7 +933,7 @@ namespace Hyunja
 
         // Reserve the full frame, including the Hwasan hair layers.
         const int DetailLimit = 16;
-        const int MarkerWidth = 32, MarkerHeight = 32;
+        const int MarkerWidth = 34, MarkerHeight = 34;
         const int CrowdColumns = 960 / MarkerWidth, CrowdRows = 600 / MarkerHeight;
         readonly bool[] reserved = new bool[CrowdColumns * CrowdRows];
         readonly Dictionary<int, Vector2> markers = new();
@@ -954,7 +941,7 @@ namespace Hyunja
         Vector2 crowdOffset;
 
         static Vector2 Cell(int index) => new Vector2(
-            16 + index % CrowdColumns * MarkerWidth, 28 + index / CrowdColumns * MarkerHeight);
+            21 + index % CrowdColumns * MarkerWidth, 28 + index / CrowdColumns * MarkerHeight);
 
         void LayoutCrowd()
         {
@@ -979,7 +966,7 @@ namespace Hyunja
             {
                 if (p.hp <= 0) continue;
                 var point = Position(p)*crowdZoom + crowdOffset;
-                var rect = new Rect(point.x-16,point.y-16,MarkerWidth,MarkerHeight);
+                var rect = new Rect(point.x-17,point.y-17,MarkerWidth,MarkerHeight);
                 bool overlaps = false;
                 foreach (var other in occupied)
                     if (rect.Overlaps(other)) { overlaps = true; break; }

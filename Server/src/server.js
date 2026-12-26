@@ -22,6 +22,7 @@ const pages = new Map([
   ['/Hair_run_hwassan_1_1.png', ['Hair_run_hwassan_1_1.png', 'image/png']],
   ['/Hair_run_hwassan_2_3.png', ['Hair_run_hwassan_2_3.png', 'image/png']],
   ['/Hair_run_hwassan_3_1.png', ['Hair_run_hwassan_3_1.png', 'image/png']],
+  ['/characters.png', ['characters.png', 'image/png']],
   ['/sage.png', ['sage.png', 'image/png']],
   ['/foot-dust.png', ['foot-dust.png', 'image/png']],
   ['/thrust.png', ['thrust.png', 'image/png']],

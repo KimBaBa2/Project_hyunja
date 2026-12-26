@@ -22,9 +22,10 @@ namespace Hyunja
         readonly bool restoreLayer;
         readonly RenderTexture board, shadow;
         RenderTexture straight;
-        readonly Sprite[] sage, sorim, hwasan;
-        // Shared normal, shield and damage materials for each hair layer.
-        readonly Material[] materials = new Material[5 * 3];
+        const int Rows = 7, Poses = 6, Cell = 34;
+        readonly Sprite[,] frames = new Sprite[Rows, Poses];
+        // All appearances share the normal, shield and damage materials.
+        readonly Material[] materials = new Material[3];
         float arenaScale;
         Vector2 arenaOffset;
         readonly List<SpriteRenderer> bodies = new();
@@ -45,15 +46,6 @@ namespace Hyunja
             return rt;
         }
 
-        static Sprite[] Frames(Texture2D sheet)
-        {
-            var result = new Sprite[6];
-            for (int i = 0; i < result.Length; i++)
-                result[i] = Sprite.Create(sheet, new Rect(i * 32, 0, 32, 32), Vector2.one * .5f,
-                    1, 0, SpriteMeshType.FullRect);
-            return result;
-        }
-
         GameObject Child(string name)
         {
             var obj = new GameObject(name) { layer = Layer };
@@ -61,23 +53,21 @@ namespace Hyunja
             return obj;
         }
 
-        public ArenaLighting(Transform owner, Texture2D original, Texture2D monk, Texture2D monkHair,
-            Texture2D swordsman, Texture2D hair1, Texture2D hair2, Texture2D hair3)
+        public ArenaLighting(Transform owner, Texture2D characters)
         {
             root = new GameObject("Arena lighting");
             root.transform.SetParent(owner, false);
-            sage = Frames(original);
-            sorim = Frames(monk);
-            hwasan = Frames(swordsman);
-            var layers = new Texture2D[] { null, monkHair, hair1, hair2, hair3 };
+            // Baked rows run top to bottom. Keep the 32px artwork centered within its padding.
+            for (int row = 0; row < Rows; row++)
+                for (int pose = 0; pose < Poses; pose++)
+                    frames[row, pose] = Sprite.Create(characters,
+                        new Rect(pose * Cell, (Rows - 1 - row) * Cell, Cell, Cell),
+                        Vector2.one * .5f, 1, 0, SpriteMeshType.FullRect);
             var shader = Resources.Load<Shader>("ArenaSage");
             for (int i = 0; i < materials.Length; i++)
             {
                 var m = materials[i] = new Material(shader);
-                int layer = i / 3;
-                m.SetTexture("_Hair", layers[layer]);
-                m.SetFloat("_HairOrder", layer == 0 ? 0 : layer == 2 || layer == 4 ? -1 : 1);
-                m.SetFloat("_Flash", i % 3);
+                m.SetFloat("_Flash", i);
                 m.SetVector("_Sun", new Vector4(Key.x, Key.y, KeyShade, 0));
                 m.SetFloat("_Bounce", Reflection);
             }
@@ -117,9 +107,7 @@ namespace Hyunja
             camera.targetTexture = null;
             Object.Destroy(root);
             foreach (var m in materials) Object.Destroy(m);
-            foreach (var s in sage) Object.Destroy(s);
-            foreach (var s in sorim) Object.Destroy(s);
-            foreach (var s in hwasan) Object.Destroy(s);
+            foreach (var s in frames) Object.Destroy(s);
             Object.Destroy(shadow);
             Object.Destroy(board);
             if (straight) Object.Destroy(straight);
@@ -187,10 +175,10 @@ namespace Hyunja
             translucent |= hidden;
             feet[bodyCount - 1] = (new Rect(68 + center.x + radius/16f - 1.25f*radius,
                 215 + center.y + (.875f-.48f)*radius, 2.5f*radius, .96f*radius), hidden);
-            var frame = (monk ? sorim : swordsman ? hwasan : sage)[pose.walkFrame];
-            int layer = monk && p.hair == 2 ? 1 :
-                swordsman && p.hair >= 1 && p.hair <= 3 ? p.hair + 1 : 0;
-            var mat = materials[3 * layer + flash];
+            int row = monk ? (p.hair == 2 ? 2 : 1)
+                : swordsman ? 3 + (p.hair >= 1 && p.hair <= 3 ? p.hair : 0) : 0;
+            var frame = frames[row, pose.walkFrame];
+            var mat = materials[flash];
             // Pin the feet at the shadow's centre while the torso springs upward.
             body.transform.position = new Vector3(center.x, -center.y + .875f * radius * (scale.y - 1), 0);
             body.transform.localScale = new Vector3(scale.x, scale.y, 1) * (radius / 16f);

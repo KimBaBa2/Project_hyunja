@@ -175,7 +175,7 @@ try {
   await wall.goto(game.screen.replace('ws:', 'http:').replace('/screen','/'));
   await phone.goto(game.url);
   for (const page of [wall,phone]) {
-    await page.waitForFunction(()=>frame && rules && sage.naturalWidth && attack.naturalHeight && thrust.naturalHeight);
+    await page.waitForFunction(()=>frame && rules && characters.naturalWidth && attack.naturalHeight && thrust.naturalHeight);
     await page.evaluate(()=>{ ws.onmessage = null; });
   }
   assert.deepEqual(await inspect(wall,fan),[1,3,0]);

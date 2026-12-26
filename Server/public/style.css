@@ -121,10 +121,11 @@ aside { display:flex; flex-direction:column; justify-content:space-between; gap:
   #invite, .log { padding:10px }
   .log { min-height:126px }
 }
+.wall.packed .arena { min-height:488px }
 @media (max-width:760px) {
   .wall { display:flex; height:auto; flex-direction:column; gap:14px }
   .wall .arena { height:58vw; min-height:250px }
-  .wall.packed .arena { min-height:716px }
+  .wall.packed .arena { min-height:756px }
   .wall header .row { flex-direction:column; gap:4px; align-items:flex-end }
   .wall #count, .wall .overlay { font-size:12px }
   .wall h1 { font-size:22px }
@@ -274,7 +275,7 @@ dd { font-weight:700; font-size:18px; margin:2px 0 0 }
 #hairOptions:not([hidden]) { display:grid; grid-template-columns:repeat(auto-fit,minmax(62px,1fr)); gap:6px; margin-top:10px }
 #hairOptions button { --accent:var(--amber); padding:5px 0; font-size:13px }
 #hairOptions span { display:block; width:52px; height:52px; margin:auto; image-rendering:pixelated;
-  background-size:600% 100%; background-repeat:no-repeat }
+  background-image:url("/characters.png"); background-size:600% 700%; background-repeat:no-repeat }
 @media (orientation:landscape) and (max-height:510px) {
   #appearance { grid-column:1 / -1; grid-row:3 }
   #hairOptions span { width:48px; height:48px }

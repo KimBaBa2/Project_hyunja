@@ -1,0 +1,61 @@
+import { readFileSync, writeFileSync } from 'node:fs';
+import { PNG } from 'pngjs';
+
+const size = 32, cell = size + 2, frames = 6;
+const outline = [0x21, 0x1b, 0x2b, 255];
+
+function read(name) {
+  const image = PNG.sync.read(readFileSync(new URL('../public/' + name + '.png', import.meta.url)));
+  if (image.width !== frames * size || image.height !== size)
+    throw new Error(name + ' must contain six 32x32 frames');
+  return image.data;
+}
+
+const sorim = read('Abata_run_sorim_1');
+const hwasan = read('Abata_run_hwassan_2');
+// Atlas rows from the top. Layers within a row are ordered back to front.
+const rows = [
+  [read('sage')],
+  [sorim],
+  [sorim, read('Hair_run_sorim_2_2')],
+  [hwasan],
+  [read('Hair_run_hwassan_1_1'), hwasan],
+  [hwasan, read('Hair_run_hwassan_2_3')],
+  [read('Hair_run_hwassan_3_1'), hwasan]
+];
+
+const atlas = new PNG({width: frames * cell, height: rows.length * cell});
+atlas.data.fill(0);
+function bake(layers, row, frame) {
+  // Composite the opaque pixel art first. Keep the mask local to this frame.
+  const pixels = Buffer.alloc(cell * cell * 4);
+  for (const layer of layers) {
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const src = 4 * (y * frames * size + frame * size + x);
+        if (!layer[src + 3]) continue;
+        if (layer[src + 3] !== 255) throw new Error('Expected binary alpha in character art');
+        layer.copy(pixels, 4 * ((y + 1) * cell + x + 1), src, src + 4);
+      }
+    }
+  }
+
+  const solid = (x, y) => x >= 0 && x < cell && y >= 0 && y < cell &&
+    pixels[4 * (y * cell + x) + 3] !== 0;
+  for (let y = 0; y < cell; y++) {
+    for (let x = 0; x < cell; x++) {
+      const dst = 4 * ((row * cell + y) * atlas.width + frame * cell + x);
+      const src = 4 * (y * cell + x);
+      if (solid(x, y)) pixels.copy(atlas.data, dst, src, src + 4);
+      else if (solid(x-1, y) || solid(x+1, y) || solid(x, y-1) || solid(x, y+1))
+        atlas.data.set(outline, dst);
+    }
+  }
+}
+
+rows.forEach((layers, row) => {
+  for (let frame = 0; frame < frames; frame++) bake(layers, row, frame);
+});
+const png = PNG.sync.write(atlas, {filterType: 0, deflateStrategy: 0});
+writeFileSync(new URL('../public/characters.png', import.meta.url), png);
+writeFileSync(new URL('../../Assets/Resources/Characters.png.bytes', import.meta.url), png);

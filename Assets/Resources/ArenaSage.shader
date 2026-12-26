@@ -3,8 +3,6 @@ Shader "Hyunja/Arena Sage"
     Properties
     {
         [PerRendererData] _MainTex("Body", 2D) = "white" {}
-        _Hair("Hair", 2D) = "black" {}
-        _HairOrder("Hair behind (-1) or in front (1)", Float) = 0
         _Flash("Hit flash", Float) = 0
         _Sun("Key direction and depth", Vector) = (-0.65,0.76,0.32,0)
         _Bounce("Maximum reflected light", Range(0,1)) = 0.42
@@ -35,10 +33,9 @@ Shader "Hyunja/Arena Sage"
             struct Attributes { COMMON_2D_INPUTS half4 color : COLOR; };
             struct Varyings { COMMON_2D_LIT_OUTPUTS half opacity : TEXCOORD2; };
             TEXTURE2D(_MainTex); SAMPLER(sampler_MainTex);
-            TEXTURE2D(_Hair); SAMPLER(sampler_Hair);
             CBUFFER_START(UnityPerMaterial)
                 float4 _Sun;
-                float _HairOrder, _Flash, _Bounce;
+                float _Flash, _Bounce;
             CBUFFER_END
 
             Varyings Vert(Attributes v)
@@ -57,16 +54,9 @@ Shader "Hyunja/Arena Sage"
             {
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
                 half4 ink = SAMPLE_TEXTURE2D(_MainTex, sampler_MainTex, i.uv);
-                if (_HairOrder != 0)
-                {
-                    half4 hair = SAMPLE_TEXTURE2D(_Hair, sampler_Hair, i.uv);
-                    ink.rgb = _HairOrder < 0 ? lerp(hair.rgb, ink.rgb, ink.a)
-                                             : lerp(ink.rgb, hair.rgb, hair.a);
-                    ink.a += hair.a * (1 - ink.a);
-                }
                 clip(ink.a - .001);
-                // Every sheet has six equal cells. Keep the light fixed as the pose changes.
-                half2 cell = half2(frac(i.uv.x * 6), i.uv.y);
+                // Light the original 32px area, excluding the one-pixel border.
+                half2 cell = (frac(i.uv * float2(6, 7)) * 34 - 1) / 32;
                 half shade = saturate(.52 - dot((cell - half2(.53,.48))*1.45, _Sun.xy));
                 half3 color = ink.rgb * (1 - shade * _Sun.z * half3(1.12,1,.68));
                 #if USE_SHAPE_LIGHT_TYPE_0

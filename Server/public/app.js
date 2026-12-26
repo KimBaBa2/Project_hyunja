@@ -6,37 +6,21 @@ const names = {attack:'공격', guard:'수비', evade:'회피'};
 const colors = {attack:'#ff9776', guard:'#59e3ba', evade:'#95c7ff'};
 const canvas = $('map');
 const ctx = canvas.getContext('2d');
-const lighting = new ArenaLighting();
+const characters = new Image();
+const lighting = new ArenaLighting(characters);
 const background = new Image();
 background.onload = draw;
 background.src = '/BG.webp';
-const loaded = image => image.complete && image.naturalWidth > 0;
-function sheet(name) {
-  const image = new Image();
-  image.onload = () => {
-    for (const layers of outfits)
-      if (layers.includes(image) && layers.every(loaded)) lighting.warm(layers);
-    draw();
-  };
-  image.src = '/' + name + '.png';
-  return image;
-}
-const sage = sheet('sage');
-const sorim = sheet('Abata_run_sorim_1');
-const sorimHair = sheet('Hair_run_sorim_2_2');
-const hwasan = sheet('Abata_run_hwassan_2');
-// Back to front, shared by the picker and battlefield.
+// Atlas rows from the top. Row 0 is the base sage.
 const appearances = {
-  shaolin: {0:[sorim], 2:[sorim, sorimHair]},
-  hwasan: {
-    0:[hwasan],
-    1:[sheet('Hair_run_hwassan_1_1'), hwasan],
-    2:[hwasan, sheet('Hair_run_hwassan_2_3')],
-    3:[sheet('Hair_run_hwassan_3_1'), hwasan]
-  }
+  shaolin: {0:1, 2:2},
+  hwasan: {0:3, 1:4, 2:5, 3:6}
 };
-const basicAppearance = [sage];
-const outfits = [basicAppearance, ...Object.values(appearances).flatMap(Object.values)];
+characters.onload = () => {
+  for (let row = 0; row < 7; row++) lighting.warm(row);
+  draw();
+};
+characters.src = '/characters.png';
 
 if (!wall) {
   for (const option of document.querySelectorAll('[data-hair]')) {
@@ -774,7 +758,7 @@ const spriteSize = 32;
 function crowdMarkers(players, positions, focusId, w, h, top, focusColor, hideDetails) {
   // Ignore transparent margins of the 32px sprite when reserving space.
   const bottom = h-46;
-  const cellHeight = hideDetails ? 32 : wall ? 56 : 46;
+  const cellHeight = hideDetails ? 34 : wall ? 58 : 48;
   const offset = hideDetails ? 0 : wall ? 11 : 6;
   const visible = players.filter(p=>{
     const {x,y} = positions.get(p.id);
@@ -783,8 +767,8 @@ function crowdMarkers(players, positions, focusId, w, h, top, focusColor, hideDe
   const primary = !wall && visible.find(p=>p.id===focusId);
   const taken = [];
   const rows = Math.max(1,Math.floor((bottom-top)/cellHeight));
-  const cellWidth = hideDetails ? 32 : wall ?
-    Math.min(96,Math.floor(w/Math.ceil(visible.length/rows))) : 32;
+  const cellWidth = hideDetails ? 34 : wall ?
+    Math.min(96,Math.floor(w/Math.ceil(visible.length/rows))) : 34;
   const cols = Math.max(1,Math.floor(w/Math.max(1,cellWidth)));
   const width = w/cols, height = (bottom-top)/rows;
   const slots = new Uint8Array(cols*rows);
@@ -796,8 +780,8 @@ function crowdMarkers(players, positions, focusId, w, h, top, focusColor, hideDe
     const half = Math.min(w/2-4,ctx.measureText(name).width/2+6);
     markers.set(primary.id,{x,y,name,half,color:focusColor});
     // Reserve space for the arrow even when all labels are hidden.
-    taken.push(hideDetails ? {x,y:y-5,half:16,radius:21} :
-      {x,y:y-12,half:Math.max(spriteSize/2,half),radius:34});
+    taken.push(hideDetails ? {x,y:y-5,half:17,radius:22} :
+      {x,y:y-12,half:Math.max(spriteSize/2+1,half),radius:34});
   }
   const overlaps = (x,y,ignore) => taken.some(b => b!==ignore &&
     Math.abs(b.x-x)<b.half+cellWidth/2 && Math.abs(b.y-(y-offset))<b.radius+cellHeight/2);
@@ -873,13 +857,13 @@ function drawMarker(p, mark, color, r) {
     const title = p.nickname && width>=60 ? p.nickname+' #'+p.id : '#'+p.id;
     ctx.fillStyle='#081324ed';
     ctx.beginPath();
-    ctx.roundRect(x-width/2,y-38,width,22,4);
+    ctx.roundRect(x-width/2,y-39,width,22,4);
     ctx.fill();
     ctx.font='bold 13px sans-serif';
     ctx.fillStyle='#f1f7ff';
-    ctx.fillText(title,x,y-29,width-6);
+    ctx.fillText(title,x,y-30,width-6);
     ctx.fillStyle=color;
-    ctx.fillRect(x-width/2+2,y-21,(width-4)*p.hp/rules.maxHp,3);
+    ctx.fillRect(x-width/2+2,y-22,(width-4)*p.hp/rules.maxHp,3);
     return;
   }
   const primary=!!name;
@@ -888,9 +872,9 @@ function drawMarker(p, mark, color, r) {
     ctx.fillRect(x+8,y-13,4,4);
   }
   const bar=primary ? 32 : 22;
-  const barY=primary ? y+r : y-19;
+  const barY=primary ? y+r+1 : y-20;
   ctx.fillStyle='#081324ee';
-  const labelY=primary ? y-r-17 : y-24;
+  const labelY=primary ? y-r-17 : y-25;
   const radius=half || 12;
   ctx.beginPath();
   ctx.roundRect(x-radius,labelY-(primary?10:6),radius*2,primary?20:12,3);
@@ -1080,13 +1064,11 @@ function draw() {
     }
     if (!impact?.flash && (p.hidden??(p.mode === 'evade'))) ctx.globalAlpha = 0.45;
     const styles = appearances[p.augment];
-    const selected = styles?.[p.hair] ?? styles?.[0] ?? basicAppearance;
-    const layers = selected.every(loaded) ? selected :
-      styles && loaded(styles[0][0]) ? styles[0] : basicAppearance;
-    if (loaded(layers[0])) {
+    if (characters.naturalWidth) {
+      const row = styles?.[p.hair] ?? styles?.[0] ?? 0;
       ctx.imageSmoothingEnabled = false;
       const size = Math.round(r * 2);
-      lighting.sprite(ctx, layers, impact?.pose ?? p.walkFrame ?? 0, world.get(p.id),
+      lighting.sprite(ctx, row, impact?.pose ?? p.walkFrame ?? 0, world.get(p.id),
         Math.round(x-r), Math.round(y-r), size, impact?.flash);
     } else {
       ctx.beginPath(); ctx.arc(x,y,r,0,2*Math.PI); ctx.fillStyle = impact?.flash === 1 ? '#8de5ff' : impact?.flash ? '#fff' : color; ctx.fill();
@@ -1284,10 +1266,9 @@ function showLoadout(state) {
   if (options.dataset.sect !== focus.augment) {
     options.dataset.sect = focus.augment;
     for (const option of options.children) {
-      const layers = editable[option.dataset.hair];
-      option.hidden = !layers;
-      if (layers) option.firstElementChild.style.backgroundImage =
-        [...layers].reverse().map(layer => 'url("' + layer.src + '")').join(',');
+      const row = editable[option.dataset.hair];
+      option.hidden = row === undefined;
+      if (!option.hidden) option.firstElementChild.style.backgroundPositionY = (row / 6 * 100) + '%';
     }
   }
   for (const option of options.children)

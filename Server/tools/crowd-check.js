@@ -15,7 +15,7 @@ try {
   await wall.goto(game.screen.replace('ws:', 'http:').replace('/screen','/'));
   await phone.goto(game.url);
   for (const page of [wall,phone]) {
-    await page.waitForFunction(()=>frame?.phase==='waiting' && sage.naturalWidth && sorim.naturalWidth);
+    await page.waitForFunction(()=>frame?.phase==='waiting' && characters.naturalWidth);
     await page.evaluate(()=>{stopped=true; ws.onmessage=null;});
   }
   const match = new Match({fullRoster:true});
@@ -60,7 +60,7 @@ try {
       return {sprites:boxes.length-tags-bars,collisions,outside,sizes:[...sizes],tags,bars};
     },state);
     if (name) await page.screenshot({path:'../Logs/'+name+'.png'});
-    assert.deepEqual(result,{sprites:expected,collisions:0,outside:0,sizes:['32,32,32,32'],tags:details,bars:details});
+    assert.deepEqual(result,{sprites:expected,collisions:0,outside:0,sizes:['34,34,34,34'],tags:details,bars:details});
   }
 
   for (const [width,height] of [[1366,768],[1280,720],[1920,1080],[761,560],[375,800],[320,568]]) {
