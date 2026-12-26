@@ -405,6 +405,9 @@ namespace Hyunja
             for (int i = accents.Count - 1; i >= 0; i--)
                 if (now - accents[i].start >= Lifetime(accents[i].accent)) accents.RemoveAt(i);
 
+            for (int i = damageLabels.Count - 1; i >= 0; i--)
+                if (now - damageLabels[i].start >= .5) damageLabels.RemoveAt(i);
+
             connected = feed.Read(out string greeting, out string frame);
             if (!connected)
             {
@@ -524,6 +527,7 @@ namespace Hyunja
             contacts.Clear();
             sprayOrigins.Clear();
             accents.Clear();
+            damageLabels.Clear();
             motions.Clear();
             facingRight.Clear();
         }
@@ -632,6 +636,8 @@ namespace Hyunja
                     if (cue.tick > state.tick && cue.tick >= next.tick - 1 && cue.tick <= next.tick)
                         AddAccent(cue, next, now);
 
+            CollectDamage(next, now);
+
             // Older bits describe the preceding tick. Never replay it on overlapping snapshots.
             foreach (var previous in state.players)
             {
@@ -667,6 +673,74 @@ namespace Hyunja
         }
 
         // Higher entries win when a crowd produces more contacts than can be read.
+        // Keep numbers independent of the much shorter sparks and their display cap.
+        readonly List<(int target, Vector2 point, string label, Color color, int lane, double start)> damageLabels = new();
+        readonly Dictionary<(int tick, int owner, int target), (int loss, int logged, bool strong, bool poison, Vector2 point)> damageGroups = new();
+
+        void CollectDamage(BattleState next, double now)
+        {
+            damageGroups.Clear();
+            foreach (var cue in next.feedback ?? Array.Empty<CombatFeedback>())
+            {
+                if (cue.tick <= state.tick || cue.tick < next.tick - 1 || cue.tick > next.tick ||
+                    cue.target == 0 || cue.value <= 0) continue;
+                if (cue.kind is not ("hit" or "H01" or "H03" or "H04" or "H09" or "H10" or "H13" or "H14"
+                    or "HU1" or "HU2" or "HU3" or "S04" or "S05" or "S11" or "SU1"
+                    or "poison" or "T04" or "T05" or "TU3")) continue;
+                var key = (cue.tick, cue.owner, cue.target);
+                damageGroups.TryGetValue(key, out var group);
+                group.loss += cue.value;
+                group.strong |= cue.kind is "H04" or "H09" or "HU1" or "HU2" or "HU3" or "SU1" or "TU3";
+                group.poison |= cue.kind is "poison" or "T04" or "T05";
+                group.point = ScreenPoint(cue.x, cue.y);
+                damageGroups[key] = group;
+            }
+            foreach (var hit in next.hits)
+            {
+                if (hit.tick <= state.tick || hit.tick < next.tick - 1 || hit.tick > next.tick || hit.damage <= 0) continue;
+                var key = (hit.tick, hit.from, hit.to);
+                damageGroups.TryGetValue(key, out var group);
+                if (group.loss == 0)
+                {
+                    if (!fighters.TryGetValue(hit.to, out var victim)) continue;
+                    group.point = ScreenPoint(victim.x, victim.y);
+                }
+                group.logged += hit.damage;
+                damageGroups[key] = group;
+            }
+            foreach (var pair in damageGroups)
+            {
+                var group = pair.Value;
+                int amount = Math.Max(group.loss, group.logged);
+                if (!group.strong && amount < 20) continue;
+                int target = pair.Key.target;
+                int lane = 0;
+                foreach (var label in damageLabels)
+                    if (label.target == target) lane = (label.lane + 1) % 4;
+                if (damageLabels.Count >= 32) damageLabels.RemoveAt(0);
+                var color = group.poison ? new Color(.85f,.59f,1f) : Gold;
+                damageLabels.Add((target, group.point, $"−{amount}", color, lane, now));
+            }
+        }
+
+        void DrawDamage(bool dense)
+        {
+            double now = Time.unscaledTimeAsDouble;
+            foreach (var item in damageLabels)
+            {
+                float t = Mathf.Clamp01((float)(now - item.start) * 2);
+                var point = dense && markers.TryGetValue(item.target, out var marker) ? marker : item.point;
+                float x = Mathf.Clamp(point.x + (item.lane % 2 == 0 ? 24 : -24), 110, 986);
+                float y = Mathf.Clamp(point.y - 61 - 34*t*(2-t) - 22*(item.lane/2), 215, 767);
+                int size = Mathf.RoundToInt(19 + 8*Mathf.Max(0, 1-4*t));
+                float alpha = 1-t*t;
+                var color = item.color;
+                color.a = alpha;
+                Label(x-39, y+2, 82, item.label, size, new Color(0,0,0,alpha), TextAnchor.MiddleCenter);
+                Label(x-41, y, 82, item.label, size, color, TextAnchor.MiddleCenter);
+            }
+        }
+
         enum Accent { None, Stack, Step, Contact, Heal, Mark, Ward, Wave, Cut, Punch, Burst, Ultimate, Kill }
 
         static double Lifetime(Accent accent) => accent switch
@@ -1774,6 +1848,7 @@ namespace Hyunja
                 else
                     FighterLabel(p, x, y, mode, color);
             }
+            DrawDamage(dense);
             Label(520, 162, 240, state.phase == "selection" ? $"선택 확정 {state.picked}명" : $"문파 {augmented}명", 17, Gold);
             if (state.phase == "finished") DrawResult();
             DrawInvite();

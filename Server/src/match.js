@@ -5,7 +5,7 @@ import {
 } from './combat.js';
 
 import * as fx from './effects.js';
-import {landed,finishFeedback,personalFeedback,gauge} from './feedback.js';
+import {note,landed,finishFeedback,personalFeedback,gauge} from './feedback.js';
 import { Hazards, applyHazardPushes, inSight } from './hazards.js';
 
 // Distances are in world units. All simulation time is counted in server ticks.
@@ -225,13 +225,16 @@ export class Match {
       const hit={id:++this.event,tick:this.tick,from:p.id,to:target.id,damage:loss,hp:target.hp};
       this.tickHits.push(hit);this.hits.push(hit);
     }
-    for(const p of this.players)finishFeedback(p);
     // Credit each lethal hit only after simultaneous attacks and counter collisions.
     // A mutual elimination still counts as two kills, but never revives a fighter.
     for (const killer of killers) {
       killer.kills++;
-      if (killer.hp) killer.hp = Math.min(killer.maxHp, killer.hp + Math.floor(killer.maxHp / 2));
+      if (!killer.hp) continue;
+      const restored = Math.min(killer.maxHp - killer.hp, Math.floor(killer.maxHp / 2));
+      killer.hp += restored;
+      if (restored) note(killer,'heal',killer,restored);
     }
+    for(const p of this.players)finishFeedback(p);
     applyPushes(pushes);
     applyHazardPushes(attacks,RULES);
     this.hazards.prune(this.tick);

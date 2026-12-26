@@ -17,16 +17,25 @@ globalThis.createBattleFeedback = function createBattleFeedback(ctx,wall) {
     T14:'무효',T15:'봉독',TU3:'만천화우',hit:'명중',kill:'처치',guard:'흡수',mark:'표식',charge:'축적',
     stack:'중독',poison:'독 폭발',counter:'반격',evade:'무효'
   };
-  const active=[],origins=new Map();
+  const strong=new Set(['H04','H09','HU1','HU2','HU3','SU1','TU3']);
+  const popups=[],active=[],origins=new Map();
   let message=null;
   function reset(){
     active.length=0;
+    popups.length=0;
     origins.clear();
     message=null;
   }
   function announce(text,color,start,rank){
     if(!wall&&(!message||message.until<=start||message.rank<=rank))
       message={text,color,rank,until:start+(rank>3?650:410)};
+  }
+  // Numbers outlive the impact sparks. Alternate sides and heights on rapid hits.
+  function popup(e,start,label,color,big=false){
+    const prior=popups.findLast(p=>p.target===e.target&&start-p.start<500);
+    const lane=prior?(prior.lane+1)%4:0;
+    if(popups.length>=32)popups.shift();
+    popups.push({target:e.target,x:e.x,y:e.y,start,label,color,big,lane});
   }
   function collect(state,prev,now,tickMs){
     const people=new Map(state.players.map(p=>[p.id,p]));
@@ -58,15 +67,19 @@ globalThis.createBattleFeedback = function createBattleFeedback(ctx,wall) {
         const last=grouped.get(key);
         if(last){
           last.value+=value;
+          last.big ||= strong.has(kind);
+          last.venom ||= poison.has(kind);
           if(kind==='H10')last.echo=true;
           if(kind==='H09')last.charge=true;
           if(last.kind==='hit')last.kind=kind;
-        }else grouped.set(key,{...e,color,start,impact:true});
+        }else grouped.set(key,{...e,color,start,impact:true,big:strong.has(kind),venom:poison.has(kind)});
         continue;
       }
       if(kind==='kill'&&owner===focus)kills++;
       if(kind==='SU3'&&wall)continue;
       if(owner===focus&&kind!=='kill'){
+        if(value&&heal.has(kind))popup(e,start,'+'+value,mint);
+        if(value&&kind==='guard')popup(e,start,'흡수 '+value,ice);
         if(heal.has(kind))announce('회복 +'+value,mint,now,1);
         else if(kind==='guard')announce('흡수 '+value,ice,now,3);
         else if(kind==='charge')announce('차력 '+value+'/3',fire,now,2);
@@ -80,8 +93,30 @@ globalThis.createBattleFeedback = function createBattleFeedback(ctx,wall) {
       }
       active.push({...e,color,start});
     }
+    // The hit log overlaps feedback, but also contains hazards and basic attacks.
+    // Each stream can be truncated separately. Never add the two totals together.
+    for(const h of state.hits||[]){
+      if(!fresh(h.tick)||!h.damage||(!wall&&h.from!==focus&&h.to!==focus))continue;
+      const key=h.tick+':'+h.from+':'+h.to;
+      let row=grouped.get(key);
+      if(!row){
+        const target=people.get(h.to)||prev.players?.find(p=>p.id===h.to);
+        if(!target)continue;
+        row={owner:h.from,target:h.to,x:target.x,y:target.y,kind:'hit',value:0,start:now};
+        grouped.set(key,row);
+      }
+      row.logged=(row.logged||0)+h.damage;
+    }
     let best;
     for(const e of grouped.values()){
+      const amount=Math.max(e.value,e.logged||0);
+      const big=e.big||amount>=20;
+      const received=e.target===focus;
+      if(wall?big:received||e.owner===focus){
+        const color=e.venom?'#d89bff':received?'#ff6069':big?gold:'#fff';
+        popup(e,e.start,(received&&e.venom?'독 ':'')+'−'+amount,color,big);
+      }
+      if(!e.impact)continue;
       active.push(e);
       if(e.owner===focus&&(!best||e.value>best.value))best=e;
     }
@@ -91,7 +126,7 @@ globalThis.createBattleFeedback = function createBattleFeedback(ctx,wall) {
       announce(title+'  '+(victims>1?victims+'명':best.value),tint,now,3);
     }
     kills=Math.max(kills,(state.kills||0)-(prev.kills||0));
-    if(kills)announce((best?.kind==='TU3'?'만천화우 · ':'')+(kills>1?kills+'명 ':'')+'처치',gold,now,5);
+    if(kills)announce((victims>1?victims+'명 명중 · ':'')+(best?.kind==='TU3'?'만천화우 · ':'')+(kills>1?kills+'명 ':'')+'처치',gold,now,5);
     // Prefer death locations and high-impact contacts in a packed arena.
     if(active.length>48){
       const weight=e=>e.kind==='kill'?4:e.kind==='T13'?3:e.impact?2:1;
@@ -154,10 +189,6 @@ globalThis.createBattleFeedback = function createBattleFeedback(ctx,wall) {
           const d=r*(1+t*.5);
           line({x:x-d,y:y+d*.55},{x:x+d,y:y-d*.55},e.echo?'#ffbae2':'#fff4a0',3);
         }
-        if(owner===focus?.id&&!dense&&value>=12){
-          const side=from&&x<from.x?-1:1;
-          text('−'+value,x+side*(r+18),y-r+5-8*t,color,12+power);
-        }
       }else if(kind==='kill'){
         ring(x,y,r*(.6+t*1.3),gold,2);
         if(owner===focus?.id)text('처치',x,y-14*t,gold,14);
@@ -170,11 +201,28 @@ globalThis.createBattleFeedback = function createBattleFeedback(ctx,wall) {
         ring(fixed.x,fixed.y,range*scale*(1-(1-t)**3),color,2);
       }else if(['H08','S14','H15','T13'].includes(kind)){
         if(from)line(fixed,from,color,2);
-      }else if(heal.has(kind)){
-        if(!dense||owner===focus?.id)text('+'+value,x+r+5,y-12*t,mint,13);
-      }else{
+      }else if(!heal.has(kind)){
         ring(x,y,r*(.9+.35*t),['guard','S07','evade','T14'].includes(kind)?ice:color,2.5);
       }
+    }
+    const width=ctx.canvas.clientWidth,height=ctx.canvas.clientHeight;
+    for(let i=0;i<popups.length;){
+      const p=popups[i],t=(now-p.start)/500;
+      if(t>=1){popups.splice(i,1);continue;}
+      i++;
+      if(t<0)continue;
+      const point=markers?.get(p.target)||positions.get(p.target)||{x:ox+p.x*scale,y:oy+p.y*scale};
+      const side=p.lane%2?-1:1;
+      if(point.x<0||point.x>width||point.y<0||point.y>height)continue;
+      const offset=r+9+6*t;
+      const x=Math.max(26,Math.min(width-26,point.x+side*offset));
+      const gap=r+43+22*(p.lane>>1);
+      // Keep an upper-edge label on the same side for its entire flight.
+      p.below ??= point.y-gap-32<(wall?16:64);
+      const y=point.y+(p.below?gap+32:-gap)-32*t*(2-t);
+      ctx.globalAlpha=1-t*t;
+      const size=(p.big?20:15)*(1+.42*Math.max(0,1-4*t));
+      text(p.label,x,y,p.color,Math.round(size));
     }
     ctx.restore();
   }
@@ -245,5 +293,5 @@ globalThis.createBattleFeedback = function createBattleFeedback(ctx,wall) {
     });
     ctx.restore();
   }
-  return {reset,collect,world,status,origins,get active(){return active.length>0;}};
+  return {reset,collect,world,status,origins,get active(){return active.length>0||popups.length>0;}};
 };

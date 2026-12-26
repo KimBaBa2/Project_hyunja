@@ -54,7 +54,7 @@ try{
       const initial=capture(170).slice();
       now=200;
       update(after);
-      const repeated=capture(570);
+      const repeated=capture(660);
       ctx.fillText=original;
       // Paint the same immutable frame pair again for the screenshot.
       now=0;frame=null;update(before);now=100;update(after);now=170;draw();
@@ -73,6 +73,45 @@ try{
   await sample('poison',replay('T02 T04 T07 T12 T13 TU1',[48,49]),[/오독 폭발  72/,/−72/],/독 4\/5/);
   await sample('wait',replay('S02 S05 S07 S11 S13 SU1',[1,2],'guard'),[/연권 · 공격 대기/],/명중|−[0-9]/);
   await sample('finish',replay('S02 S05 S07 S11 S13 SU1',[61,62],'guard'),[],/연권|명중|−[0-9]/);
+  const frames=replay('S02 S05 S07 S11 S13 SU1',[7,8]);
+  const state=frames[1];
+  const hit=(owner,target,kind,value)=>({owner,target,kind,value,tick:8,x:500,y:450});
+  state.feedback=[hit(1,2,'hit',5),hit(2,1,'hit',7),hit(1,1,'guard',9),hit(1,1,'heal',4)];
+  state.hits=[{id:1,tick:8,from:1,to:2,damage:5,hp:261},{id:2,tick:8,from:3,to:2,damage:30,hp:231}];
+  await sample('exchange',frames,[/−5/,/−7/,/흡수 9/,/\+4/],/−30|−10|−5.*−5/);
+  state.feedback=[hit(2,1,'poison',21)];
+  state.hits=[];
+  await sample('incoming-poison',frames,[/독 −21/]);
+  state.feedback=[hit(1,1,'guard',12)];
+  await sample('shield',frames,[/흡수 12/],/−[0-9]/);
+  // Exercise the same canvas renderer with the public screen's unfiltered events.
+  const wall=await page.evaluate(()=>{
+    const canvas=document.createElement('canvas');
+    canvas.width=640;
+    canvas.height=400;
+    canvas.style.cssText='width:640px;height:400px;max-width:none';
+    document.body.append(canvas);
+    const context=canvas.getContext('2d');
+    const feedback=createBattleFeedback(context,true);
+    const event=(target,kind,value)=>({owner:1,target,kind,value,tick:8,x:target*80,y:230});
+    const state={tick:8,players:[],feedback:[event(2,'hit',19),event(3,'hit',20),event(4,'SU1',6),
+      event(5,'T04',35),event(1,'guard',27),event(0,'hit',149)]};
+    feedback.collect(state,{tick:7},100,50);
+    const output=[];
+    context.fillText=function(value){output.push([value,this.fillStyle]);};
+    function draw(now){
+      output.length=0;
+      feedback.world(now,new Map(),null,0,0,1,16,null,true);
+      return output.slice();
+    }
+    const visible=draw(550);
+    feedback.collect(state,state,560,50);
+    const expired=draw(601);
+    canvas.remove();
+    return {visible,expired};
+  });
+  assert.deepEqual(wall.visible,[['−20','#ffda80'],['−6','#ffda80'],['−35','#d89bff']]);
+  assert.deepEqual(wall.expired,[]);
   assert.deepEqual(errors,[]);
 } finally {
   await browser?.close();
