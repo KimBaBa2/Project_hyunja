@@ -11,7 +11,22 @@
 <body>
   <main class="phone">
     <header><h1>현자 배틀로얄</h1><span id="connection" role="status">연결 중</span></header>
-    <section class="vitals">
+    <section id="lobby" hidden>
+      <div class="lobby-title">
+        <span class="eyebrow" id="stage">참가 대기실</span>
+        <h2 id="countdown" role="status"></h2>
+        <p id="lobbyHint"></p>
+      </div>
+      <div id="profile">
+        <div class="row"><label for="nickname">닉네임</label><span id="nameLength"></span></div>
+        <input id="nickname" type="text" placeholder="닉네임을 입력하면 자동 참가" autocomplete="off" enterkeyhint="next" disabled>
+        <div class="row"><label for="victoryLine">승리 대사 <small>선택</small></label><span id="lineLength"></span></div>
+        <input id="victoryLine" type="text" placeholder="우승하면 모두에게 보여 줄 한마디" autocomplete="off" enterkeyhint="done" disabled>
+        <p id="saveStatus" role="status"></p>
+      </div>
+      <div class="row lobby-total"><span id="joined"></span><span id="editing"></span></div>
+    </section>
+    <section class="vitals" hidden>
       <div class="row"><h2 id="name">현자 배정 중</h2><span id="focusAugment" hidden></span><b id="hp"></b></div>
       <div class="track"><div id="health"></div></div>
     </section>
@@ -22,12 +37,13 @@
       <div id="outcome" hidden role="status">
         <small>경기 종료</small>
         <strong id="winner"></strong>
+        <span id="quote" hidden></span>
         <span id="reason"></span>
       </div>
       <strong id="notice">전장을 불러오는 중</strong>
       <div id="hit"></div>
     </section>
-    <section class="controls">
+    <section class="controls" hidden>
       <div class="row"><h2>전투 전략</h2><b id="current" aria-live="polite"></b></div>
       <div class="actions">
         <button data-mode="attack" disabled>공격<small>접근 · 타격</small></button>
@@ -41,13 +57,15 @@
       <div class="row metrics"><span id="latency">확정 대기 중</span><span id="rate">목표 300 ms 이내</span></div>
     </section>
     <section class="records" hidden>
-      <div class="row"><h2 id="personal"></h2><b id="rank"></b></div>
-      <dl>
-        <div><dt>생존 시간</dt><dd id="duration"></dd></div>
-        <div><dt>준 피해</dt><dd id="dealt"></dd></div>
-        <div><dt>받은 피해</dt><dd id="received"></dd></div>
-        <div><dt>구역 피해</dt><dd id="zoneDamage"></dd></div>
-      </dl>
+      <div id="stats">
+        <div class="row"><h2 id="personal"></h2><b id="rank"></b></div>
+        <dl>
+          <div><dt>생존 시간</dt><dd id="duration"></dd></div>
+          <div><dt>준 피해</dt><dd id="dealt"></dd></div>
+          <div><dt>받은 피해</dt><dd id="received"></dd></div>
+          <div><dt>구역 피해</dt><dd id="zoneDamage"></dd></div>
+        </dl>
+      </div>
       <div id="watch">
         <label for="target" id="watchHint">관전할 현자를 선택하세요</label>
         <select id="target" aria-label="관전 대상" disabled></select>
@@ -55,6 +73,7 @@
     </section>
   </main>
   <dialog id="picker" aria-labelledby="pickerTitle" aria-describedby="pickerHint">
+    <div id="pickerCountdown" role="status" hidden></div>
     <h2 id="pickerTitle">증강 선택</h2>
     <p id="pickerHint">이번 경기에서 사용할 증강을 하나 고르세요.<br>선택 후에는 바꿀 수 없습니다.</p>
     <div id="choices"></div>

@@ -88,6 +88,9 @@ test('wall and phones see one confirmed choice across retries, reconnect and rem
     client.ws.send(JSON.stringify(message));
     assert.equal((await ack).status,status);
   }
+  await request(a,pick('power'),'invalid');
+  assert.equal(await a.profile('하늘'),'saved');
+  assert.equal(await b.profile('구름'),'saved');
   await request(a,{...pick('power'),id:b.id},'invalid');
   await request(a,pick('power'),'applied');
   await request(a,pick('power'),'duplicate');
@@ -97,6 +100,12 @@ test('wall and phones see one confirmed choice across retries, reconnect and rem
   await back.ready;
   assert.equal(back.id,a.id);
   await request(back,pick('haste'),'locked');
+  assert.equal((await back.until(m=>m.registered)).loadout.augment,'power');
+  await wall.start();
+  const spectator = peer(game.url,await ticket(game.url));
+  await spectator.ready;
+  await request(spectator,pick('armor'),'invalid');
+  assert.equal(match.players.length,2);
   const frames = await Promise.all([wall,back,b].map(p=>p.until(m=>m.hits?.some(h=>h.from===a.id))));
   for (const frame of frames) {
     assert.deepEqual(frame.players.map(p=>p.augment),['power','']);
@@ -107,6 +116,7 @@ test('wall and phones see one confirmed choice across retries, reconnect and rem
   assert.equal(await game.restart(),true);
   const next = peer(game.url,await ticket(game.url));
   await next.ready;
-  assert.equal((await next.until(m=>m.type==='state')).players[0].augment,'');
+  assert.equal(await next.profile('하늘'),'saved');
+  assert.equal((await next.until(m=>m.registered)).loadout.augment,'');
   await request(next,pick('armor'),'applied');
 });

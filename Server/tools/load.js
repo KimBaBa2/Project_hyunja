@@ -5,23 +5,23 @@ import assert from 'node:assert/strict';
 import { serve } from '../src/server.js';
 import { peer, ticket } from './peer.js';
 
-const game = await serve({port:0,screenPort:0});
-const screen = peer(game.screen);
-const users = [];
-try {
-  await screen.ready;
-  for (const size of [10,50,100,150]) {
+for (const size of [10,50,100,150]) {
+  const game = await serve({port:0,screenPort:0});
+  const screen = peer(game.screen);
+  try {
+    await screen.ready;
     const start = performance.now();
     const samples = [];
-    const extra = await Promise.all(Array.from({length:size-users.length}, async () => {
+    const users = await Promise.all(Array.from({length:size}, async () => {
       const cookie = await ticket(game.url);
       const client = peer(game.url,cookie);
       await client.ready;
+      assert.equal(await client.profile('모의현자'+client.id),'saved');
       return {cookie,client,seq:0};
     }));
-    users.push(...extra);
     assert.equal(new Set(users.map(p => p.client.id)).size, size);
     await screen.until(m => m.type==='state' && m.count===size);
+    await screen.start();
     for (let round = 0; round < 4; round++) {
       await Promise.all(users.map(async user => {
         const mode = ['evade','attack','guard'][user.seq % 3];
@@ -51,5 +51,5 @@ try {
     console.log({clients:size,acks:samples.length,rejoined:group.length,
       p95_ms:Math.ceil(samples[Math.ceil(.95*samples.length)-1]),max_ms:Math.ceil(samples.at(-1)),
       under300:samples.filter(v=>v<=300).length,elapsed_ms:Math.round(performance.now()-start)});
-  }
-} finally { game.close(); }
+  } finally { game.close(); }
+}

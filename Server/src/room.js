@@ -1,0 +1,115 @@
+import { RULES, nearby } from './match.js';
+
+const countdownMs = RULES.countdownSeconds * 1000;
+
+function clean(value) {
+  return value.toWellFormed().normalize('NFC')
+    .replace(/[\p{Cc}\p{Zl}\p{Zp}\u202a-\u202e\u2066-\u2069]/gu, ' ').trim();
+}
+
+// Each browser owns one membership for the round. Only confirmed members get fighters.
+export class Room {
+  members = new Map();
+  deadline = null;
+  notice = '';
+  nextId = 1;
+  fillBots = false;
+
+  constructor(match) {
+    this.match = match;
+  }
+
+  get waiting() { return !this.started && this.deadline === null; }
+  get started() { return this.match.players.length > 0; }
+  get roster() { return [...this.members.values()].filter(m => m.nickname); }
+
+  enter(token) {
+    let member = this.members.get(token);
+    if (!member) {
+      member = {id:this.waiting ? this.nextId++ : 0, nickname:'', victoryLine:'',
+        watching:0, player:null, loadout:{augment:'', mode:'attack', seq:0}};
+      this.members.set(token, member);
+    }
+    member.online = true;
+    if (member.player) member.player.online = true;
+    return member;
+  }
+
+  leave(member) {
+    member.online = false;
+    if (member.player) member.player.online = false;
+  }
+
+  // Reserve empty slots until the deadline so a bot can never displace a person.
+  fillWithBots() {
+    if (this.waiting && this.match.fullRoster) this.fillBots = true;
+  }
+
+  start(now) {
+    if (!this.waiting || (!this.fillBots && this.roster.length < this.match.required)) return false;
+    this.notice = '';
+    this.deadline = now + countdownMs;
+    return true;
+  }
+
+  save(member, request, now) {
+    if (!member.id || this.started || (this.deadline !== null && now >= this.deadline)) return 'closed';
+    const {nickname, victoryLine} = request;
+    if (typeof nickname !== 'string' || typeof victoryLine !== 'string' ||
+        nickname.length > RULES.nameLimit || victoryLine.length > RULES.lineLimit) return 'invalid';
+    const name = clean(nickname);
+    const hasName = /[^\s\p{Default_Ignorable_Code_Point}]/u.test(name);
+    if (hasName && !member.nickname && this.roster.length >= RULES.capacity) return 'full';
+    member.nickname = hasName ? name : '';
+    member.victoryLine = clean(victoryLine);
+    return 'saved';
+  }
+
+  step(now) {
+    if (this.started) return this.match.step();
+    if (this.deadline === null || now < this.deadline) return;
+    this.deadline = null;
+    const roster = this.roster;
+    if (!this.fillBots && roster.length < this.match.required) {
+      this.notice = '참가자가 ' + this.match.required + '명 미만이라 대기실을 다시 열었습니다.';
+      for (const m of this.members.values()) if (!m.id) m.id = this.nextId++;
+      return;
+    }
+    for (const member of roster) {
+      member.player = this.match.join(member);
+      Object.assign(member.player, member.loadout, {online:member.online});
+    }
+    if (this.fillBots) this.match.fillWithBots(this.nextId);
+  }
+
+  snapshot(now) {
+    const state = this.match.snapshot();
+    const roster = this.started ? null : this.roster;
+    const full = roster?.length === RULES.capacity;
+    let entering = 0, spectators = 0;
+    for (const member of this.members.values()) {
+      if (!member.online || member.nickname) continue;
+      if (member.id && !this.started && !full) entering++;
+      else spectators++;
+    }
+    if (roster) {
+      state.phase = this.waiting ? 'waiting' : 'countdown';
+      state.remaining = this.waiting ? 0 : Math.max(1, Math.ceil((this.deadline - now) / 1000));
+      state.notice = this.notice;
+      state.roster = roster.map(({id, nickname, online}) => ({id, nickname, online}));
+      state.bots = this.fillBots ? RULES.capacity - roster.length : 0;
+      state.count = roster.length + state.bots;
+    }
+    state.canJoin = this.waiting && !full;
+    return {...state, entering, spectators};
+  }
+
+  view(state, member) {
+    const {roster, ...shared} = state;
+    if (roster) return {...shared, editable:!!member.id && (!!member.nickname || roster.length < RULES.capacity),
+      selfId:member.id, loadout:member.nickname ? member.loadout : null,
+      registered:!!member.nickname, watching:0, record:null};
+    const self = member.player || member;
+    return {...nearby(shared, self), selfId:member.player?.id || 0};
+  }
+}
