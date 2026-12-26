@@ -19,7 +19,7 @@ function replay(count, phone) {
   for(let i=0;i<count;i++) {
     const p = match.join({nickname:'현자'+(i+1)});
     p.augment = ['shaolin','hwasan','tang'][i%3];
-    p.hair = p.augment==='hwasan' ? i%4 : p.augment==='shaolin' && i%2===0 ? 2 : 0;
+    p.hair = p.augment==='shaolin' ? (i%2===0 ? 2 : 0) : i%4;
     if (count===4) [p.x,p.y] = [[720,450],[788,450],[650,462],[742,532]][i];
     if (count===150) {
       p.x = 370 + (i%15)*50;
@@ -178,20 +178,20 @@ function checkPixels(state) {
   const cue=kind=>({kind,x:center.x,y:center.y,owner:1,target:1,angle:0,start:state.tick+2,until:state.tick+2+durations[kind]});
   // The two back layers can extend down to the ankles. Check the whole pose,
   // including simultaneous lighting of the selected hair and body.
-  for (let pose=0;pose<6;pose++) {
+  for (const augment of ['hwasan','tang']) for (let pose=0;pose<6;pose++) {
     const shown=[];
     for (let hair=0;hair<4;hair++) {
       const display=lit=>{
         reset();
         paint(s=>{
-          Object.assign(s.players[0],{hair,walkFrame:pose});
+          Object.assign(s.players[0],{augment,hair,walkFrame:pose});
           if (lit) s.cues=[cue('HU3')];
         });
         return sample(1,1,30,30);
       };
       const plain=display(false), lit=display(true);
-      expect(diff(plain,lit)>80,'unlit Hwasan '+hair+' pose '+pose);
-      expect(shown.every(other=>diff(other,plain)>80),'duplicate Hwasan '+hair+' pose '+pose);
+      expect(diff(plain,lit)>80,'unlit '+augment+' '+hair+' pose '+pose);
+      expect(shown.every(other=>diff(other,plain)>80),'duplicate '+augment+' '+hair+' pose '+pose);
       shown.push(plain);
     }
   }
@@ -278,7 +278,7 @@ async function check(page,phone) {
   // also exercise late entry while the client may still be building its cache.
   if (profile) {
     await page.waitForTimeout(500);
-    if (baseline<0) await page.waitForFunction(()=>lighting.frames.size===7);
+    if (baseline<0) await page.waitForFunction(()=>lighting.frames.size===11);
   }
   const firstDrawMs=await page.evaluate(state=>{
     ws.onmessage=null;
@@ -333,20 +333,20 @@ async function check(page,phone) {
   }
   if (baseline < 0) console.log(view,await page.evaluate(checkPixels,state));
   // Same camera and time for all four appearances, deep into the expanded arena.
-  for (let hair=0;hair<4;hair++) {
-    await page.evaluate(({state,hair})=>{
+  for (const augment of ['hwasan','tang']) for (let hair=0;hair<4;hair++) {
+    await page.evaluate(({state,augment,hair})=>{
       for (const p of state.players) {p.x+=315;p.y+=95;}
-      Object.assign(state.players[0],{hair,walkFrame:1});
+      Object.assign(state.players[0],{augment,hair,walkFrame:1});
       frame=null;clock=0;update(state);
       clock=100;
       update({...state,tick:2,cues:[{kind:'HU3',owner:1,x:1035,y:545,start:2,until:14}]});
       clock+=40;draw();
-    },{state,hair});
+    },{state,augment,hair});
     if (phone) {
       const box=await page.locator('#map').boundingBox();
       const clip={x:Math.round(box.x+box.width/2-68),y:Math.round(box.y+box.height/2-99),width:136,height:198};
-      await page.screenshot({path:join(dir,'hwasan-'+hair+'.png'),clip});
-    } else await capture(page,'wall-hwasan-'+hair);
+      await page.screenshot({path:join(dir,augment+'-'+hair+'.png'),clip});
+    } else await capture(page,'wall-'+augment+'-'+hair);
   }
   assert.deepEqual(errors,[]);
 }

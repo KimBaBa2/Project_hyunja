@@ -27,6 +27,10 @@ const pages = new Map([
   ['/Hair_run_hwassan_1_1.png', ['Hair_run_hwassan_1_1.png', 'image/png']],
   ['/Hair_run_hwassan_2_3.png', ['Hair_run_hwassan_2_3.png', 'image/png']],
   ['/Hair_run_hwassan_3_1.png', ['Hair_run_hwassan_3_1.png', 'image/png']],
+  ['/Abata_run_dang_2.png', ['Abata_run_dang_2.png', 'image/png']],
+  ['/Hair_run_dang_1_1.png', ['Hair_run_dang_1_1.png', 'image/png']],
+  ['/Hair_run_dang_2_1.png', ['Hair_run_dang_2_1.png', 'image/png']],
+  ['/Hair_run_dang_3_3.png', ['Hair_run_dang_3_3.png', 'image/png']],
   ['/characters.png', ['characters.png', 'image/png']],
   ['/sage.png', ['sage.png', 'image/png']],
   ['/foot-dust.png', ['foot-dust.png', 'image/png']],
@@ -49,6 +53,8 @@ const pages = new Map([
   const body = readFileSync(new URL('../public/' + file, import.meta.url));
   return [route, [body, mime, '"' + createHash('sha256').update(body).digest('base64url') + '"']];
 }));
+// Bypass the previous seven-row sheet cached by returning clients.
+pages.set('/characters.png?v=11', pages.get('/characters.png'));
 
 function session(req) {
   return /(?:^|; *)hyunja=([a-zA-Z0-9_-]{32})(?:;|$)/.exec(req.headers.cookie || '')?.[1];

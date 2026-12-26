@@ -15,13 +15,15 @@ background.src = '/BG.webp';
 // Atlas rows from the top. Row 0 is the base sage.
 const appearances = {
   shaolin: {0:1, 2:2},
-  hwasan: {0:3, 1:4, 2:5, 3:6}
+  hwasan: {0:3, 1:4, 2:5, 3:6},
+  tang: {0:7, 1:8, 2:9, 3:10}
 };
+const lastAppearanceRow = Math.max(...Object.values(appearances).flatMap(Object.values));
 characters.onload = () => {
-  for (let row = 0; row < 7; row++) lighting.warm(row);
+  for (let row = 0; row <= lastAppearanceRow; row++) lighting.warm(row);
   draw();
 };
-characters.src = '/characters.png';
+characters.src = '/characters.png?v=11';
 
 if (!wall) {
   for (const option of document.querySelectorAll('[data-hair]')) {
@@ -1612,7 +1614,6 @@ function showLoadout(state) {
   label('appearanceTitle', focus.augment ? '문파 · ' + augments.get(focus.augment).name : '문파 선택');
   label('appearanceTime', state.remaining ? '마감 ' + state.remaining + '초' : '');
   label('appearanceHint', !focus.augment ? '선택하지 않으면 인원이 가장 적은 문파로 배정됩니다.' :
-    !editable ? '사천당가는 외형이 고정됩니다.' :
     focus.hair == null ? '머리를 고르지 않으면 무작위로 배정됩니다.' : '이 문파의 외형을 저장했습니다.');
   $('hairOptions').hidden = !editable;
   if (!editable) return;
@@ -1622,7 +1623,7 @@ function showLoadout(state) {
     for (const option of options.children) {
       const row = editable[option.dataset.hair];
       option.hidden = row === undefined;
-      if (!option.hidden) option.firstElementChild.style.backgroundPositionY = (row / 6 * 100) + '%';
+      if (!option.hidden) option.firstElementChild.style.backgroundPositionY = (row / lastAppearanceRow * 100) + '%';
     }
   }
   for (const option of options.children)
