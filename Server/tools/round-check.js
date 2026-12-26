@@ -33,6 +33,7 @@ try {
   const [wall,a,b,c,d] = await Promise.all([page(false),page(),page(),page(),page()]);
   const phones = [a,b,c,d];
   await wall.goto(game.screen.replace('ws:', 'http:').replace('/screen','/'));
+  await wall.click('#openCredits');
   const url = await decode(wall);
   assert.equal(url,game.url);
   for (const [i, phone] of phones.entries()) {
@@ -41,11 +42,29 @@ try {
     await phone.fill('#victoryLine','오늘의 승자 '+(i+1));
     await see(wall,'#roster','참가자'+(i+1));
   }
+  assert.ok(await a.locator('#credits').isHidden());
+  await a.tap('#openCredits');
+  for (const tab of [wall,a]) {
+    const credits = tab.getByRole('dialog',{name:'크레딧'});
+    assert.deepEqual(await credits.locator('h3,p').allTextContents(),
+      ['기획','김효장 이수성','프로그래밍','박민영','아트','오지현 백하은 박진우 신수현']);
+    assert.ok(await credits.evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight));
+  }
+  await a.tap('#credits button');
+  assert.ok(await wall.locator('#credits').isVisible());
+  assert.equal(await a.inputValue('#nickname'),'참가자1');
+  assert.equal(await a.inputValue('#victoryLine'),'오늘의 승자 1');
+  await a.tap('#openCredits');
   const empty = await page(), late = await page();
   await empty.goto(url);
   await see(wall,'#editing','입력 중 1명');
   await wall.click('#start');
   await see(wall,'#join','관전하기');
+  await see(a,'#countdown','게임 시작');
+  for (const tab of [wall,a]) {
+    assert.ok(await tab.locator('#credits').isHidden());
+    assert.ok(await tab.locator('#openCredits').isHidden());
+  }
   await late.goto(url);
   await see(late,'#stage','관전 대기실');
   assert.ok(await late.locator('#nickname').isHidden());
@@ -106,6 +125,11 @@ try {
   assert.equal(a.url(),next);
   await see(a,'#stage','참가 대기실');
   await see(wall,'#joined','참가 확정 4명');
+  for (const tab of [wall,a]) {
+    assert.ok(await tab.locator('#credits').isHidden());
+    await tab.click('#openCredits');
+    await tab.click('#credits button');
+  }
   for (const [i,phone] of phones.entries()) {
     await see(phone,'#saveStatus','참가 확정');
     assert.equal(await phone.inputValue('#nickname'),'참가자'+(i+1));

@@ -16,10 +16,14 @@
     <section class="arena" aria-label="전체 전장">
       <div id="lobby" hidden>
         <div class="lobby-title">
-          <span class="eyebrow">참가 대기실</span>
+          <div class="row">
+            <span class="eyebrow">참가 대기실</span>
+            <button id="openCredits" aria-haspopup="dialog" aria-controls="credits">크레딧</button>
+          </div>
           <h2 id="countdown" role="status"></h2>
           <p id="lobbyHint"></p>
         </div>
+        <dialog id="credits" aria-label="크레딧" closedby="closerequest"></dialog>
         <div class="row lobby-total"><span id="joined"></span><span id="editing"></span></div>
         <ul id="roster" aria-label="참가 확정 명단"></ul>
       </div>
