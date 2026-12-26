@@ -32,6 +32,9 @@ async function listen(server, port) {
 
 export async function serve({port = 8787, screenPort = 8788, publicOrigin, openTunnel, fullRoster = false, match = new Match({fullRoster})} = {}) {
   const allowBots = match.fullRoster && !publicOrigin && !openTunnel;
+  // Only previously issued links can lead to a fresh session. Never forward old sockets.
+  const retired = new Set();
+  const lobbyId = randomBytes(12).toString('hex');
   let key, path, rotating = false;
   let room = new Room(match);
   const connections = new Map();
@@ -42,6 +45,7 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
     const nextKey = randomBytes(12).toString('hex');
     const nextPath = '/join/' + nextKey;
     const image = await QRCode.toBuffer(origin + nextPath, {margin:4, scale:6, errorCorrectionLevel:'M'});
+    if (path) retired.add(path);
     key = nextKey;
     path = nextPath;
     qr = image.toString('base64');
@@ -71,6 +75,10 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
       wsOrigin + "; frame-ancestors 'none'; base-uri 'none'; object-src 'none'");
     res.setHeader('Referrer-Policy', 'no-referrer');
     res.setHeader('X-Content-Type-Options', 'nosniff');
+    if (!screen && qr && req.method === 'GET' && req.headers.host === expectedHost && retired.has(req.url)) {
+      res.writeHead(302, {Location:path}).end();
+      return;
+    }
     const entry = req.url === (screen ? '/' : path);
     let asset;
     if (entry) asset = pages.get(screen ? '/wall' : '/phone');
@@ -147,7 +155,7 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
           catch { return ws.close(1007, 'Bad JSON'); }
           if (request?.type === 'profile') {
             const status = room.save(member, request, performance.now());
-            send(ws, {type:'profileAck', status, registered:!!member.nickname, revision:request.revision});
+            send(ws, {type:'profileAck', status, nickname:member.nickname, registered:!!member.nickname, revision:request.revision});
             return;
           }
           const player = member.player;
@@ -167,7 +175,7 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
           const status = strategy ? match.choose(strategy, request) : 'invalid';
           send(ws, {type:'ack', status, evadeReady:player?.evadeReady, seq:strategy?.seq, mode:strategy?.mode, tick:match.tick});
         });
-        send(ws, {type:'welcome', key, id:member.id, rules:RULES,
+        send(ws, {type:'welcome', key, lobbyId, id:member.id, rules:RULES,
           nickname:member.nickname, victoryLine:member.victoryLine});
         send(ws, room.view(room.snapshot(performance.now()), member));
       });

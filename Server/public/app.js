@@ -345,7 +345,23 @@ function showOutcome(result) {
     '\n탈락 직전 체력   ' + hp + extra);
 }
 
-let revision = 0, lastProfile = '';
+let revision = 0, lastProfile = '', lobbyId;
+const nameKey = 'hyunja.lastNickname';
+
+function rememberName(nickname) {
+  try {
+    if (nickname) localStorage.setItem(nameKey, JSON.stringify({lobbyId,nickname}));
+    else localStorage.removeItem(nameKey);
+  } catch { /* Storage may be disabled. Manual entry still works. */ }
+}
+
+function restoreName() {
+  let profile;
+  try { profile = JSON.parse(localStorage.getItem(nameKey)); } catch { return; }
+  if (!lobbyId || profile?.lobbyId !== lobbyId || typeof profile.nickname !== 'string') return;
+  $('nickname').value = profile.nickname;
+  saveProfile();
+}
 function saved(text, ok = false) {
   label('saveStatus', text);
   $('saveStatus').classList.toggle('saved', ok);
@@ -433,7 +449,7 @@ function showWall(state) {
   if (!state.result) return;
   label('phase', '경기 종료');
   label('summary', state.count + '명 참가');
-  label('note', '다음 경기를 열면 새 QR 코드가 발급됩니다.');
+  label('note', '다음 경기를 열면 참가자가 새 대기실로 이동합니다.');
 }
 
 function showRecord(state, previous) {
@@ -483,6 +499,7 @@ function update(state) {
     document.querySelector('.vitals').hidden = lobby;
   }
   if (lobby) {
+    if (!wall && !previous && state.editable && !state.registered && !$('nickname').value) restoreName();
     showLobby(state);
     label('count', '참가 ' + state.count + ' / ' + rules.capacity + '명');
     showOutcome(null);
@@ -558,6 +575,8 @@ function connect() {
         $('link').href = msg.url;
         label('link', msg.url);
       } else {
+        lobbyId = msg.lobbyId;
+        if (msg.nickname) rememberName(msg.nickname);
         lastProfile = '';
         $('nickname').maxLength = rules.nameLimit;
         $('victoryLine').maxLength = rules.lineLimit;
@@ -569,6 +588,7 @@ function connect() {
       }
     } else if (msg.type === 'profileAck' && msg.revision === revision) {
       if (msg.status === 'saved') {
+        rememberName(msg.nickname);
         const ready = msg.registered;
         saved(ready ? '저장 완료 · 참가 확정' : '저장 완료 · 닉네임을 입력해 주세요', ready);
       } else {
@@ -604,20 +624,29 @@ function connect() {
       $('nickname').disabled = $('victoryLine').disabled = true;
       saved('연결이 끊겼습니다.');
     }
+    if (!wall && event.code === 4003) {
+      stopped = true;
+      location.replace(location.href);
+      return;
+    }
     const reason = {
-      4001:'다른 탭에서 참가 중입니다', 4002:'전장 정원이 찼습니다',
-      4003:'새 경기 QR을 스캔하세요'
+      4001:'다른 탭에서 참가 중입니다', 4002:'전장 정원이 찼습니다'
     }[event.code];
     if (reason) {
       stopped = true;
-      status(event.code === 4003 ? '새 QR로 참가' : '연결 종료');
+      status('연결 종료');
       label('notice', reason);
       if (!wall) saved(reason);
-      if (event.code === 4003 && frame?.result) label('personal',reason);
       return;
     }
     status('다시 연결 중');
     label('notice', attempt > 3 ? '서버와 최신 QR 코드를 확인하세요' : '연결 복구 중');
+    // A sleeping phone can miss the round-change close frame.
+    if (!wall && event.code === 1006) {
+      fetch(location.pathname).then(response => {
+        if (socket === ws && !stopped && response.redirected) location.replace(response.url);
+      }).catch(() => {});
+    }
     reconnect = setTimeout(connect, Math.min(4000, 350 * 2 ** attempt++));
   };
 }

@@ -210,18 +210,19 @@ async function run(game,browser) {
   await capture(display,'result');
   await capture(a,'record');
   await display.locator('#next').click();
-  await display.waitForFunction(()=>frame?.phase==='waiting' && frame.count===0 && frame.required===150);
-  assert.notEqual(await display.locator('#link').getAttribute('href'),url);
-  assert.equal((await fetch(url)).status,404);
+  await display.waitForFunction(()=>frame?.phase==='waiting' && frame.count===2 && frame.required===150);
+  const next = await display.locator('#link').getAttribute('href');
+  assert.notEqual(next,url);
+  assert.equal((await fetch(url)).url,next);
   const roundMs=elapsed();
   // Separate smoke check on the fresh QR. No bots were involved in the measured round.
-  await a.goto(await display.locator('#link').getAttribute('href'));
-  await a.fill('#nickname','시연');
-  await display.waitForFunction(()=>frame?.count===1);
+  await Promise.all([a.waitForURL(next),b.waitForURL(next)]);
+  assert.equal(await a.inputValue('#nickname'),'현자1');
+  assert.equal(await b.inputValue('#nickname'),'현자2');
   await display.locator('#fill').click();
-  await display.waitForFunction(()=>frame?.phase==='waiting' && frame.bots===149);
+  await display.waitForFunction(()=>frame?.phase==='waiting' && frame.bots===148);
   await display.locator('#start').click();
-  await display.waitForFunction(()=>frame?.phase==='countdown' && frame.bots===149);
+  await display.waitForFunction(()=>frame?.phase==='countdown' && frame.bots===148);
   await a.waitForFunction(()=>frame?.phase==='countdown' && frame.count===150);
   await capture(display,'local-demo');
   await display.waitForFunction(()=>frame?.phase==='battle' && frame.players.length===150);

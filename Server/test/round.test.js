@@ -229,7 +229,11 @@ test('four phones, observer reconnect, target loss, result and a clean local-onl
   wall.ws.send(JSON.stringify({type:'next',key}));
   assert.equal((await closed)[0],4003);
   assert.notEqual(game.url,old);
-  assert.equal((await fetch(old)).status,404);
+  const redirect = await fetch(old,{redirect:'manual'});
+  assert.equal(redirect.status,302);
+  assert.equal(redirect.headers.get('location'),new URL(game.url).pathname);
+  assert.equal(redirect.headers.get('set-cookie'),null);
+  assert.equal((await fetch(old)).url,game.url);
   const wall2=peer(game.screen);
   assert.notEqual((await wall2.ready).qr,qr);
   const next=peer(game.url,await ticket(game.url));
