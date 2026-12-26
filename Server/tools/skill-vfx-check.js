@@ -29,6 +29,19 @@ for(let age=0;age<=120;age++){
   }
   if([8,12,16,54,60,63,74,120].includes(age))samples.set(age,structuredClone({...m.snapshot(),spectators:0}));
 }
+// Capture a real HU3 cast, including the first snapshot after landing.
+const blinkMatch=new Match();
+const blade=blinkMatch.join(),enemy=blinkMatch.join();
+Object.assign(blade,{x:600,y:400,augment:'hwasan',cards:['H01','H02','H03','H04','H14','HU3']});
+Object.assign(enemy,{x:690,y:400,augment:'shaolin'});
+blinkMatch.tick=300;
+assert.equal(ultimate(blade,blinkMatch.tick,blinkMatch.players),'applied');
+for(let age=0;age<=12;age++){
+  blinkMatch.tick++;
+  blade.y=400+age*4;
+  prepare(blinkMatch,blinkMatch.players,[]);
+  samples.set(300+age,structuredClone({...blinkMatch.snapshot(),spectators:0}));
+}
 for(const [age,s] of samples) await writeFile(dir+'/'+age+'.json',JSON.stringify(s));
 await writeFile(dir+'/rules.json',JSON.stringify({rules:RULES,url:'local'}));
 const game=await serve({port:0,screenPort:0});
@@ -82,12 +95,66 @@ try{
     assert.equal((await show(63,1,true)).fist,94);
     assert.ok(!('fist' in await show(74)));
     assert.deepEqual(await show(120),{});
+    // Replay the warning disappearing without sending a second cue.
+    const base = samples.get(120);
+    for (const age of [4,7,8,16,24,72,73]) {
+      const tick = base.tick+1+age;
+      const origin = {x:caster.x,y:caster.y,angle:0,start:tick-age};
+      const cues = [];
+      if (age<8) cues.push({...origin,owner:1,target:0,kind:'HU1',until:origin.start+8});
+      if (age<24) cues.push({...origin,owner:2,target:1,kind:'HU2',until:origin.start+24});
+      samples.set(200+age,{...base,phase:'battle',tick,cues});
+    }
+    for (const watching of [false,true]) {
+      const replay = age => show(200+age,1,watching);
+      assert.deepEqual(await replay(4),{ink:4,plum:6});
+      assert.equal((await replay(7)).ink,7);
+      assert.deepEqual(await replay(8),{ink:8,plum:12});
+      assert.equal((await replay(8)).ink,8);
+      assert.deepEqual(await replay(16),{ink:16,plum:24});
+      if (!watching) await page.screenshot({path:dir+'/hua-'+screen+'.png'});
+      assert.deepEqual(await replay(24),{ink:24});
+      assert.deepEqual(await replay(72),{ink:72});
+      assert.deepEqual(await replay(73),{});
+    }
+    for (const watching of [false,true]) {
+      const blink=age=>show(300+age,1,watching);
+      assert.deepEqual(await blink(0),{blink:0});
+      assert.deepEqual(await blink(5),{blink:15});
+      assert.deepEqual(await blink(5),{blink:15});
+      if(!watching) await page.screenshot({path:dir+'/blink-'+screen+'.png'});
+      assert.deepEqual(await blink(11),{blink:33});
+      assert.deepEqual(await blink(12),{});
+    }
+    // Two overlapping casts use independent clocks and centers. One caster
+    // is outside the nearby player list, so only its cue has coordinates.
+    const casts=await page.evaluate(()=>{
+      const draws=[],original=ctx.drawImage;
+      ctx.save();
+      ctx.resetTransform();
+      ctx.drawImage=function(image,x,y,w,h,...rest){
+        if(image===skills.blink.image){
+          const {e,f}=ctx.getTransform();
+          draws.push([y/h*skills.blink.columns+x/w,e,f]);
+        }
+        original.call(this,image,x,y,w,h,...rest);
+      };
+      try {
+        frame.cues=[{kind:'HU3',owner:1,start:frame.tick-2,x:0,y:0},
+                    {kind:'HU3',owner:3,start:frame.tick-6,x:90,y:80}];
+        const positions=new Map([[1,{x:50,y:40}]]);
+        drawSkills(positions,10,10,1,18,false,tickArrived);
+        drawSkills(positions,10,10,1,18,false,tickArrived+600);
+      } finally { ctx.drawImage=original; ctx.restore(); }
+      return draws;
+    });
+    assert.deepEqual(casts,[[6,50,40],[18,100,90]]);
     await page.close();
   }
   // The web sheets are lossless WebP. Read stored pixels through WebGL, because a 2D canvas
   // premultiplies alpha and rounds the two formats differently.
   const compare=await browser.newPage();
-  for(const name of ['Fist','Gold','Mint','Fan','Rain','Wall']){
+  for(const name of ['Fist','Gold','Mint','Fan','Rain','Wall','InkSlash','PlumSeal','PlumBlink']){
     const web=await readFile('public/Skill'+name+'.webp','base64');
     const unity=await readFile('../Assets/Resources/Skill'+name+'.png.bytes','base64');
     const same=await compare.evaluate(async urls=>{
@@ -112,7 +179,7 @@ try{
     assert.ok(same,'Skill'+name+' differs from the Unity sheet');
   }
   assert.deepEqual(errors,[]);
-  console.log('Verified all six sheets, burst/finisher frames, expiry, camera cut, repeated snapshot and Unity pixel parity');
+  console.log('Verified all nine sheets, burst/finisher frames, expiry, camera cut, repeated snapshot and Unity pixel parity');
 }finally{
   await browser?.close();
   game.close();

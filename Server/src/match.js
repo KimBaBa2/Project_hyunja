@@ -311,7 +311,7 @@ export class Match {
   }
 }
 
-const followCaster=new Set(['SU1','SU2','TU1','TU2','TU3']);
+const followCaster=new Set(['HU3','SU1','SU2','TU1','TU2','TU3']);
 const effectRadius={SU1:152,SU1Finish:180,TU1:144,TU2:172.8,TU3:144,TU3Burst:144};
 
 // The server selects the view. Spectating changes only the camera, never the socket owner.

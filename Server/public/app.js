@@ -372,7 +372,11 @@ const damageHits = [
   {stop:70, squash:.23}, {stop:85, squash:.28}
 ];
 
+// The warning expires at frame 8. Keep its fixed origin for the cut and petals.
+const inkSlashes = new Map();
+const inkFrames = 73;
 function resetEffects() {
+  inkSlashes.clear();
   lighting.reset();
   slashes.length = 0;
   impacts.clear();
@@ -506,6 +510,9 @@ function skillSheet(name, width, height, columns) {
   return {image, width, height, columns};
 }
 const skills = {
+  ink:skillSheet('InkSlash',192,96,8),
+  plum:skillSheet('PlumSeal',128,128,6),
+  blink:skillSheet('PlumBlink',176,176,6),
   fist:skillSheet('Fist',160,100,12),
   gold:skillSheet('Gold',64,60,12),
   mint:skillSheet('Mint',64,60,12),
@@ -534,6 +541,11 @@ function drawSkills(positions,ox,oy,scale,r,crowded,now) {
   flurries.clear();
   const tick = frame.tick + (now-tickArrived)/rules.tickMs;
   const alpha = crowded ? 0.46 : 0.88;
+  for (const c of inkSlashes.values()) {
+    const index = Math.floor(tick-c.start);
+    if (index < inkFrames)
+      skillFrame(skills.ink,index,ox+c.x*scale,oy+c.y*scale,162*scale/.82,.1,.5,c.angle,alpha);
+  }
   for (const w of frame.walls || []) {
     const index = Math.floor(tick - (w.until-60));
     if (index < 60) skillFrame(skills.wall,index,ox+w.x*scale,oy+w.y*scale,72*scale/.29,.5,1-32/84,0,alpha);
@@ -544,6 +556,15 @@ function drawSkills(positions,ox,oy,scale,r,crowded,now) {
     const owner = positions.get(c.owner);
     const cx = owner?.x ?? x, cy = owner?.y ?? y;
     switch (c.kind) {
+      case 'HU3':
+        // Three frames per tick. The sheet ends at the landing tick.
+        skillFrame(skills.blink,Math.floor((tick-c.start)*3),cx,cy,240*scale,.5,.5,0,alpha);
+        break;
+      case 'HU2': {
+        const target = positions.get(c.target);
+        if (target) skillFrame(skills.plum,Math.floor(t*30),target.x,target.y,128*scale,.5,.5,0,alpha);
+        break;
+      }
       case 'SU1':
         flurries.set(c.owner,c);
         if (t >= 2.5 && t < 3)
@@ -1075,13 +1096,6 @@ function draw() {
     if(cue.kind==='HU1'){
       ctx.translate(x,y);ctx.rotate(cue.angle*Math.PI/180);
       ctx.strokeRect(0,-21.6*scale,162*scale,43.2*scale);
-    }else if(cue.kind==='HU2'){
-      const target=positions.get(cue.target);
-      if(target){
-        ctx.translate(target.x,target.y);
-        ctx.rotate(Math.floor(frame.tick-cue.start+(now-tickArrived)/rules.tickMs)*2.4);
-        ctx.beginPath();ctx.moveTo(-24*scale,0);ctx.lineTo(24*scale,0);ctx.stroke();
-      }
     }else if(skillRanges[cue.kind]){
       const radius=skillRanges[cue.kind];
       if(denseSkills && cue.owner!==focusId && cue.kind!=='HU3')ctx.globalAlpha=.2;
@@ -1278,7 +1292,7 @@ function draw() {
     ctx.fillText(title + '  ' + seconds.toFixed(1) + '초',w/2,43);
   }
   const moving = frame.players.some(p => world.get(p.id).x !== p.x || world.get(p.id).y !== p.y);
-  const effects = (frame.hazards.length || frame.cues?.length || frame.walls?.length) &&
+  const effects = (inkSlashes.size || frame.hazards.length || frame.cues?.length || frame.walls?.length) &&
     now-tickArrived < (frame.phase==='finished' ? 2000 : 150);
   if ((moving || posing || dust.length || swingWarning || effects || slashes.length || impacts.size || shake || lighting.lights.length) && !animation) {
     animation = requestAnimationFrame(() => {
@@ -1557,6 +1571,14 @@ function update(state) {
   if (previous?.tick !== state.tick) tickArrived = arrived;
   updateEffects(state, arrived);
   lighting.snapshot(previous,state);
+  if (!previous || state.phase !== 'battle' || previous.tick > state.tick ||
+      previous.watching !== state.watching) inkSlashes.clear();
+  if (state.phase === 'battle') {
+    for (const [key,c] of inkSlashes)
+      if (state.tick-c.start >= inkFrames) inkSlashes.delete(key);
+    for (const c of state.cues || [])
+      if (c.kind === 'HU1') inkSlashes.set(c.owner+':'+c.start,c);
+  }
   frame = state;
   const lobby = state.phase === 'waiting' || state.phase === 'countdown';
   if (credits.open && state.phase !== 'waiting') credits.close();
