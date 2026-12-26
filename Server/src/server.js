@@ -1,6 +1,6 @@
 import http from 'node:http';
 import { readFileSync } from 'node:fs';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { WebSocket, WebSocketServer } from 'ws';
 import QRCode from 'qrcode';
@@ -19,7 +19,10 @@ const pages = new Map([
   ['/app.js', ['app.js', 'text/javascript']],
   ['/frame.js', ['frame.js', 'text/javascript']],
   ['/style.css', ['style.css', 'text/css']]
-].map(([route, [file, mime]]) => [route, [readFileSync(new URL('../public/' + file, import.meta.url)), mime]]));
+].map(([route, [file, mime]]) => {
+  const body = readFileSync(new URL('../public/' + file, import.meta.url));
+  return [route, [body, mime, '"' + createHash('sha256').update(body).digest('base64url') + '"']];
+}));
 
 function session(req) {
   return /(?:^|; *)hyunja=([a-zA-Z0-9_-]{32})(?:;|$)/.exec(req.headers.cookie || '')?.[1];
@@ -98,6 +101,17 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
       const secure = origin.startsWith('https:') ? '; Secure' : '';
       res.setHeader('Set-Cookie', 'hyunja=' + randomBytes(24).toString('base64url') +
         '; Path=' + path + '; HttpOnly; SameSite=Lax' + secure);
+    }
+    if (!entry) {
+      // Every round reloads all phones at once. Images are reused without asking,
+      // code is revalidated so an updated server never runs with an old client.
+      res.setHeader('Cache-Control', asset[1].startsWith('image/') ? 'public, max-age=3600' : 'no-cache');
+      res.setHeader('ETag', asset[2]);
+      // A proxy that recompresses the body marks the same tag as weak.
+      if (req.headers['if-none-match']?.replace(/^W\//, '') === asset[2]) {
+        res.writeHead(304).end();
+        return;
+      }
     }
     res.writeHead(200, {'Content-Type': asset[1].startsWith('text/') ? asset[1] + '; charset=utf-8' : asset[1]}).end(asset[0]);
   }

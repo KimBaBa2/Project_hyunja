@@ -107,3 +107,28 @@ test('HTTPS proxy contract uses Secure, HttpOnly and a room-scoped cookie', asyn
   const hello = JSON.parse((await once(ws,'message'))[0]);
   assert.equal(hello.id,1);
 });
+
+test('phones keep images and revalidate code, but never store entry pages or errors', async t => {
+  const game = await start(t);
+  const origin = new URL(game.url).origin;
+  const get = async (url, headers = {}) => {
+    const response = await fetch(url, {headers});
+    return {status:response.status, cache:response.headers.get('cache-control'),
+      etag:response.headers.get('etag'), size:(await response.arrayBuffer()).byteLength};
+  };
+  for (const [file, cache] of [['/BG.webp','public, max-age=3600'], ['/sage.png','public, max-age=3600'],
+    ['/app.js','no-cache'], ['/style.css','no-cache']]) {
+    const first = await get(origin + file);
+    assert.deepEqual([first.status, first.cache], [200, cache]);
+    assert.ok(first.size > 0);
+    for (const tag of [first.etag, 'W/' + first.etag]) {
+      const again = await get(origin + file, {'If-None-Match':tag});
+      assert.deepEqual([again.status, again.cache, again.size], [304, cache, 0]);
+    }
+    assert.equal((await get(origin + file, {'If-None-Match':'"old"'})).status, 200);
+  }
+  const page = await get(game.url);
+  assert.deepEqual([page.status, page.cache, page.etag], [200, 'no-store', null]);
+  const missing = await get(origin + '/missing.png');
+  assert.deepEqual([missing.status, missing.cache], [404, 'no-store']);
+});
