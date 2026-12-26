@@ -181,20 +181,24 @@ function setupAugments() {
 }
 
 const cardCategories = [
-  '공격 기술과 지속 효과', '공격 패시브', '수비 기술',
-  '생존 패시브', '회피 기술', '필살기'
+  {category:'공격 기술과 지속 효과', condition:'두 효과를 함께 획득'},
+  {category:'공격 패시브', condition:'조건을 만족하면 자동 발동'},
+  {category:'수비 기술', condition:'수비로 전환할 때 발동'},
+  {category:'생존 패시브', condition:'조건을 만족하면 자동 발동'},
+  {category:'회피 기술', condition:'회피로 전환할 때 발동'},
+  {category:'필살기', condition:'경기당 한 번 직접 사용'}
 ];
 
 function cardPicker(state,previous) {
   const round=state.round;
   const done=state.cards.length===round;
-  const category=cardCategories[round-1];
+  const {category,condition}=cardCategories[round-1];
   const title=round===6?'필살기':round+'회차 증강';
   if(previous?.round!==round){
     choosing=false;
     $('picker').close();
     label('pickerTitle',category+' 선택');
-    label('pickerHint','10초 뒤 무작위로 한 장이 확정됩니다.');
+    label('pickerCondition',condition);
     $('picker').querySelector('.eyebrow').textContent=round+' / '+cardCategories.length;
     $('choices').replaceChildren(...state.options.map(c=>{
       const button=document.createElement('button');
