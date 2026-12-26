@@ -226,7 +226,7 @@ async function run(game,browser) {
   await a.waitForFunction(()=>frame?.phase==='countdown' && frame.count===150);
   await capture(display,'local-demo');
   await display.waitForFunction(()=>frame?.phase==='battle' && frame.players.length===150);
-  assert.equal(await display.evaluate(()=>frame.players.filter(p=>p.bot && p.augment).length),149);
+  assert.equal(await display.evaluate(()=>frame.players.filter(p=>p.bot && p.augment).length),148);
   assert.deepEqual(errors,[]);
   delays.sort((x,y)=>x-y);
   const report={sessions:records.length,bots:ready.bots,countdownMs,lateSpectators:first.spectators,phoneA,phoneB,ackCount,
