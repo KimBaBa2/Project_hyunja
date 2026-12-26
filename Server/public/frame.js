@@ -16,9 +16,10 @@ const cueKinds = ['HU1','HU2','HU3','SU1','SU2','SU3','TU1','TU2','TU3','SU1Fini
 const tenths = value => Math.round((value ?? 0) * 10);
 
 function encodeFrame({tick, alive, players, hits, swings, cues = [], walls = [], images = []}, self, rules) {
+  const stealthLeft = Math.max(0, (self.stealthReady ?? 0) - tick);
   const view = new DataView(new ArrayBuffer(headerBytes + players.length * playerBytes +
     hits.length * hitBytes + swings.length * swingBytes + cues.length * cueBytes +
-    (walls.length + images.length) * spotBytes + (self.kills ? 1 : 0)));
+    (walls.length + images.length) * spotBytes + (stealthLeft ? 2 : self.kills ? 1 : 0)));
   view.setUint32(0, tick);
   view.setUint8(4, alive);
   view.setUint16(5, self.id);
@@ -89,7 +90,9 @@ function encodeFrame({tick, alive, players, hits, swings, cues = [], walls = [],
     at += spotBytes;
   }
   // Only the owner sees this counter. One optional byte covers all 149 opponents.
-  if (self.kills) view.setUint8(at, self.kills);
+  if (self.kills || stealthLeft) view.setUint8(at++, self.kills ?? 0);
+  // 10 seconds fit in 200 ticks. Keep kills first for older clients.
+  if (stealthLeft) view.setUint8(at, stealthLeft);
   return view.buffer;
 }
 
@@ -139,8 +142,9 @@ function decodeFrame(data, rules, info, names) {
   }
   for (let count = view.getUint8(18); count > 0; count--, at += spotBytes)
     images.push({x:view.getUint16(at), y:view.getUint16(at + 2)});
-  const kills = at < view.byteLength ? view.getUint8(at) : 0;
-  return {...info, type:'state', kills, targetNames:info.targets?.map(id => names[id]),
+  const kills = at < view.byteLength ? view.getUint8(at++) : 0;
+  const stealthLeft = at < view.byteLength ? view.getUint8(at) : 0;
+  return {...info, type:'state', kills, stealthLeft, targetNames:info.targets?.map(id => names[id]),
     tick, alive:view.getUint8(4), players, hits, swings, cues, walls, images};
 }
 

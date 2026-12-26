@@ -63,7 +63,9 @@ test('a repeated evade does not reset stealth or stack multiple entries in one t
   const choose=mode=>m.choose(p,{type:'choose',mode,seq:p.seq+1});
   choose('evade');m.step();
   const end=p.hidden;
-  advance(m,24);
+  advance(m,19);
+  assert.ok(fx.hidden(p));
+  m.step();
   assert.equal(p.mode,'evade');
   assert.equal(fx.hidden(p),false);
   q.target=p;
@@ -71,10 +73,16 @@ test('a repeated evade does not reset stealth or stack multiple entries in one t
   assert.equal(q.target,p);
   m.step();
   assert.equal(p.hidden,end);
+  advance(m,177);
+  q.target=p;
+  choose('guard');choose('evade');m.step();
+  assert.equal(q.target,p);
+  assert.equal(fx.hidden(p),false);
   choose('attack');choose('evade');choose('guard');choose('evade');
   assert.equal(p.pendingSkills.filter(id=>id==='T14').length,1);
   m.step();
   assert.ok(fx.hidden(p));
+  assert.equal(p.hidden,end+200);
 });
 test('02 three attacks, three repeats and three charges stop at nine',()=>{
   const [m,p,q]=setup('hwasan','shaolin');
@@ -214,6 +222,7 @@ test('TU3 burst only follows a resolved cast and stays at the impact position du
       assert.equal(burst.kind,'TU3Burst');
       assert.equal(burst.x,415);
       assert.equal(burst.start,33);
+      assert.equal(p.hidden,53);
       assert.ok(fx.hidden(p));
     }
   }

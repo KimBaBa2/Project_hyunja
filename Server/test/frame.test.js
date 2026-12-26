@@ -21,6 +21,17 @@ test('personal kills use zero or one byte after the last effect, through a full 
   }
 });
 
+test('personal stealth cooldown shares the optional tail with kills', () => {
+  const state = {tick:90, alive:1, players:[], hits:[], swings:[]};
+  for (const kills of [0,149]) for (const left of [0,1,200]) {
+    const data = encodeFrame(state,{id:1,seq:1,kills,stealthReady:90+left},RULES);
+    const view = decodeFrame(data,RULES,{},{});
+    assert.equal(view.stealthLeft,left);
+    assert.equal(view.kills,kills);
+    assert.equal(data.byteLength,19+(left ? 2 : kills ? 1 : 0));
+  }
+});
+
 test('two impact ticks preserve all 16 player bytes, including no-card defaults', () => {
   const players = [];
   for (const previous of [0,1,2]) for (const current of [0,1,2]) {
