@@ -201,6 +201,28 @@ test('a repeated evade does not reset stealth or stack multiple entries in one t
   assert.ok(fx.hidden(p));
   assert.equal(p.hidden,end+200);
 });
+test('H01 deals 12 dash damage before the next sword attack',()=>{
+  const [m,p,q]=setup('hwasan','shaolin');
+  p.cards[0]='H01';
+  fx.transition(p,'attack',m.tick);
+  m.step();
+  assert.equal(q.hp,q.maxHp-12);
+});
+test('H02 shortens the attack interval from six ticks to five at five stacks',()=>{
+  for(const stacks of [4,5]){
+    const [m,p,q]=setup('hwasan','shaolin');
+    Object.assign(p,{ready:0,targetId:q.id,speedStacks:stacks,speedEnd:m.tick+40});
+    m.step();
+    assert.equal(p.ready,m.tick+(stacks===4?6:5));
+  }
+});
+test('H03 deals 5 contact damage while the sword is on cooldown',()=>{
+  const [m,p,q]=setup('hwasan','shaolin');
+  p.cards[0]='H03';
+  q.x=p.x+10;
+  m.step();
+  assert.equal(q.hp,q.maxHp-5);
+});
 test('02 three attacks, three repeats and three charges stop at nine',()=>{
   const [m,p,q]=setup('hwasan','shaolin');
   Object.assign(p,{stored:3,charged:60,echo:60,first:true});
@@ -300,17 +322,28 @@ test('09 poison belongs to its attacker and expires separately',()=>{
   assert.equal(hits.length,1);assert.equal(q.poison.get(v).count,1);
   assert.equal(hits[0][2],26);assert.equal(p.poison.get(v).count,1);
 });
-test('T07 sprays immediately and returns to the guard interval after one second',()=>{
+test('T07 sprays immediately and returns to the guard interval after 12 ticks',()=>{
   const [m,p]=setup('tang','shaolin');
   p.cards[0]='T02';
   m.choose(p,{type:'choose',mode:'guard',seq:1});
   m.step();
   assert.equal(p.sprayed,m.tick);
-  assert.equal(p.fast,m.tick+20);
+  assert.equal(p.fast,m.tick+12);
   assert.equal(p.ready,m.tick+12);
-  advance(m,24);
+  advance(m,12);
   assert.equal(p.sprayed,m.tick);
   assert.equal(p.ready,m.tick+20);
+});
+test('T13 only poisons within 1.8 units and reports the same radius',()=>{
+  const [m,p,edge,outside]=setup('tang','shaolin','shaolin');
+  p.cards[4]='T13';
+  edge.x=p.x+1.8*36;
+  outside.x=edge.x+1;
+  m.choose(p,{type:'choose',mode:'evade',seq:1});
+  m.step();
+  assert.ok(p.poison.has(edge));
+  assert.ok(!p.poison.has(outside));
+  assert.equal(m.snapshot().players[0].reach,64.8);
 });
 test('10 five poison explosions cap healing at nine and transfer once',()=>{
   const [m,p,...rest]=setup('tang',...Array(5).fill('shaolin'));
