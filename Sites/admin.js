@@ -41,12 +41,62 @@ $('passwordForm').onsubmit=e=>{
   $('password').value='';
   request({action:'login',password});
 };
+function clearSecurity() {
+  $('security').open=false;
+  $('security').hidden=true;
+  $('changeForm').reset();
+  $('changeResult').textContent='';
+}
+$('security').ontoggle=()=>{
+  if (!$('security').open) {
+    $('changeForm').reset();
+    $('changeResult').textContent='';
+  }
+};
+$('changeForm').onsubmit=async event=>{
+  event.preventDefault();
+  if (session || !state?.canChangePassword || $('savePassword').disabled) return;
+  const current=$('currentPassword').value, next=$('newPassword').value;
+  const feedback=(text,failed=true)=>{
+    $('changeResult').textContent=text;
+    $('changeResult').classList.toggle('error',failed);
+  };
+  if (next!==$('repeatPassword').value) return feedback('새 비밀번호 두 개가 일치하지 않습니다.');
+  if (next===current) return feedback('현재와 다른 비밀번호를 입력하세요.');
+  if (!next.trim() || [...next].length<15 || new TextEncoder().encode(next).length>128)
+    return feedback('새 비밀번호는 15자 이상, 128바이트 이하로 입력하세요.');
+  const body=JSON.stringify({action:'changePassword',current,next});
+  if(new TextEncoder().encode(body).length>512) return feedback('요청이 너무 깁니다. 새 비밀번호의 길이를 줄여 주세요.');
+  const generation=epoch;
+  $('changeForm').reset();
+  $('savePassword').disabled=true;
+  feedback('변경 중입니다.',false);
+  const uncertain='변경 결과를 확인할 수 없습니다. 새 비밀번호로 로그인이 되는지 확인해 주세요.';
+  try {
+    const result=await fetch('/api/admin',{
+      method:'POST',headers:{'Content-Type':'application/json'},body,
+      redirect:'error',cache:'no-store',signal:AbortSignal.timeout(9000)
+    });
+    if (generation!==epoch || session || !state?.canChangePassword) return;
+    if (result.status===204) feedback('비밀번호를 변경했습니다. 기존 진행자는 새 비밀번호로 다시 로그인하세요.',false);
+    else feedback(({
+      400:'새 비밀번호의 길이와 문자를 확인해 주세요.',
+      401:'소유자 계정으로 다시 로그인하세요.',403:'소유자 계정으로 다시 로그인하세요.',
+      422:'현재 관리자 비밀번호를 확인해 주세요.',
+      429:'요청이 많습니다. 1분 후 다시 시도하세요.',
+      503:'운영 PC의 연결 상태를 확인해 주세요.'
+    })[result.status]||uncertain);
+  } catch {
+    if(generation===epoch && state?.canChangePassword)feedback(uncertain);
+  } finally { $('savePassword').disabled=false; }
+};
 function message(text, error=false) {
   $('message').textContent = text;
   $('message').classList.toggle('error',error);
 }
 function reset(signedIn=false) {
   state = null;
+  clearSecurity();
   dialog.close();
   pending = target = queued = null;
   $('explain').textContent = $('entryCode').textContent = $('hint').textContent = '';
@@ -100,6 +150,8 @@ function display(s) {
   const rosterChanged = !state || state.round !== s.round || state.phase !== s.phase ||
     !!codeFor(state) !== !!codeFor(s) || JSON.stringify(state.roster) !== JSON.stringify(s.roster);
   state = s;
+  if (!session && s.canChangePassword) $('security').hidden=false;
+  else if (!$('security').hidden) clearSecurity();
   $('entryCode').textContent = codeFor(s);
   $('access').hidden = !codeFor(s);
   $('login').hidden = true;

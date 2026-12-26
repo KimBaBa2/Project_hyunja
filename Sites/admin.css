@@ -16,6 +16,12 @@ h2{font-size:1.3rem}
 #message{margin:18px 0;color:#40536a}
 #message:empty{margin:0}
 #message.error{color:#92261d}
+#security{border-top:1px solid #d6c6ad;margin-top:22px;padding-top:14px}
+#security summary{font-weight:700;cursor:pointer;padding:6px 0}
+#security label{margin-top:14px}
+#security p{font-size:.94rem;color:#46546a;margin-top:8px;padding-bottom:0}
+#security #changeResult{font-weight:700;color:#216043}
+#security #changeResult.error{color:#92261d}
 label{font-weight:700;display:block;margin-bottom:8px}
 input{background:white;color:var(--ink);font:inherit;width:100%;border:1px solid #948978;border-radius:4px;padding:10px 14px;min-height:48px}
 .input{position:relative}

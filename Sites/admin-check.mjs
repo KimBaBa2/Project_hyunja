@@ -3,6 +3,9 @@ import {createRequire} from 'node:module';
 import {createServer} from 'node:http';
 import {randomBytes} from 'node:crypto';
 import {once} from 'node:events';
+import {mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import {hostGrant} from '../Server/src/portal.js';
 import {serve} from '../Server/src/server.js';
 import {Match} from '../Server/src/match.js';
@@ -40,6 +43,7 @@ async function exercise(browser,site,game,match,setRole) {
   await login(testPassword);
   await see('phase','개설 대기');
   assert.ok(await page.isVisible('#lock'));
+  assert.ok(await page.isHidden('#security'));
   await page.reload();
   await page.waitForSelector('#password:visible');
   assert.ok(await page.isHidden('#panel'));
@@ -55,12 +59,35 @@ async function exercise(browser,site,game,match,setRole) {
   await page.reload();
   await see('phase','개설 대기');
   assert.ok(await page.isVisible('#logout'));
-  console.log('anonymous login, wrong password, other account, logout, reload, owner OK');
+  await page.click('#security summary');
+  await snap('owner-change');
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  const change=async (current,next,confirm=next)=>{
+    await page.fill('#currentPassword',current);
+    await page.fill('#newPassword',next);
+    await page.fill('#repeatPassword',confirm);
+    await page.click('#savePassword');
+  };
+  const next=randomBytes(24).toString('hex');
+  await change(testPassword,next,'different');
+  await see('changeResult','일치하지');
+  await change('incorrect-test',next);
+  await see('changeResult','현재 관리자 비밀번호');
+  await change(testPassword,next);
+  await see('changeResult','변경했습니다');
+  assert.equal(await page.inputValue('#newPassword'),'');
+  assert.equal(await page.inputValue('#currentPassword'),'');
+  assert.equal(await page.inputValue('#repeatPassword'),'');
+  assert.ok(await page.isVisible('#logout'));
+  console.log('owner-only rotation, confirmation and wrong current password OK');
   setRole(null);
   await page.reload();
   await page.waitForSelector('#password:visible');
   await login(testPassword);
+  await see('message','비밀번호를 확인해 주세요');
+  await login(next);
   await see('phase','개설 대기');
+  assert.ok(await page.isHidden('#security'));
   assert.ok(await page.isHidden('#logout'));
   assert.equal(await page.inputValue('#required'),'150');
   await page.click('[data-n="2"]');
@@ -153,7 +180,8 @@ async function exercise(browser,site,game,match,setRole) {
 async function local() {
   const adminCode=randomBytes(32).toString('hex');
   const match = new Match({fullRoster:true});
-  const game=await serve({port:0,screenPort:0,standby:true,adminCode,match,operators:operators(await verifier(testPassword))});
+  const dir=mkdtempSync(join(tmpdir(),'arena-browser-'));
+  const game=await serve({port:0,screenPort:0,standby:true,adminCode,match,operators:operators(await verifier(testPassword),Date.now,join(dir,'sample.json'))});
   let role;
   const env = {ARENA_OWNER_EMAIL:'owner@example.test',BUCKET:{get:async()=>({json:async()=>({url:'https://admin.trycloudflare.com/join/'+'0'.repeat(24),start:10,expires:Date.now()+30000,mode:'standby',grant:hostGrant(adminCode)})})}};
   const realFetch=globalThis.fetch;
@@ -181,6 +209,7 @@ async function local() {
     server.close();
     await game.close();
     globalThis.fetch=realFetch;
+    rmSync(dir,{recursive:true,force:true});
   }
 }
 if (process.argv[1]?.endsWith('admin-check.mjs')) await local();

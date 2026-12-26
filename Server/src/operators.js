@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import {promisify} from 'node:util';
-import {readFileSync,writeFileSync,renameSync} from 'node:fs';
+import {readFileSync,writeFileSync,renameSync,unlinkSync} from 'node:fs';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 
@@ -20,19 +20,31 @@ export async function verifier(password) {
   return {version:1,salt,hash:(await digest(password,salt)).toString('hex')};
 }
 
+function saveRecord(target,record) {
+  const tmp=target+'.'+crypto.randomBytes(10).toString('hex');
+  writeFileSync(tmp,JSON.stringify(record),{flag:'wx',mode:0o600,flush:true});
+  try { renameSync(tmp,target); }
+  catch (error) {
+    try { unlinkSync(tmp); } catch {}
+    throw error;
+  }
+}
+
 export function loadOperators() {
   if (!process.env.LOCALAPPDATA || typeof crypto.argon2!=='function') return;
   try {
-    return operators(JSON.parse(readFileSync(location(),'utf8')));
+    const path=location();
+    return operators(JSON.parse(readFileSync(path,'utf8')),Date.now,path);
   } catch (err) {
     if (err.code!=='ENOENT') console.warn('진행자 비밀번호 설정을 확인하세요.');
   }
 }
 
-export function operators(config,clock=Date.now) {
+export function operators(config,clock=Date.now,path) {
   if (config?.version!==1 || !/^[a-f0-9]{32}$/.test(config.salt) || !/^[a-f0-9]{64}$/.test(config.hash))
     throw Error('Invalid operator settings.');
-  const expected=Buffer.from(config.hash,'hex');
+  let expected=Buffer.from(config.hash,'hex');
+  let changeFailures=0, changeWindowEnd=0;
   const sessions=new Map();
   const fingerprint=token=>crypto.createHash('sha256').update(token).digest('hex');
   let busy=false, failed=0, windowEnd=0;
@@ -41,6 +53,31 @@ export function operators(config,clock=Date.now) {
     for(const [id,s] of sessions) if(now>=s.idle||now>=s.end) sessions.delete(id);
   }
   return {
+    async changePassword(current,next) {
+      if(!path) return 503;
+      if(typeof current!=='string'||!current||Buffer.byteLength(current)>128 ||
+          typeof next!=='string'||[...next].length<15||Buffer.byteLength(next)>128||
+          !next.trim()||/[\p{Cc}\p{Cs}]/u.test(next)||current===next) return 400;
+      const now=clock();
+      if(now>=changeWindowEnd){changeFailures=0;changeWindowEnd=now+60000;}
+      // Serialize with login so an in-flight verification cannot restore old access.
+      if(busy||changeFailures>=5) return 429;
+      busy=true;
+      try {
+        if(!crypto.timingSafeEqual(await digest(current,config.salt),expected)){
+          changeFailures++;
+          return 422;
+        }
+        const record=await verifier(next);
+        saveRecord(path,record);
+        config=record;
+        expected=Buffer.from(record.hash,'hex');
+        sessions.clear();
+        changeFailures=failed=0;
+        sources.clear();
+        return 204;
+      } finally {busy=false;}
+    },
     async login(password,source) {
       if(typeof password!=='string' || !password || Buffer.byteLength(password)>128) return {status:400};
       const now=clock();
@@ -94,11 +131,7 @@ async function configure() {
       for (const c of chunk) {
         if(c==='\u0003') throw Error('Cancelled');
         if(c==='\r'||c==='\n') {
-          const target=location();
-          const tmp=target+'.'+crypto.randomBytes(10).toString('hex');
-          const record=await verifier(value);
-          writeFileSync(tmp,JSON.stringify(record),{flag:'wx',mode:0o600});
-          renameSync(tmp,target);
+          saveRecord(location(),await verifier(value));
           console.log('Operator verifier stored. Restart the service to apply.');
           return;
         }

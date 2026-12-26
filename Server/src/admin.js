@@ -47,6 +47,13 @@ async function handleHost(req, res, execute, operators) {
     command = JSON.parse(Buffer.concat(chunks).toString('utf8'));
   } catch { return fail(400); }
   const delegate=req.url==='/host-session';
+  if (command?.action==='changePassword') {
+    // Only the authenticated owner relay may change credentials.
+    if (delegate || req.headers['x-arena-session']!==undefined) return fail(403);
+    if (!operators) return fail(503);
+    if (Object.keys(command).length!==3) return fail(400);
+    return fail(await operators.changePassword(command.current,command.next));
+  }
   if (delegate && !operators) return fail(503);
   if (delegate && command?.action==='login') {
     if (Object.keys(command).length!==2) return fail(400);

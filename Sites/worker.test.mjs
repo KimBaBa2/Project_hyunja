@@ -174,6 +174,40 @@ test('password login and session requests can only use the delegated PC endpoint
   assert.equal(calls.length,4);
 });
 
+test('password changes require a verified owner and cannot use operator sessions',async()=>{
+  const site=setup(),grant='ab'.repeat(32);
+  const fields={action:'changePassword',current:'current-test-value',next:'different-test-value'};
+  const session={'X-Arena-Session':'ef'.repeat(32)};
+  assert.equal(await site.put({admin:true,grant}),204);
+  const calls=[];
+  fetch.mock.mockImplementation(async(url,opts)=>{
+    calls.push({url,opts});
+    if(JSON.parse(opts.body).action==='status')return Response.json({round:'1',roster:[],canChangePassword:true});
+    return new Response(null,{status:204});
+  });
+  assert.equal((await site.host(fields,null)).status,401);
+  assert.equal((await site.host({...fields,email:'owner@example.test'},'guest@example.test')).status,403);
+  assert.equal((await site.host(fields,undefined,'https://other.test')).status,403);
+  for (const email of [null,'owner@example.test','visitor@example.test'])
+    assert.equal((await site.host(fields,email,undefined,session)).status,403);
+  assert.equal((await site.host({...fields,current:null})).status,400);
+  assert.equal(calls.length,0);
+  const result=await site.host({...fields,role:'ignored'});
+  assert.equal(result.status,204);
+  assert.equal(result.headers.get('cache-control'),'no-store');
+  assert.equal(calls[0].url,'https://match.trycloudflare.com/host');
+  assert.deepEqual(JSON.parse(calls[0].opts.body),fields);
+  assert.equal(calls[0].opts.headers.Authorization,'Bearer '+grant);
+  assert.equal((await (await site.host({action:'status'})).json()).canChangePassword,true);
+  assert.equal((await (await site.host({action:'status'},null,undefined,session)).json()).canChangePassword,false);
+  for(const code of [400,422,429,503]) {
+    fetch.mock.mockImplementationOnce(async()=>new Response('discard',{status:code}));
+    const res=await site.host(fields);
+    assert.equal(res.status,code);
+    assert.equal(await res.text(),'');
+  }
+});
+
 test('protected announcements require the gate page and never publish the entry code',async()=>{
   const site=setup();
   const protectedMatch={protected:true,admin:true,grant:'ba'.repeat(32)};

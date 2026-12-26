@@ -80,14 +80,22 @@ async function manage(request,env) {
   const {action,round,required,playerId} = input || {};
   const login=action==='login', logout=action==='logout';
   const delegated=login || token!==null;
+  const change=action==='changePassword';
   if (!owner && !delegated) return empty(uid && email ? 403 : 401);
   if (logout && !token) return empty(401);
   const payload = {action};
-  if (login) {
+  if (change) {
+    if (!owner || delegated) return empty(403);
+    for (const name of ['current','next']) {
+      const value=input[name];
+      if (typeof value!=='string' || !value || new TextEncoder().encode(value).length>128) return empty(400);
+      payload[name]=value;
+    }
+  } else if (login) {
     if (token || typeof input.password!=='string' || !input.password || new TextEncoder().encode(input.password).length>128) return empty(400);
     payload.password=input.password;
   } else if (!['status','open','start','next','close','kick','logout'].includes(action)) return empty(400);
-  if (!login && !logout && action !== 'status') {
+  if (!change && !login && !logout && action !== 'status') {
     if (typeof round !== 'string' || !round || round.length>100) return empty(400);
     payload.round = round;
     if (action === 'open' || action === 'next') {
@@ -112,6 +120,7 @@ async function manage(request,env) {
       headers:{'Content-Type':'application/json',Authorization:'Bearer '+match.grant,...extra},
       body:JSON.stringify(payload)
     });
+    if (change) return empty([204,400,422,429,503].includes(upstream.status) ? upstream.status : 502);
     if (logout && upstream.status===204) return empty(204);
     if (delegated && [401,429,503].includes(upstream.status)) return empty(upstream.status);
     if (upstream.status !== 200) return empty([400,409,429].includes(upstream.status) ? upstream.status : 502);
@@ -119,6 +128,7 @@ async function manage(request,env) {
     if (login) return /^[a-f0-9]{64}$/.test(state?.token) ? Response.json({token:state.token},{headers}) : empty(502);
     if (typeof state.round !== 'string' || !Array.isArray(state.roster)) return empty(502);
     if (state.phase === 'standby' || state.phase === 'finished') delete state.entryCode;
+    state.canChangePassword=owner && !delegated;
     return Response.json(state,{headers});
   } catch { return empty(502); }
 }
