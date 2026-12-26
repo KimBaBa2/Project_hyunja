@@ -127,6 +127,8 @@ namespace Hyunja
         BattleState state;
         Texture2D qr, characters, attack, attackStrong, dustSheet, thrust, background;
         Texture2D skillFist, skillGold, skillMint, skillWall, skillFan, skillRain, skillInk, skillPlum, skillPlumBlink;
+        Texture2D qiGuard, qiGuardHit;
+        readonly HashSet<int> qiLabels = new();
         Texture2D veilBack, veilFront, parry, forceStack, forceCombo;
         const int ForceFrames = 33;
         readonly Dictionary<int, double[]> forceMarks = new();
@@ -310,6 +312,8 @@ namespace Hyunja
             skillInk = LoadSheet("SkillInkSlash.png");
             skillPlum = LoadSheet("SkillPlumSeal.png");
             skillPlumBlink = LoadSheet("SkillPlumBlink.png");
+            qiGuard = LoadSheet("SkillQiGuard.png");
+            qiGuardHit = LoadSheet("SkillQiGuardHit.png");
             veilBack = LoadSheet("SkillVeilBack.png");
             veilFront = LoadSheet("SkillVeilFront.png");
             parry = LoadSheet("SkillParry.png");
@@ -341,6 +345,8 @@ namespace Hyunja
             if (skillInk) Destroy(skillInk);
             if (skillPlum) Destroy(skillPlum);
             if (skillPlumBlink) Destroy(skillPlumBlink);
+            if (qiGuard) Destroy(qiGuard);
+            if (qiGuardHit) Destroy(qiGuardHit);
             if (veilBack) Destroy(veilBack);
             if (veilFront) Destroy(veilFront);
             if (parry) Destroy(parry);
@@ -820,24 +826,47 @@ namespace Hyunja
             }
         }
 
-        float ForceGap(Fighter p)
+        float EffectGap(Fighter p)
         {
-            if (p.force > 0) return 16;
+            if (p.force > 0 || qiLabels.Contains(p.id)) return 16;
             foreach (var combo in forceCombos)
                 if (combo.blade.from == p.id) return 16;
             return 0;
         }
 
-        void DrawVeils(bool dense, bool front)
+        void DrawGuards(bool dense, bool front)
         {
+            if (front) qiLabels.Clear();
             float elapsed = (float)(Time.unscaledTimeAsDouble - receivedAt);
             float r = compact ? 16 : 19;
             foreach (var cue in state.cues)
             {
-                if (cue.kind != "H07" && !(front && cue.kind == "H07Parry")) continue;
-                if (!fighters.TryGetValue(cue.owner, out var owner) || owner.hp <= 0) continue;
-                var center = dense ? markers[cue.owner] : ScreenPoint(owner.x, owner.y);
+                if (cue.kind != "H07" && !(front && (cue.kind == "H07Parry" ||
+                    cue.kind == "H12" || cue.kind == "H12Hit"))) continue;
+                if (!fighters.TryGetValue(cue.owner, out var owner)) continue;
+                if (owner.hp <= 0 && cue.kind != "H12Hit") continue;
+                // A lethal overflow removes the crowd marker before the break finishes.
+                var center = ScreenPoint(owner.x, owner.y);
+                if (dense && !markers.TryGetValue(cue.owner, out center))
+                    center = Position(owner)*crowdZoom + crowdOffset + new Vector2(68,215);
                 int i = (int)(((state.tick - cue.start) * room.rules.tickMs * .001f + elapsed) * 30);
+                if (cue.kind == "H12")
+                {
+                    // One 86-frame timeline per blossom count, including the petal fade.
+                    if (i >= 86) continue;
+                    qiLabels.Add(cue.owner);
+                    SkillFrame(qiGuard, 27, 26, (cue.guards-1)*86+i, center, 5*r, .5f, .5f, 0, 1);
+                    continue;
+                }
+                if (cue.kind == "H12Hit")
+                {
+                    // The second half of the sheet bursts when the last point is absorbed.
+                    if (i >= 24) continue;
+                    qiLabels.Add(cue.owner);
+                    SkillFrame(qiGuardHit, 8, 6, cue.guards > 0 ? i : 24+i, center,
+                        5.4f*r, .5f, .5f, cue.angle+180, 1);
+                    continue;
+                }
                 if (cue.kind == "H07Parry")
                 {
                     // The captured burst faces left and meets the attack at the veil's edge.
@@ -1180,17 +1209,18 @@ namespace Hyunja
                 if (option.id == p.augment) augment = option.name;
             text.fontSize = 15;
             float width = text.CalcSize(new GUIContent(tag)).x + 8;
-            float head = y-ForceGap(p);
+            float head = y-EffectGap(p);
+            float feet = y + (qiLabels.Contains(p.id) ? 14 : 0);
             var top = new Rect(Mathf.Clamp(x-width/2, 68, 1028-width), head-67, width, 36);
-            var bottom = new Rect(x-36, y+24, 72, augment.Length == 0 ? 19 : 40);
+            var bottom = new Rect(x-36, feet+24, 72, augment.Length == 0 ? 19 : 40);
             if (LabelFits(top) && LabelFits(bottom))
             {
                 occupied.Add(top);
                 occupied.Add(bottom);
                 BattleText(top.x, head-54, width, tag, 15, Color.white);
                 BattleText(x-40, head-71, 80, p.hp.ToString(), 14, color);
-                BattleText(x-50, y+19, 100, mode, 15, color);
-                if (augment.Length > 0) BattleText(x-38, y+41, 76, augment, 15, Gold);
+                BattleText(x-50, feet+19, 100, mode, 15, color);
+                if (augment.Length > 0) BattleText(x-38, feet+41, 76, augment, 15, Gold);
                 return;
             }
 
@@ -1587,9 +1617,9 @@ namespace Hyunja
                 lighting.DrawShadows();
             }
             DrawForceCombos(dense, crowded ? 16 : 19);
-            DrawVeils(dense, false);
+            DrawGuards(dense, false);
             lighting.DrawBodies();
-            DrawVeils(dense, true);
+            DrawGuards(dense, true);
             DrawAccents(dense);
             occupied.Clear();
             if (!crowded)
@@ -1636,7 +1666,7 @@ namespace Hyunja
                 if (state.alive > DetailLimit) continue;
                 if (crowded && hasAugment)
                     Box(x+r-4, y-r, 5, 5, p.augment == "hwasan" ? Red : p.augment == "shaolin" ? Gold : Mint);
-                float head = y-r-ForceGap(p);
+                float head = y-r-EffectGap(p);
                 Box(x-r-5, head-11, 2*r+10, 7, Navy);
                 Box(x-r-4, head-10, (2*r+8)*p.hp / (float)room.rules.maxHp, 5, color);
                 if (crowded)

@@ -26,9 +26,10 @@ const tenths = value => Math.round((value ?? 0) * 10);
 
 function encodeFrame({tick, alive, players, hits, swings, cues = [], walls = [], images = [], feedback = [], gauge}, self, rules) {
   const stealthLeft = Math.max(0, (self.stealthReady ?? 0) - tick);
-  // H07 follows a visible fighter. Reuse that row instead of retransmitting ID and position.
+  // H07 and H12 follow a visible fighter. Reuse that row instead of retransmitting ID and position.
   let cueSize = 0;
-  for (const c of cues) cueSize += c.kind==='H07' ? 2 : c.kind==='H07Parry' ? 4 : cueBytes;
+  for (const c of cues) cueSize += c.kind==='H07' || c.kind==='H12' ? 2 :
+    c.kind==='H12Hit' ? 3 : c.kind==='H07Parry' ? 4 : cueBytes;
   if (cues.length > 255) throw new RangeError('Too many cues in phone frame');
   // If extended, keep both legacy bytes first. Older pages can still read kills and stealth.
   const extension = feedback.length * feedbackBytes + (gauge ? gaugeBytes : 0);
@@ -88,6 +89,25 @@ function encodeFrame({tick, alive, players, hits, swings, cues = [], walls = [],
     at += swingBytes;
   }
   for (const c of cues) {
+    if (c.kind==='H12' || c.kind==='H12Hit') {
+      const index = players.findIndex(p=>p.id===c.owner);
+      const age = tick - c.start;
+      if (index<0 || index>15) throw new RangeError('Missing Qi Guard owner in phone view');
+      if (c.kind==='H12') {
+        // 001, 4-bit owner, 3-bit blossom count minus one, 6-bit age including fade.
+        if (age<0 || age>63 || c.guards<1 || c.guards>8) throw new RangeError('Invalid Qi Guard');
+        view.setUint16(at, 0x2000 | index << 9 | (c.guards-1) << 6 | age);
+        at += 2;
+      } else {
+        // 0100, 4-bit owner, 4-bit age, 3-bit remaining shield (0 = break), 9-bit direction.
+        if (age<0 || age>15 || c.guards<0 || c.guards>7 || Math.abs(c.angle)>180)
+          throw new RangeError('Invalid Qi Guard hit');
+        view.setUint8(at++, 0x40 | index);
+        view.setUint16(at, age << 12 | c.guards << 9 | (c.angle+180));
+        at += 2;
+      }
+      continue;
+    }
     if (c.kind==='H07' || c.kind==='H07Parry') {
       // 1 bit compact cue, 1 parry, 2 guards remaining, 4 player index (0..15).
       const index = players.findIndex(p=>p.id===c.owner);
@@ -182,6 +202,20 @@ function decodeFrame(data, rules, info, names) {
   const cues = [], walls = [], images = [];
   for (let i = view.getUint8(16); i > 0; i--) {
     const code = view.getUint8(at);
+    if ((code & 0xe0) === 0x20) {
+      const bits = view.getUint16(at);
+      cues.push({kind:'H12', owner:players[bits >> 9 & 15].id,
+        guards:(bits >> 6 & 7)+1, start:tick-(bits & 63)});
+      at += 2;
+      continue;
+    }
+    if ((code & 0xf0) === 0x40) {
+      const bits = view.getUint16(at+1);
+      cues.push({kind:'H12Hit', owner:players[code & 15].id, guards:bits >> 9 & 7,
+        start:tick-(bits >> 12), angle:(bits & 511)-180});
+      at += 3;
+      continue;
+    }
     if (code & 0x80) {
       const parry = code & 0x40;
       const cue = {kind:parry?'H07Parry':'H07', owner:players[code & 15].id,

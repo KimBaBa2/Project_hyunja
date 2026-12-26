@@ -186,7 +186,12 @@ function skill(p,id,list,hits,game){
     }
   }
   if(id===p.cards[2]){
-    if(has(p,'H12'))addShield(p,8,40);
+    if(has(p,'H12')){
+      addShield(p,8,40);
+      // Keep the last blossom count for the graph's 0.85s fade on natural expiry.
+      p.qiGuard={kind:'H12',owner:p.id,start:t,until:p.shieldEnd+17,guards:p.shield};
+      game.cues.push(p.qiGuard);
+    }
     if(has(p,'H10'))p.echo=t+60;
   }
   if(id===p.cards[4]&&p.augment==='tang'&&t>=(p.stealthReady??0)){
@@ -246,7 +251,7 @@ export function prepare(game,list,hits){
     p.now=t;p.walls=game.walls;
     if(!p.cards.length)continue;
     if(t===1)transition(p,p.mode,t);
-    if(p.shieldEnd<=t)p.shield=0;
+    if(p.shieldEnd<=t){p.shield=0;p.qiGuard=null;}
     if(p.comboEnd<=t)p.combo=0;
     if(p.speedEnd<=t)p.speedStacks=0;
     if(has(p,'T15')&&p.hidden>t)for(const stack of p.poison.values())stack.until++;
@@ -372,6 +377,12 @@ export function damage(hit,list,cues){
   const absorbed=Math.min(p.shield,value);
   p.shield-=absorbed;value-=absorbed;
   if(absorbed)note(p,'guard',p,absorbed);
+  if(absorbed && p.qiGuard && t<p.shieldEnd){
+    p.qiGuard.guards=p.shield;
+    if(!p.shield)p.qiGuard.until=t;
+    cues?.push({kind:'H12Hit',owner:p.id,start:t,until:t+16,guards:p.shield,
+      angle:source?Math.round(direction(p,source)*180/Math.PI):180});
+  }
   // Expiry, parry and immunity never count as a successful shield absorption.
   if(absorbed && !value && !(p.impact & 2))p.impact |= 1;
   return type==='execute'&&p.hp-value<=p.maxHp*.05?p.hp:value;

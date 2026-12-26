@@ -140,6 +140,71 @@ test('Sword Veil ignores immunity, poison, expiry and cancellation even when dam
   }
 });
 
+test('H12 separates simultaneous hits and breaks on both exact and excess damage',()=>{
+  for(const last of [3,5]){
+    const [m,p,right,left]=setup('hwasan','shaolin','shaolin');
+    left.x=p.x-36;
+    for(const f of m.players)f.root=m.tick+4; // Hold both impact directions fixed.
+    p.cards[3]='H12';
+    m.choose(p,{type:'choose',mode:'guard',seq:1});
+    m.step();
+    const first=m.snapshot();
+    assert.equal(first.cues[0].guards,8);
+    m.choose(p,{type:'choose',mode:'attack',seq:2});
+    right.extra.push([right,p,1],[right,p,1]);
+    left.extra.push([left,p,3]);
+    m.step();
+    const partial=m.snapshot();
+    assert.deepEqual(partial.cues.map(c=>[c.kind,c.guards,c.angle]),[
+      ['H12',3,undefined],['H12Hit',7,0],['H12Hit',6,0],['H12Hit',3,180]
+    ]);
+    right.extra.push([right,p,last]);
+    m.step();
+    assert.equal(p.hp,300-(last-3));
+    assert.equal(p.shield,0);
+    assert.deepEqual(m.snapshot().cues.map(c=>c.guards),[7,6,3,0]);
+    assert.equal(first.cues[0].guards,8);
+    assert.equal(partial.cues[0].guards,3);
+    advance(m,16);
+    assert.deepEqual(m.snapshot().cues,[]);
+  }
+});
+
+test('H12 keeps the break on a lethal overflow without leaving the ring behind',()=>{
+  const [m,p,q]=setup('hwasan','shaolin');
+  p.cards[3]='H12';
+  p.hp=1;
+  m.choose(p,{type:'choose',mode:'guard',seq:1});
+  q.extra.push([q,p,20]);
+  m.step();
+  assert.equal(p.hp,0);
+  assert.deepEqual(m.snapshot().cues.map(c=>[c.kind,c.guards]),[['H12Hit',0]]);
+});
+
+test('H12 fades with its last blossoms and ignores invulnerability, parries and other shields',()=>{
+  const [m,p,q]=setup('hwasan','shaolin');
+  p.cards[2]='H07';p.cards[3]='H12';
+  m.choose(p,{type:'choose',mode:'guard',seq:1});
+  q.extra.push([q,p,10]);
+  m.step();
+  assert.deepEqual(m.snapshot().cues.map(c=>c.kind),['H12','H07','H07Parry']);
+  p.invulnerable=m.tick+2;
+  q.extra.push([q,p,10]);
+  m.step();
+  assert.equal(p.shield,8);
+  assert.ok(!m.snapshot().cues.some(c=>c.kind==='H12Hit'));
+  m.choose(p,{type:'choose',mode:'attack',seq:2});
+  q.shield=8;q.shieldEnd=m.tick+30;
+  q.extra.push([q,p,5],[p,q,5]);
+  m.step();
+  assert.deepEqual(m.snapshot().cues.filter(c=>c.kind==='H12Hit').map(c=>c.owner),[p.id]);
+  advance(m,38);
+  assert.equal(p.shield,0);
+  assert.deepEqual(m.snapshot().cues.filter(c=>c.kind.startsWith('H12')).map(c=>c.guards),[3]);
+  advance(m,17);
+  assert.deepEqual(m.snapshot().cues,[]);
+});
+
 test('impact history separates shield and damage, merges simultaneous hits, and expires',()=>{
   const [m,p,q]=setup('hwasan','shaolin');
   const strike=(...amounts)=>{

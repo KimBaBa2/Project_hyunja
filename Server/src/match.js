@@ -309,6 +309,11 @@ export class Match {
     // Use current positions even if the caster falls outside a phone's 12 visible neighbours.
     const cues=[];
     for(const c of this.cues){
+      if(c.kind==='H12'){
+        // Copy the mutable blossom count. A broken ring has no natural fade.
+        if(c.until>this.tick && this.players.find(v=>v.id===c.owner).hp)cues.push({...c});
+        continue;
+      }
       if(c.kind==='H07'||c.kind==='H07Parry'){
         const p=this.players.find(v=>v.id===c.owner);
         if(p.hp) cues.push(c.kind==='H07'?{...c,guards:p.parry>this.tick?p.blocks:0}:c);
@@ -371,7 +376,7 @@ export function nearby(state, self) {
   const cues = state.cues.filter(c => {
     if(c.kind==='HU2')return visible.has(c.target);
     if(c.kind==='SU3')return false;
-    if(c.kind==='SU2'||c.kind==='H07'||c.kind==='H07Parry')return visible.has(c.owner);
+    if(c.kind==='SU2'||c.kind==='H07'||c.kind==='H07Parry'||c.kind==='H12'||c.kind==='H12Hit')return visible.has(c.owner);
     const radius=effectRadius[c.kind];
     return radius===undefined || (focus && distance2(c,focus)<=(RULES.sight+radius)**2);
   });
