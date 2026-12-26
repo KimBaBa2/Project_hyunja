@@ -458,7 +458,7 @@ namespace Hyunja
             Label(810, 63, 586, $"참가 확정  {total}명    ·    입력 중  {state.entering}명",
                 24, Mint, TextAnchor.MiddleRight);
             Box(44, 150, 1008, 700, Panel);
-            Label(80, 178, 930, counting ? $"문파 선택 {state.remaining}초 전" : "참가자 명단",
+            Label(80, 178, 930, counting ? $"선택 마감까지 {state.remaining}초" : "참가자 명단",
                 36, counting ? Gold : Color.white);
             string hint = counting ? "신규 참가 마감  ·  닉네임과 승리 대사 입력을 마쳐 주세요." :
                 !string.IsNullOrEmpty(state.notice) ? state.notice :
@@ -485,7 +485,7 @@ namespace Hyunja
             Box(1076, 652, 320, 198, Panel);
             Label(1076, 700, 320, $"관전 {state.spectators}명", 22, Mint, TextAnchor.MiddleCenter);
             Label(1076, 756, 320,
-                state.bots > 0 ? $"봇 {state.bots}명 포함" : counting ? "곧 문파를 선택합니다" : "승리 대사는 선택 사항입니다",
+                state.bots > 0 ? $"봇 {state.bots}명 포함" : counting ? "문파와 외형을 확인하세요" : "휴대폰에서 문파와 외형을 선택하세요",
                 17, Dim, TextAnchor.MiddleCenter);
         }
 
@@ -765,7 +765,7 @@ namespace Hyunja
             string detail = state.bots > 0 ? $"봇 {state.bots}명 포함" : "연결됨";
             Label(875, 63, 520, $"{count}    ·    {detail}", 24, Mint, TextAnchor.MiddleRight);
             Box(44, 150, 1008, 700, Panel);
-            Label(67, 162, 440, state.phase == "custom" ? $"외형 변경 · {state.remaining}초" : state.phase == "selection" ? (state.round == 0 ? "문파 선택" : $"카드 선택 {state.round}/6") + $" · {state.remaining}초" : $"진행 {state.tick * room.rules.tickMs / 1000}초", 17, Dim);
+            Label(67, 162, 440, state.phase == "selection" ? $"카드 선택 {state.round}/6" + $" · {state.remaining}초" : $"진행 {state.tick * room.rules.tickMs / 1000}초", 17, Dim);
             Label(824, 162, 70, "공격", 17, Red);
             Label(900, 162, 70, "수비", 17, Mint);
             Label(976, 162, 70, "회피", 17, Blue);

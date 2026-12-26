@@ -41,8 +41,8 @@ const outfits = [basicAppearance, ...Object.values(appearances).flatMap(Object.v
 if (!wall) {
   for (const option of document.querySelectorAll('[data-hair]')) {
     option.onclick = () => {
-      if (frame?.phase === 'custom' && ws.readyState === WebSocket.OPEN)
-        ws.send(JSON.stringify({type:'custom', hair:Number(option.dataset.hair)}));
+      if (frame?.registered && frame.loadout.augment === $('hairOptions').dataset.sect && ws.readyState === WebSocket.OPEN)
+        ws.send(JSON.stringify({type:'custom', augment:frame.loadout.augment, hair:Number(option.dataset.hair)}));
     };
   }
 }
@@ -95,17 +95,14 @@ function setupAugments() {
   for (const option of rules.augments || []) augments.set(option.id, option);
   if (wall) return;
   choosing = false;
-  $('choices').replaceChildren(...[...augments.values()].map(option => {
+  $('sects').replaceChildren(...[...augments.values()].map(option => {
     const button = document.createElement('button');
     button.dataset.choice = option.id;
     const effect = document.createElement('small');
     effect.textContent = option.effect;
     button.append(option.name, effect);
     button.addEventListener('click', () => {
-      if (!canAugment || choosing || ws.readyState !== WebSocket.OPEN) return;
-      choosing = true;
-      $('picker').close();
-      showAugment('');
+      if (!frame?.registered || ws.readyState !== WebSocket.OPEN) return;
       ws.send(JSON.stringify({type:'augment', choice:option.id}));
     });
     return button;
@@ -254,8 +251,8 @@ function setupBotForm(catalogue) {
     const count = addSelect('인원');
     count.add(new Option('전체 ' + limit + '명', limit));
     for (let i = 1; i < limit; i++) count.add(new Option(i + '명', i));
-    for (let i = 1; i < rules.selectionRounds; i++) {
-      const select = addSelect(i === rules.selectionRounds - 1 ? '필살기' : i + '회');
+    for (let i = 1; i <= rules.selectionRounds; i++) {
+      const select = addSelect(i === rules.selectionRounds ? '필살기' : i + '회');
       select.add(new Option('랜덤', ''));
       for (const card of catalogue) {
         if (card.sect === sect.id && card.round === i) select.add(new Option(card.name, card.id));
@@ -971,16 +968,44 @@ function saveProfile() {
   ws.send(JSON.stringify({type:'profile', ...profile, revision:++revision}));
 }
 
+function showLoadout(state) {
+  const focus = state.loadout;
+  $('appearance').hidden = !focus;
+  if (!focus) return;
+  const editable = appearances[focus.augment];
+  for (const button of $('sects').children)
+    button.setAttribute('aria-pressed', String(button.dataset.choice === focus.augment));
+  label('appearanceTitle', focus.augment ? '문파 · ' + augments.get(focus.augment).name : '문파 선택');
+  label('appearanceTime', state.remaining ? '마감 ' + state.remaining + '초' : '');
+  label('appearanceHint', !focus.augment ? '선택하지 않으면 인원이 가장 적은 문파로 배정됩니다.' :
+    !editable ? '사천당가는 외형이 고정됩니다.' :
+    focus.hair == null ? '머리를 고르지 않으면 무작위로 배정됩니다.' : '이 문파의 외형을 저장했습니다.');
+  $('hairOptions').hidden = !editable;
+  if (!editable) return;
+  const options = $('hairOptions');
+  if (options.dataset.sect !== focus.augment) {
+    options.dataset.sect = focus.augment;
+    for (const option of options.children) {
+      const layers = editable[option.dataset.hair];
+      option.hidden = !layers;
+      if (layers) option.firstElementChild.style.backgroundImage =
+        [...layers].reverse().map(layer => 'url("' + layer.src + '")').join(',');
+    }
+  }
+  for (const option of options.children)
+    option.setAttribute('aria-pressed', String(Number(option.dataset.hair) === focus.hair));
+}
+
 function showLobby(state) {
   const counting = state.phase === 'countdown';
   $('lobby').classList.toggle('counting', counting);
   $('openCredits').hidden = counting;
   label('joined', '참가 확정 ' + state.count + '명' + (state.bots ? ' · 봇 ' + state.bots + '명 포함' : ''));
   label('editing', '입력 중 ' + state.entering + '명');
-  label('countdown', counting ? '문파 선택 ' + state.remaining + '초 전' :
+  label('countdown', counting ? '선택 마감까지 ' + state.remaining + '초' :
     wall ? '참가자 명단' : !state.editable ? '관전 대기 중' : state.registered ? '참가가 확정됐습니다' : '현자의 이름을 지어 주세요');
   if (wall) {
-    label('lobbyHint', counting ? '신규 참가는 마감됐습니다. 닉네임과 승리 대사 입력을 마쳐 주세요.' :
+    label('lobbyHint', counting ? '신규 참가는 마감됐습니다. 문파와 외형을 확인하세요.' :
       state.notice || (state.bots ? '게임 시작 전까지 새 참가자가 봇 자리를 대신합니다.' :
         '모두 모이면 진행자가 게임을 시작합니다.'));
     const list = $('roster');
@@ -1001,16 +1026,17 @@ function showLobby(state) {
       }));
     }
   } else {
+    showLoadout(state);
     $('profile').hidden = !state.editable;
     const strategy = state.registered && state.required === rules.capacity;
     document.querySelector('.controls').hidden = !strategy;
     enable(strategy, false);
     if (strategy) setMode(state.loadout);
     label('stage', state.editable ? '참가 대기실' : '관전 대기실');
-    let hint = state.registered ? '시작 5초 뒤 문파를 고릅니다. 선택 시간은 10초입니다.' :
+    let hint = state.registered ? '카운트다운 종료 전까지 문파와 외형을 바꿀 수 있어요.' :
       '닉네임을 입력하면 참가가 확정됩니다. 승리 대사는 우승할 때만 공개됩니다.';
     if (state.notice) hint = state.notice;
-    if (counting) hint = state.registered ? '0초 전까지 승리 대사를 수정할 수 있습니다.' :
+    if (counting) hint = state.registered ? '0초에 문파와 외형이 확정됩니다.' :
       '0초까지 닉네임이 없으면 관전으로 전환됩니다.';
     if (!state.editable) hint = counting ? '참가가 마감됐습니다. 곧 관전할 생존자를 선택할 수 있어요.' :
       '정원이 찼습니다. 전투가 시작되면 생존자를 선택할 수 있어요.';
@@ -1091,7 +1117,6 @@ function update(state) {
     document.querySelector('.arena').hidden = lobby;
     document.querySelector('.vitals').hidden = lobby;
   }
-  if (!wall) $('appearance').hidden = true;
   if (lobby) {
     if (!wall && !previous && state.editable && !state.registered && !$('nickname').value) restoreName();
     showLobby(state);
@@ -1103,8 +1128,7 @@ function update(state) {
   const focus = wall ? null : state.players.find(p => p.id === id);
   const count = wall ? state.players.filter(p => p.hp && p.augment).length : 0;
   const selecting = state.phase === 'selection';
-  const custom = state.phase === 'custom';
-  label('tick', custom ? '외형 변경 · '+state.remaining+'초' : selecting ? (state.round ? state.round+'/6회 · 확정 '+state.picked+'명' : wall ? '문파 확정 ' + count + '명' : '전투 준비') + ' · ' + state.remaining + '초' : '진행 ' + Math.floor(state.tick * rules.tickMs / 1000) + '초' +
+  label('tick', selecting ? state.round+'/6회 · 확정 '+state.picked+'명 · ' + state.remaining + '초' : '진행 ' + Math.floor(state.tick * rules.tickMs / 1000) + '초' +
     (count ? ' · 문파 ' + count + '명' : ''));
   label('count', '생존 ' + state.alive + ' / ' + state.count + '명');
   label('notice', !wall && !state.watching && !state.result ?
@@ -1129,45 +1153,15 @@ function update(state) {
       if (active || canAugment) enable(false);
       showRecord(state, previous);
     } else {
-      if (custom) {
-        enable(false);
-        const editable = appearances[focus?.augment];
-        document.querySelector('.controls').hidden = true;
-        $('appearance').hidden = false;
-        $('hairOptions').hidden = !editable;
-        label('appearanceTitle', editable ? (focus.augment === 'hwasan' ? '화산파' : '소림') + ' · 머리 선택' : '전투 시작 대기');
-        label('appearanceTime', state.remaining+'초');
-        label('appearanceHint', editable ? '시간이 끝나면 선택한 모습으로 전투를 시작합니다.' : '현재 문파의 외형은 그대로 유지됩니다.');
-        const options = $('hairOptions');
-        if (editable && options.dataset.sect !== focus.augment) {
-          options.dataset.sect = focus.augment;
-          for (const option of options.children) {
-            const layers = editable[option.dataset.hair];
-            option.hidden = !layers;
-            if (layers) option.firstElementChild.style.backgroundImage =
-              [...layers].reverse().map(layer => 'url("' + layer.src + '")').join(',');
-          }
-        }
-        for (const option of options.children)
-          option.setAttribute('aria-pressed', String(Number(option.dataset.hair) === focus?.hair));
-        draw();
-        return;
-      }
-      if(selecting && state.round){
+      if(selecting){
         enable(false,state.cards.length<state.round);
         cardPicker(state,previous);
         draw();
         return;
       }
-      enable(!selecting, selecting && !selected);
+      enable(true);
       setMode(focus);
       showAugment(focus.augment);
-      if (selecting) {
-        label('current', selected ? '선택 완료 · 시작 대기' : '문파 선택 중');
-        label('pickerTime', state.remaining + '초');
-        $('pickProgress').value = state.remaining;
-        if (!selected && previous?.phase !== 'selection') $('picker').showModal();
-      }
     }
   }
   draw();
@@ -1232,10 +1226,7 @@ function connect() {
     else if (msg.type === 'names') nicknames = msg.names;
     else if(msg.type==='ultimateAck' && msg.status!=='applied')label('current','시전 불가 · 대상과 거리 확인');
     else if(msg.type==='cardAck') choosing=false;
-    else if (msg.type === 'augmentAck' && canAugment) {
-      choosing = false;
-      showAugment(msg.augment);
-    } else if (msg.type === 'watchAck' && !msg.accepted) {
+    else if (msg.type === 'watchAck' && !msg.accepted) {
       label('watchHint','관전할 수 없습니다. 다른 생존자를 선택하세요.');
     } else if (msg.type === 'ack' && msg.status === 'stunned') {
       pending.delete(msg.rejectedSeq);
