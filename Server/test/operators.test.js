@@ -108,3 +108,53 @@ test('rotation rate limit, concurrent requests and failed saves preserve existin
   assert.equal(auth.authorize(token,'status'),200);
   assert.equal((await auth.login(password)).status,200);
 });
+
+test('forgotten password recovery is owner-bound, time-limited, one-use and preserves the room',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'arena-recovery-'));
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const path=join(dir,'operator.json');
+  let now=0;
+  const auth=operators(config,()=>now,path);
+  const owner=randomBytes(32).toString('hex'),other=randomBytes(32).toString('hex');
+  const next=randomBytes(24).toString('hex');
+  const {token}=await auth.login(password);
+  const adminCode=randomBytes(32).toString('hex');
+  const game=await serve({port:0,screenPort:0,standby:true,adminCode,operators:auth});
+  t.after(game.close);
+  const post=(body,route='/host',headers={})=>fetch(game.local+route,{
+    method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+hostGrant(adminCode),...headers},
+    body:JSON.stringify(body)
+  });
+  const status=async()=> (await post({action:'status'})).json();
+  const lobby=await (await post({action:'open',required:2,round:(await status()).round})).json();
+  const begin={action:'beginReset',owner};
+  const headers={'X-Arena-Session':token};
+  assert.equal((await post(begin,'/host-session',headers)).status,403);
+  assert.equal((await post(begin,'/host',{Authorization:''})).status,401);
+  const old=auth.beginReset(owner).ticket;
+  now=5*minute;
+  assert.equal(await auth.resetPassword(owner,old,next),409);
+  const stale=auth.beginReset(owner).ticket;
+  const {ticket}=await (await post(begin)).json();
+  assert.match(ticket,/^[0-9a-f]{64}$/);
+  const finish={action:'resetPassword',owner,ticket,next};
+  assert.equal((await post(finish,'/host-session',headers)).status,403);
+  assert.equal((await post(finish,'/host',headers)).status,403);
+  assert.equal((await post({...finish,owner:other})).status,409);
+  assert.equal((await post({...finish,ticket:stale})).status,409);
+  assert.equal(auth.authorize(token,'status'),200);
+  assert.equal((await post(finish)).status,204);
+  assert.equal((await post(finish)).status,409);
+  assert.equal(auth.authorize(token,'status'),401);
+  assert.deepEqual(await status(),lobby);
+  assert.equal((await auth.login(password)).status,401);
+  assert.equal((await auth.login(next)).status,200);
+  const reboot=operators(JSON.parse(readFileSync(path,'utf8')));
+  assert.equal((await reboot.login(next)).status,200);
+  assert.equal(await auth.resetPassword(owner,auth.beginReset(owner).ticket,next),400);
+  assert.equal(await auth.resetPassword(owner,auth.beginReset(owner).ticket,'short'),400);
+  const beforeChange=auth.beginReset(owner).ticket;
+  assert.equal(auth.beginReset(owner).status,429);
+  assert.equal(await auth.changePassword(next,password),204);
+  assert.equal(await auth.resetPassword(owner,beforeChange,next),409);
+});

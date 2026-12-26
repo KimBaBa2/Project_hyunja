@@ -208,6 +208,41 @@ test('password changes require a verified owner and cannot use operator sessions
   }
 });
 
+test('both recovery steps use the verified owner and never accept a delegate or body identity',async()=>{
+  const site=setup(),grant='ba'.repeat(32),ticket='aa'.repeat(32);
+  assert.equal(await site.put({admin:true,grant}),204);
+  const calls=[];
+  fetch.mock.mockImplementation(async(url,opts)=>{
+    const input=JSON.parse(opts.body);
+    calls.push({url,input,auth:opts.headers.Authorization});
+    return input.action==='beginReset' ? Response.json({ticket,grant}) : new Response(null,{status:204});
+  });
+  const begin={action:'beginReset',owner:'untrusted'};
+  const reset={action:'resetPassword',ticket,next:'sample-test-only',owner:'untrusted'};
+  for(const input of [begin,reset]) {
+    assert.equal((await site.host(input,null)).status,401);
+    assert.equal((await site.host(input,'guest@example.test')).status,403);
+    assert.equal((await site.host(input,undefined,'https://other.test')).status,403);
+    for(const user of [null,'owner@example.test'])
+      assert.equal((await site.host(input,user,undefined,{'X-Arena-Session':ticket})).status,403);
+  }
+  assert.equal((await site.host({...reset,ticket:null})).status,400);
+  assert.equal(calls.length,0);
+  const response=await site.host(begin);
+  assert.equal(response.headers.get('cache-control'),'no-store');
+  assert.deepEqual(await response.json(),{ticket});
+  assert.equal((await site.host(reset)).status,204);
+  const {owner}=calls[0].input;
+  assert.match(owner,/^[0-9a-f]{64}$/);
+  assert.deepEqual(calls[1].input,{...reset,owner});
+  for(const call of calls){
+    assert.equal(call.url,'https://match.trycloudflare.com/host');
+    assert.equal(call.auth,'Bearer '+grant);
+  }
+  fetch.mock.mockImplementationOnce(async()=>new Response(null,{status:409}));
+  assert.equal((await site.host(reset)).status,409);
+});
+
 test('protected announcements require the gate page and never publish the entry code',async()=>{
   const site=setup();
   const protectedMatch={protected:true,admin:true,grant:'ba'.repeat(32)};

@@ -18,6 +18,9 @@ h2{font-size:1.3rem}
 #message.error{color:#92261d}
 #security{border-top:1px solid #d6c6ad;margin-top:22px;padding-top:14px}
 #security summary{font-weight:700;cursor:pointer;padding:6px 0}
+#recover{padding:10px 0;color:var(--red);background:none;text-decoration:underline;text-underline-offset:4px;font-weight:700}
+#security #recoveryHint{background:#f8f1e2;border-left:3px solid #b79e74;padding:10px 12px}
+#forgotHint{text-align:center;color:#46546a;font-size:.9rem;margin-top:8px}
 #security label{margin-top:14px}
 #security p{font-size:.94rem;color:#46546a;margin-top:8px;padding-bottom:0}
 #security #changeResult{font-weight:700;color:#216043}

@@ -80,13 +80,23 @@ async function manage(request,env) {
   const {action,round,required,playerId} = input || {};
   const login=action==='login', logout=action==='logout';
   const delegated=login || token!==null;
-  const change=action==='changePassword';
+  const begin=action==='beginReset', reset=action==='resetPassword';
+  const change=action==='changePassword'||begin||reset;
   if (!owner && !delegated) return empty(uid && email ? 403 : 401);
   if (logout && !token) return empty(401);
   const payload = {action};
   if (change) {
     if (!owner || delegated) return empty(403);
-    for (const name of ['current','next']) {
+    if (begin || reset) {
+      // Bind both steps to the Site-verified identity. Ignore any owner in the body.
+      const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(uid));
+      payload.owner=Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,'0')).join('');
+      if (reset) {
+        if (typeof input.ticket!=='string'||!/^[0-9a-f]{64}$/.test(input.ticket)) return empty(400);
+        payload.ticket=input.ticket;
+      }
+    }
+    for (const name of begin ? [] : reset ? ['next'] : ['current','next']) {
       const value=input[name];
       if (typeof value!=='string' || !value || new TextEncoder().encode(value).length>128) return empty(400);
       payload[name]=value;
@@ -120,7 +130,11 @@ async function manage(request,env) {
       headers:{'Content-Type':'application/json',Authorization:'Bearer '+match.grant,...extra},
       body:JSON.stringify(payload)
     });
-    if (change) return empty([204,400,422,429,503].includes(upstream.status) ? upstream.status : 502);
+    if (begin && upstream.status===200) {
+      const {ticket}=await upstream.json();
+      return typeof ticket==='string' && /^[a-f0-9]{64}$/.test(ticket) ? Response.json({ticket},{headers}) : empty(502);
+    }
+    if (change) return empty([204,400,409,422,429,503].includes(upstream.status) ? upstream.status : 502);
     if (logout && upstream.status===204) return empty(204);
     if (delegated && [401,429,503].includes(upstream.status)) return empty(upstream.status);
     if (upstream.status !== 200) return empty([400,409,429].includes(upstream.status) ? upstream.status : 502);

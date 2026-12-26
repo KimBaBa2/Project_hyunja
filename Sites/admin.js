@@ -41,54 +41,99 @@ $('passwordForm').onsubmit=e=>{
   $('password').value='';
   request({action:'login',password});
 };
+let recoveryTicket, recoveryTimer, securityVersion=0;
+function feedback(text,failed=true) {
+  $('changeResult').textContent=text;
+  $('changeResult').classList.toggle('error',failed);
+}
+function securityMode(ticket) {
+  securityVersion++;
+  clearTimeout(recoveryTimer);
+  recoveryTicket=ticket;
+  $('changeForm').reset();
+  $('currentField').hidden=!!ticket;
+  $('currentPassword').disabled=!!ticket;
+  $('recoveryHint').hidden=!ticket;
+  $('recover').disabled=$('savePassword').disabled=false;
+  $('recover').textContent=ticket?'재설정 취소':'현재 비밀번호를 잊으셨나요?';
+  $('savePassword').textContent=ticket?'비밀번호 재설정 및 진행자 로그아웃':'비밀번호 변경 및 진행자 로그아웃';
+  feedback('',false);
+  if(ticket) recoveryTimer=setTimeout(()=>{
+    securityMode();
+    feedback('재설정 시간이 만료됐습니다. 다시 시작해 주세요.');
+  },300000);
+}
 function clearSecurity() {
   $('security').open=false;
   $('security').hidden=true;
-  $('changeForm').reset();
-  $('changeResult').textContent='';
+  securityMode();
 }
 $('security').ontoggle=()=>{
-  if (!$('security').open) {
-    $('changeForm').reset();
-    $('changeResult').textContent='';
+  if (!$('security').open) securityMode();
+};
+const securityRequest=body=>fetch('/api/admin',{
+  method:'POST',headers:{'Content-Type':'application/json'},body,
+  redirect:'error',cache:'no-store',signal:AbortSignal.timeout(9000)
+});
+function securityError(status) {
+  return ({
+    400:'현재와 다른 새 비밀번호를 사용하고 길이와 문자를 확인해 주세요.',
+    401:'소유자 계정으로 다시 로그인하세요.',403:'소유자 계정으로 다시 로그인하세요.',
+    409:'재설정 요청이 만료되었거나 다른 요청으로 대체됐습니다. 다시 시작해 주세요.',
+    422:'현재 관리자 비밀번호를 확인해 주세요.',
+    429:'요청이 많습니다. 1분 후 다시 시도하세요.',
+    503:'운영 PC의 연결 상태를 확인해 주세요.'
+  })[status];
+}
+$('recover').onclick=async()=>{
+  if(session || !state?.canChangePassword || $('recover').disabled) return;
+  if(recoveryTicket) return securityMode();
+  const version=securityVersion;
+  $('changeForm').reset();
+  $('recover').disabled=$('savePassword').disabled=true;
+  feedback('소유자 계정을 확인하고 있습니다.',false);
+  try {
+    const result=await securityRequest(JSON.stringify({action:'beginReset'}));
+    if(version!==securityVersion) return;
+    if(result.status!==200) return feedback(securityError(result.status)||'재설정을 시작하지 못했습니다.');
+    const {ticket}=await result.json();
+    if(version!==securityVersion) return;
+    if(typeof ticket!=='string'||!/^[a-f0-9]{64}$/.test(ticket))throw Error();
+    securityMode(ticket);
+    $('newPassword').focus();
+  } catch {
+    if(version===securityVersion) feedback('재설정을 시작하지 못했습니다. 다시 시도해 주세요.');
+  } finally {
+    if(version===securityVersion) $('recover').disabled=$('savePassword').disabled=false;
   }
 };
 $('changeForm').onsubmit=async event=>{
   event.preventDefault();
   if (session || !state?.canChangePassword || $('savePassword').disabled) return;
   const current=$('currentPassword').value, next=$('newPassword').value;
-  const feedback=(text,failed=true)=>{
-    $('changeResult').textContent=text;
-    $('changeResult').classList.toggle('error',failed);
-  };
   if (next!==$('repeatPassword').value) return feedback('새 비밀번호 두 개가 일치하지 않습니다.');
   if (next===current) return feedback('현재와 다른 비밀번호를 입력하세요.');
   if (!next.trim() || [...next].length<15 || new TextEncoder().encode(next).length>128)
     return feedback('새 비밀번호는 15자 이상, 128바이트 이하로 입력하세요.');
-  const body=JSON.stringify({action:'changePassword',current,next});
+  const reset=!!recoveryTicket;
+  const body=JSON.stringify(reset ? {action:'resetPassword',ticket:recoveryTicket,next} : {action:'changePassword',current,next});
   if(new TextEncoder().encode(body).length>512) return feedback('요청이 너무 깁니다. 새 비밀번호의 길이를 줄여 주세요.');
-  const generation=epoch;
+  const version=securityVersion;
+  clearTimeout(recoveryTimer);
   $('changeForm').reset();
-  $('savePassword').disabled=true;
-  feedback('변경 중입니다.',false);
-  const uncertain='변경 결과를 확인할 수 없습니다. 새 비밀번호로 로그인이 되는지 확인해 주세요.';
-  try {
-    const result=await fetch('/api/admin',{
-      method:'POST',headers:{'Content-Type':'application/json'},body,
-      redirect:'error',cache:'no-store',signal:AbortSignal.timeout(9000)
-    });
-    if (generation!==epoch || session || !state?.canChangePassword) return;
-    if (result.status===204) feedback('비밀번호를 변경했습니다. 기존 진행자는 새 비밀번호로 다시 로그인하세요.',false);
-    else feedback(({
-      400:'새 비밀번호의 길이와 문자를 확인해 주세요.',
-      401:'소유자 계정으로 다시 로그인하세요.',403:'소유자 계정으로 다시 로그인하세요.',
-      422:'현재 관리자 비밀번호를 확인해 주세요.',
-      429:'요청이 많습니다. 1분 후 다시 시도하세요.',
-      503:'운영 PC의 연결 상태를 확인해 주세요.'
-    })[result.status]||uncertain);
-  } catch {
-    if(generation===epoch && state?.canChangePassword)feedback(uncertain);
-  } finally { $('savePassword').disabled=false; }
+  $('recover').disabled=$('savePassword').disabled=true;
+  feedback('저장 중입니다.',false);
+  let status;
+  try { status=(await securityRequest(body)).status; } catch {}
+  if(version!==securityVersion) return;
+  securityMode();
+  if (status===204) {
+    feedback((reset?'비밀번호를 재설정했습니다.':'비밀번호를 변경했습니다.')+' 기존 진행자는 새 비밀번호로 다시 로그인하세요.',false);
+  } else {
+    const error=securityError(status);
+    feedback(error ? error+(reset?' 재설정은 처음부터 진행하세요.':'') :
+      '저장 결과를 확인할 수 없습니다. 새 비밀번호로 로그인이 되는지 확인해 주세요.');
+  }
 };
 function message(text, error=false) {
   $('message').textContent = text;

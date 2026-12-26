@@ -52,12 +52,53 @@ export function operators(config,clock=Date.now,path) {
   function prune(now) {
     for(const [id,s] of sessions) if(now>=s.idle||now>=s.end) sessions.delete(id);
   }
+  let recovery, resetCount=0, resetWindow=0;
+  function validPassword(next) {
+    return typeof next==='string' && [...next].length>=15 && Buffer.byteLength(next)<=128 &&
+      !!next.trim() && !/[\p{Cc}\p{Cs}]/u.test(next);
+  }
+  async function replacePassword(next) {
+    const record=await verifier(next);
+    saveRecord(path,record);
+    config=record;
+    expected=Buffer.from(record.hash,'hex');
+    recovery=undefined;
+    sessions.clear();
+    changeFailures=failed=0;
+    sources.clear();
+    return 204;
+  }
   return {
+    beginReset(owner) {
+      if(!path) return {status:503};
+      if(typeof owner!=='string'||!/^[a-f0-9]{64}$/.test(owner)) return {status:400};
+      const now=clock();
+      if(now>=resetWindow){resetWindow=now+60000;resetCount=0;}
+      if(busy||resetCount>=5) return {status:429};
+      resetCount++;
+      const ticket=crypto.randomBytes(32).toString('hex');
+      recovery={owner,id:fingerprint(ticket),expires:now+300000};
+      return {status:200,ticket};
+    },
+    async resetPassword(owner,ticket,next) {
+      if(!path) return 503;
+      if(!recovery||clock()>=recovery.expires||owner!==recovery.owner||
+          typeof ticket!=='string'||!/^[a-f0-9]{64}$/.test(ticket)||
+          recovery.id!==fingerprint(ticket)) return 409;
+      if(busy) return 429;
+      // Consume before awaiting any work. A stale request cannot reset a newer password.
+      recovery=undefined;
+      if(!validPassword(next)) return 400;
+      busy=true;
+      try {
+        if(crypto.timingSafeEqual(await digest(next,config.salt),expected)) return 400;
+        return await replacePassword(next);
+      } finally {busy=false;}
+    },
     async changePassword(current,next) {
       if(!path) return 503;
       if(typeof current!=='string'||!current||Buffer.byteLength(current)>128 ||
-          typeof next!=='string'||[...next].length<15||Buffer.byteLength(next)>128||
-          !next.trim()||/[\p{Cc}\p{Cs}]/u.test(next)||current===next) return 400;
+          !validPassword(next)||current===next) return 400;
       const now=clock();
       if(now>=changeWindowEnd){changeFailures=0;changeWindowEnd=now+60000;}
       // Serialize with login so an in-flight verification cannot restore old access.
@@ -68,14 +109,7 @@ export function operators(config,clock=Date.now,path) {
           changeFailures++;
           return 422;
         }
-        const record=await verifier(next);
-        saveRecord(path,record);
-        config=record;
-        expected=Buffer.from(record.hash,'hex');
-        sessions.clear();
-        changeFailures=failed=0;
-        sources.clear();
-        return 204;
+        return await replacePassword(next);
       } finally {busy=false;}
     },
     async login(password,source) {
