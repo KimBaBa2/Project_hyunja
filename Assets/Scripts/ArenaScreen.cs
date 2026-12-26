@@ -182,7 +182,6 @@ namespace Hyunja
             if (qr) Destroy(qr);
             if (font) Destroy(font);
             text = null;
-            numberStyle = null;
             state = null;
             room = null;
             connected = false;
@@ -220,7 +219,7 @@ namespace Hyunja
                 UpdateDust(next, now);
                 UpdateEffects(next, now);
                 state = next;
-                if (state.phase == "battle" && state.alive > 16) LayoutCrowd();
+                if (state.phase == "battle" && state.alive > DetailLimit) LayoutCrowd();
                 arrived = now;
             }
         }
@@ -675,7 +674,7 @@ namespace Hyunja
 
         bool CompactLabels()
         {
-            if (state.alive > 16) return true;
+            if (state.alive > DetailLimit) return true;
             if (state.hazards == null || state.hazards.Length == 0) return false;
             foreach (var p in state.players)
             {
@@ -726,16 +725,18 @@ namespace Hyunja
             Label(1076, 716, 320, "미선택 시 가장 한산한 구역에 배정", 16, Dim, TextAnchor.MiddleCenter);
         }
 
-        // Use the same 960x600 projection for the floor, combat effects and
-        // fighter anchors. Number plates keep their screen size while zooming.
-        const int CrowdColumns = 34, CrowdRows = 18;
+        // Each 32px frame has transparent padding around the body and hair.
+        // Reserve the visible area and a small gap, with no space for labels.
+        const int DetailLimit = 16;
+        const int MarkerWidth = 22, MarkerHeight = 30;
+        const int CrowdColumns = 960 / MarkerWidth, CrowdRows = 600 / MarkerHeight;
         readonly bool[] reserved = new bool[CrowdColumns * CrowdRows];
         readonly Dictionary<int, Vector2> markers = new();
         float crowdZoom;
         Vector2 crowdOffset;
 
         static Vector2 Cell(int index) => new Vector2(
-            18 + index % CrowdColumns * 28, 34 + index / CrowdColumns * 32);
+            18 + index % CrowdColumns * MarkerWidth, 15 + index / CrowdColumns * MarkerHeight);
 
         void LayoutCrowd()
         {
@@ -748,9 +749,10 @@ namespace Hyunja
                 min = Vector2.Min(min, point);
                 max = Vector2.Max(max, point);
             }
-            crowdZoom = Mathf.Min(3.3f, Mathf.Min(912 / Mathf.Max(1,max.x-min.x),
-                                                   546 / Mathf.Max(1,max.y-min.y)));
-            crowdOffset = new Vector2(480,307) - (min+max) * (crowdZoom/2);
+            crowdZoom = Mathf.Min(2.65f, Mathf.Min(912 / Mathf.Max(1,max.x-min.x),
+                                                   534 / Mathf.Max(1,max.y-min.y)));
+            var center = (min+max)/2;
+            crowdOffset = new Vector2(480,300) - center*crowdZoom;
             markers.Clear();
             occupied.Clear();
             Array.Clear(reserved, 0, reserved.Length);
@@ -758,11 +760,14 @@ namespace Hyunja
             {
                 if (p.hp <= 0) continue;
                 var point = Position(p)*crowdZoom + crowdOffset;
-                var rect = new Rect(point.x-14,point.y-22,28,32);
-                foreach (var previous in occupied)
+                var rect = new Rect(point.x-11,point.y-15,MarkerWidth,MarkerHeight);
+                bool overlaps = false;
+                foreach (var other in occupied)
+                    if (rect.Overlaps(other)) { overlaps = true; break; }
+                if (overlaps)
                 {
-                    if (!previous.Overlaps(rect)) continue;
-                    // Keep an occupied marker at the real anchor and move only the newcomer.
+                    // 860 cells for 150 players. An exact placement can
+                    // reserve at most four cells, so a free one always exists.
                     float closest = float.PositiveInfinity;
                     int slot = -1;
                     for (int i = 0; i < reserved.Length; i++)
@@ -774,14 +779,17 @@ namespace Hyunja
                         slot = i;
                     }
                     point = Cell(slot);
-                    rect.position = point - new Vector2(14,22);
-                    break;
+                    reserved[slot] = true;
+                    rect.center = point;
                 }
-                // Each box blocks at most four cells. 612 cells cover 150 fighters.
-                for (int i = 0; i < reserved.Length; i++)
+                else
                 {
-                    var delta = Cell(i)-point;
-                    if (Mathf.Abs(delta.x)<28 && Mathf.Abs(delta.y)<32) reserved[i] = true;
+                    for (int i = 0; i < reserved.Length; i++)
+                    {
+                        var delta = Cell(i)-point;
+                        if (Mathf.Abs(delta.x)<MarkerWidth && Mathf.Abs(delta.y)<MarkerHeight)
+                            reserved[i] = true;
+                    }
                 }
                 occupied.Add(rect);
                 markers[p.id] = point + new Vector2(68,215);
@@ -796,27 +804,12 @@ namespace Hyunja
                 if (!markers.TryGetValue(p.id, out var point)) continue;
                 var anchor = Position(p)*crowdZoom + crowdOffset + new Vector2(68,215);
                 var delta = point-anchor;
-                if (delta.sqrMagnitude <= 64) continue;
+                if (delta.sqrMagnitude <= 256) continue;
                 GUIUtility.RotateAroundPivot(Mathf.Atan2(delta.y,delta.x)*Mathf.Rad2Deg, anchor);
-                Box(anchor.x,anchor.y,delta.magnitude,1,Dim);
+                Box(anchor.x,anchor.y,delta.magnitude,1,new Color32(51,71,97,102));
                 GUI.matrix = matrix;
-                Disc(anchor,2,Navy);
+                Disc(anchor,2,new Color32(51,71,97,153));
             }
-        }
-
-        GUIStyle numberStyle;
-        void DrawCrowdTag(Fighter p, float x, float y, Color color)
-        {
-            if (!string.IsNullOrEmpty(p.augment))
-                Box(x+8,y-6,4,4,p.augment == "hwasan" ? Red : p.augment == "shaolin" ? Gold : Mint);
-            Box(x-11,y+7,22,4,Navy);
-            Box(x-10,y+8,20f*p.hp/room.rules.maxHp,2,color);
-            Box(x-13,y-21,26,12,Navy);
-            numberStyle ??= new GUIStyle(text) { alignment = TextAnchor.MiddleCenter,
-                padding = new RectOffset(), clipping = TextClipping.Clip };
-            numberStyle.normal.textColor = Color.white;
-            numberStyle.fontSize = p.id < 1000 ? 10 : p.id < 10000 ? 8 : 7;
-            GUI.Label(new Rect(x-13,y-22,26,14), $"#{p.id}", numberStyle);
         }
 
         void DrawBattle()
@@ -830,7 +823,7 @@ namespace Hyunja
             Label(900, 162, 70, "수비", 17, Mint);
             Label(976, 162, 70, "회피", 17, Blue);
             Box(68, 215, 960, 600, Navy);
-            bool dense = state.phase == "battle" && state.alive > 16;
+            bool dense = state.phase == "battle" && state.alive > DetailLimit;
             var boardMatrix = GUI.matrix;
             if (dense)
             {
@@ -848,7 +841,7 @@ namespace Hyunja
             GUI.color = Color.white;
 
             bool crowded = CompactLabels();
-            if (state.alive <= 16 && state.hazards != null)
+            if (state.alive <= DetailLimit && state.hazards != null)
             {
                 foreach (var hazard in state.hazards)
                 {
@@ -896,7 +889,7 @@ namespace Hyunja
                 Disc(new Vector2(68+w.x,215+w.y),12,Red,3);
             DrawAttackAreas(crowded);
             DrawHazards();
-            DrawDust(crowded ? 10 : 19);
+            DrawDust(crowded ? 16 : 19);
             DrawSwings(crowded);
             if (dense)
             {
@@ -931,7 +924,7 @@ namespace Hyunja
                     x = mark.x;
                     y = mark.y;
                 }
-                int r = dense ? 7 : crowded ? 10 : 19;
+                int r = crowded ? 16 : 19;
                 if (struck)
                 {
                     GUI.DrawTexture(new Rect(x-r-3, y-r-3, 2*r+6, 2*r+6), Texture2D.whiteTexture,
@@ -941,6 +934,11 @@ namespace Hyunja
                 if (!struck && p.hidden) GUI.color = new Color(1f, 1f, 1f, .45f);
                 var bounds = new Rect(x-r, y-r, 2*r, 2*r);
                 var uv = new Rect(pose.walkFrame / 6f, 0, 1f / 6f, 1);
+                if (dense)
+                {
+                    bounds = new Rect(x-10, y-13, 20, 27);
+                    uv = new Rect((pose.walkFrame*32+6)/192f, 0, 20f/192, 27f/32);
+                }
                 bool isSorim = p.augment == "shaolin";
                 GUI.DrawTextureWithTexCoords(bounds, isSorim ? sorim : sage, uv);
                 if (isSorim && p.hair == 2) GUI.DrawTextureWithTexCoords(bounds, hair2, uv);
@@ -953,11 +951,7 @@ namespace Hyunja
                     Disc(new Vector2(x,y), r+3, Gold, 2);
                     Box(x-r, y+r+2, 2*r*(p.stunUntil-state.tick)*room.rules.tickMs/1000f, 3, Gold);
                 }
-                if (dense)
-                {
-                    DrawCrowdTag(p,x,y,color);
-                    continue;
-                }
+                if (state.alive > DetailLimit) continue;
                 if (crowded && hasAugment)
                     Box(x+r-4, y-r, 5, 5, p.augment == "hwasan" ? Red : p.augment == "shaolin" ? Gold : Mint);
                 Box(x-r-5, y-r-11, 2*r+10, 7, Navy);
