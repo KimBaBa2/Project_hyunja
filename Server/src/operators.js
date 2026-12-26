@@ -1,0 +1,113 @@
+import crypto from 'node:crypto';
+import {promisify} from 'node:util';
+import {readFileSync,writeFileSync,renameSync} from 'node:fs';
+import {join} from 'node:path';
+import {pathToFileURL} from 'node:url';
+
+const idle = 15*60_000, absolute = 4*60*60_000;
+const location = () => join(process.env.LOCALAPPDATA,'HyunjaArena','operator.json');
+async function digest(password,salt) {
+  // Native Argon2id runs off the game loop. Only one calculation at a time.
+  return promisify(crypto.argon2)('argon2id',{
+    message:Buffer.from(password,'utf8'),nonce:Buffer.from(salt,'hex'),
+    parallelism:1,memory:65536,passes:3,tagLength:32
+  });
+}
+export async function verifier(password) {
+  if (typeof password!=='string'||password.length<14||Buffer.byteLength(password)>128)
+    throw Error('Use 14 or more characters and at most 128 bytes.');
+  const salt=crypto.randomBytes(16).toString('hex');
+  return {version:1,salt,hash:(await digest(password,salt)).toString('hex')};
+}
+
+export function loadOperators() {
+  if (!process.env.LOCALAPPDATA || typeof crypto.argon2!=='function') return;
+  try {
+    return operators(JSON.parse(readFileSync(location(),'utf8')));
+  } catch (err) {
+    if (err.code!=='ENOENT') console.warn('진행자 비밀번호 설정을 확인하세요.');
+  }
+}
+
+export function operators(config,clock=Date.now) {
+  if (config?.version!==1 || !/^[a-f0-9]{32}$/.test(config.salt) || !/^[a-f0-9]{64}$/.test(config.hash))
+    throw Error('Invalid operator settings.');
+  const expected=Buffer.from(config.hash,'hex');
+  const sessions=new Map();
+  const fingerprint=token=>crypto.createHash('sha256').update(token).digest('hex');
+  let busy=false, failed=0, windowEnd=0;
+  const sources=new Map();
+  function prune(now) {
+    for(const [id,s] of sessions) if(now>=s.idle||now>=s.end) sessions.delete(id);
+  }
+  return {
+    async login(password,source) {
+      if(typeof password!=='string' || !password || Buffer.byteLength(password)>128) return {status:400};
+      const now=clock();
+      prune(now);
+      if(now>=windowEnd){ windowEnd=now+60000; failed=0; sources.clear(); }
+      // A global ceiling is enforced even if edge address metadata is absent.
+      const key=fingerprint(source||'unknown');
+      if(busy || failed>=15 || (sources.get(key)||0)>=5) return {status:429};
+      busy=true;
+      try {
+        const proof=await digest(password,config.salt);
+        if(!crypto.timingSafeEqual(proof,expected)) {
+          failed++;
+          sources.set(key,(sources.get(key)||0)+1);
+          return {status:401};
+        }
+        if(sessions.size>=16) return {status:429};
+        const token=crypto.randomBytes(32).toString('hex');
+        sessions.set(fingerprint(token),{idle:now+idle,end:now+absolute,window:now,count:0});
+        return {status:200,token};
+      } finally { busy=false; }
+    },
+    authorize(token,action) {
+      const now=clock();
+      prune(now);
+      if(typeof token!=='string'||!/^[0-9a-f]{64}$/.test(token))return 401;
+      const key=fingerprint(token), session=sessions.get(key);
+      if(!session)return 401;
+      if(action==='logout'){sessions.delete(key);return 204;}
+      if(now-session.window>=60000){session.count=0;session.window=now;}
+      if(++session.count>100)return 429;
+      // Polls must not keep an unattended console signed in.
+      if(action!=='status')session.idle=now+idle;
+      return 200;
+    }
+  };
+}
+
+// Run only in a trusted, privately installed release under the operator account.
+// Raw TTY input is never echoed or supplied in command-line arguments.
+async function configure() {
+  if(!process.stdin.isTTY || !process.env.LOCALAPPDATA || typeof crypto.argon2!=='function')
+    throw Error('Use an interactive terminal with Node.js 24.7+.');
+  const input=process.stdin;
+  input.setRawMode(true);
+  input.setEncoding('utf8');
+  let value='';
+  try {
+    console.log('Enter new operator password (hidden)');
+    for await (const chunk of input.iterator({destroyOnReturn:false})) {
+      for (const c of chunk) {
+        if(c==='\u0003') throw Error('Cancelled');
+        if(c==='\r'||c==='\n') {
+          const target=location();
+          const tmp=target+'.'+crypto.randomBytes(10).toString('hex');
+          const record=await verifier(value);
+          writeFileSync(tmp,JSON.stringify(record),{flag:'wx',mode:0o600});
+          renameSync(tmp,target);
+          console.log('Operator verifier stored. Restart the service to apply.');
+          return;
+        }
+        if(c==='\b'||c==='\x7f')value=value.slice(0,-1);
+        else if(c>=' ')value+=c;
+        if(value.length>128) throw Error('Input too long.');
+      }
+    }
+  } finally {input.setRawMode(false);input.pause();}
+}
+if(process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href && process.argv[2]==='--configure')
+  configure().then(()=>process.exit(0),()=>{console.error('Password was not configured. Check the input and trusted installation.');process.exit(1);});

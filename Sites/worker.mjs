@@ -71,15 +71,23 @@ async function manage(request,env) {
   // Sites Dispatch authenticates visitors. Never trust an email or role from the JSON payload.
   const uid = request.headers.get('oai-authenticated-user-id');
   const email = request.headers.get('oai-authenticated-user-email');
-  if (!uid || !email) return empty(401);
-  if (!env.ARENA_OWNER_EMAIL || email.toLowerCase() !== env.ARENA_OWNER_EMAIL) return empty(403);
+  const owner=!!(uid && email && env.ARENA_OWNER_EMAIL && email.toLowerCase()===env.ARENA_OWNER_EMAIL);
+  const token=request.headers.get('x-arena-session');
+  if (token!==null && !/^[0-9a-f]{64}$/.test(token)) return empty(401);
   if (Number(request.headers.get('content-length') || Infinity)>512) return empty(413);
   let input;
   try { input = await request.json(); } catch { return empty(400); }
   const {action,round,required,playerId} = input || {};
-  if (!['status','open','start','next','close','kick'].includes(action)) return empty(400);
+  const login=action==='login', logout=action==='logout';
+  const delegated=login || token!==null;
+  if (!owner && !delegated) return empty(uid && email ? 403 : 401);
+  if (logout && !token) return empty(401);
   const payload = {action};
-  if (action !== 'status') {
+  if (login) {
+    if (token || typeof input.password!=='string' || !input.password || new TextEncoder().encode(input.password).length>128) return empty(400);
+    payload.password=input.password;
+  } else if (!['status','open','start','next','close','kick','logout'].includes(action)) return empty(400);
+  if (!login && !logout && action !== 'status') {
     if (typeof round !== 'string' || !round || round.length>100) return empty(400);
     payload.round = round;
     if (action === 'open' || action === 'next') {
@@ -94,13 +102,21 @@ async function manage(request,env) {
   const match = item && await item.json();
   if (!match?.grant || match.expires <= Date.now() || !allowed(match.url,env.ARENA_ORIGIN)) return empty(503);
   try {
-    const upstream = await fetch(new URL('/host',match.url).href,{
+    // Delegate traffic always goes to a separate authenticated endpoint. Never
+    // forward browser-supplied destinations, identity or relay credentials.
+    const extra={};
+    if (token) extra['X-Arena-Session']=token;
+    if (login) extra['X-Arena-Source']=request.headers.get('cf-connecting-ip') || 'unknown';
+    const upstream = await fetch(new URL(delegated?'/host-session':'/host',match.url).href,{
       method:'POST',redirect:'error',signal:AbortSignal.timeout(5000),
-      headers:{'Content-Type':'application/json',Authorization:'Bearer '+match.grant},
+      headers:{'Content-Type':'application/json',Authorization:'Bearer '+match.grant,...extra},
       body:JSON.stringify(payload)
     });
+    if (logout && upstream.status===204) return empty(204);
+    if (delegated && [401,429,503].includes(upstream.status)) return empty(upstream.status);
     if (upstream.status !== 200) return empty([400,409,429].includes(upstream.status) ? upstream.status : 502);
     const state = await upstream.json();
+    if (login) return /^[a-f0-9]{64}$/.test(state?.token) ? Response.json({token:state.token},{headers}) : empty(502);
     if (typeof state.round !== 'string' || !Array.isArray(state.roster)) return empty(502);
     if (state.phase === 'standby' || state.phase === 'finished') delete state.entryCode;
     return Response.json(state,{headers});
@@ -132,7 +148,7 @@ export async function handle(request,env,assets) {
     });
   }
   return new Response(request.method === 'HEAD' ? null : binary ? imageBytes(asset) : body, {
-    headers:{...headers,...(path === '/admin' ? {'content-security-policy':"default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"} : {}),
+    headers:{...headers,...(path === '/admin' ? {'content-security-policy':"default-src 'self'; script-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"} : {}),
       'content-type':type,'cache-control':path === '/admin' ? 'no-store' : binary ? 'public,max-age=3600' : 'no-cache'}
   });
 }

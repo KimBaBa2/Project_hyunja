@@ -7,6 +7,40 @@ const phases = {
 const commands = {standby:'open',waiting:'start',finished:'next'};
 const labels = {open:'방 개설',start:'게임 시작',next:'다음 경기 열기',close:'방 닫기',kick:'강제 퇴장'};
 let state, poll, busy, pending, target, queued;
+let session, epoch=0, expiry;
+function forget() {
+  const old=session;
+  session=undefined;
+  epoch++;
+  clearTimeout(poll);
+  clearTimeout(expiry);
+  busy=queued=null;
+  $('password').value='';
+  $('unlock').disabled=false;
+  reset();
+  if(old) return fetch('/api/admin',{method:'POST',keepalive:true,redirect:'error',cache:'no-store',
+    headers:{'Content-Type':'application/json','X-Arena-Session':old},body:JSON.stringify({action:'logout'})})
+    .then(r=>r.ok || r.status===401).catch(()=>false);
+}
+function armLock() {
+  clearTimeout(expiry);
+  expiry=setTimeout(()=>{
+    forget();
+    message('관리 시간이 만료되었습니다. 다시 로그인하세요.');
+  },15*60*1000);
+}
+$('lock').onclick=async()=>{
+  const result=forget(), current=epoch;
+  message('이 탭에서 로그아웃했습니다.');
+  if(!await result && epoch===current && !session)message('이 탭은 잠겼습니다. 서버 로그아웃 확인에 실패해 기존 권한은 만료 시 해제됩니다.',true);
+};
+$('passwordForm').onsubmit=e=>{
+  e.preventDefault();
+  if (busy || session) return;
+  const password=$('password').value;
+  $('password').value='';
+  request({action:'login',password});
+};
 function message(text, error=false) {
   $('message').textContent = text;
   $('message').classList.toggle('error',error);
@@ -20,8 +54,10 @@ function reset(signedIn=false) {
   $('roster').replaceChildren();
   $('phase').textContent = '진행자 전용';
   $('panel').hidden = $('invite').hidden = true;
-  $('logout').hidden = !signedIn;
-  $('signin').hidden = signedIn;
+  $('lock').hidden = !session;
+  $('passwordForm').hidden = !!session;
+  $('logout').hidden = !signedIn || !!session;
+  $('signin').hidden = signedIn || !!session;
   $('login').hidden = false;
 }
 function presets() {
@@ -67,7 +103,9 @@ function display(s) {
   $('entryCode').textContent = codeFor(s);
   $('access').hidden = !codeFor(s);
   $('login').hidden = true;
-  $('panel').hidden = $('invite').hidden = $('logout').hidden = false;
+  $('lock').hidden = !session;
+  $('logout').hidden = !!session;
+  $('panel').hidden = $('invite').hidden = false;
   $('phase').textContent = phases[s.phase];
   $('settings').hidden = !['standby','finished'].includes(s.phase);
   $('stats').hidden = $('attendees').hidden = s.phase === 'standby';
@@ -127,6 +165,12 @@ async function request(input,person) {
   }
   clearTimeout(poll);
   busy = action;
+  const current=epoch;
+  const login=action==='login';
+  if (login) {
+    $('unlock').disabled=true;
+    message('비밀번호를 확인하고 있습니다.');
+  }
   if (action !== 'status') {
     $('command').disabled = $('endRoom').disabled = true;
     $('roster').inert = true;
@@ -134,15 +178,37 @@ async function request(input,person) {
   let retry = true;
   try {
     const result = await fetch('/api/admin',{
-      method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(input),
+      method:'POST',headers:{'Content-Type':'application/json',...(session?{'X-Arena-Session':session}:{})},body:JSON.stringify(input),
       signal:AbortSignal.timeout(7500),redirect:'error',cache:'no-store'
     });
+    if(current!==epoch)return;
+    if(login) {
+      retry=false;
+      if(!result.ok) {
+        message(result.status===429 ? '로그인 시도가 많습니다. 1분 후 다시 시도하세요.' :
+          result.status===401 ? '관리자 비밀번호를 확인해 주세요.' : '진행자 PC 연결을 확인한 뒤 다시 로그인하세요.',true);
+        return;
+      }
+      const data=await result.json();
+      if(current!==epoch)return;
+      if(!/^[a-f0-9]{64}$/.test(data.token))throw Error();
+      session=data.token;
+      armLock();
+      reset(true);
+      message('로그인 완료 · 경기 상태를 확인합니다.');
+      poll=setTimeout(()=>request({action:'status'}),0);
+      return;
+    }
     if (result.status === 401 || result.status === 403) {
+      const expired=!!session;
+      session=undefined;
+      clearTimeout(expiry);
       const denied = result.status === 403;
       reset(denied);
       retry = false;
-      message(denied ? '관리 권한이 없는 계정입니다. 로그아웃 후 진행자 계정으로 로그인하세요.' :
-        '홈페이지 소유자 계정으로 로그인해 주세요.',denied);
+      message(expired ? '관리 시간이 만료되었습니다. 다시 로그인하세요.' :
+        denied ? '소유자 관리 권한이 없는 계정입니다. 관리자 비밀번호로 로그인하세요.' :
+        '진행자는 관리자 비밀번호로 로그인하세요.',denied);
       return;
     }
     if (result.status === 409) {
@@ -151,16 +217,27 @@ async function request(input,person) {
     }
     if (result.status === 503) {
       reset(true);
-      message('진행자 로그인 완료 · PC 서버 연결을 기다립니다. Windows에 로그인한 뒤 인터넷 연결이 준비되면 자동으로 갱신됩니다.');
+      message('PC 서버 연결을 기다립니다. Windows에 로그인한 뒤 인터넷 연결이 준비되면 자동으로 갱신됩니다.');
       return;
     }
     if (!result.ok) throw Error();
-    display(await result.json());
+    const data=await result.json();
+    if(current!==epoch)return;
+    if(session && action!=='status')armLock();
+    display(data);
     message(action === 'kick' ? '#'+input.playerId+' 참가자를 퇴장시켰습니다.' : '');
   } catch {
+    if(current!==epoch)return;
+    if(login) {
+      retry=false;
+      message('로그인 요청에 실패했습니다. 연결을 확인한 뒤 다시 시도하세요.',true);
+      return;
+    }
     reset(!$('logout').hidden);
     message('서버 응답을 확인하지 못했습니다. 다음 갱신까지 기다려 주세요.', true);
   } finally {
+    if(current!==epoch)return;
+    $('unlock').disabled=false;
     busy = false;
     $('roster').inert = false;
     const next = queued;
@@ -212,5 +289,5 @@ document.addEventListener('visibilitychange',()=>{
   if (document.hidden) clearTimeout(poll);
   else request({action:'status'});
 });
-window.addEventListener('pagehide',()=>{ clearTimeout(poll); reset(); });
+window.addEventListener('pagehide',forget);
 window.addEventListener('pageshow',()=>request({action:'status'}));

@@ -25,7 +25,10 @@ input{background:white;color:var(--ink);font:inherit;width:100%;border:1px solid
 .presets button{background:#eee9dd;flex:1;border-radius:4px;font-size:.95rem}
 .presets [aria-pressed=true]{color:white;background:var(--ink)}
 .primary{color:white;background:var(--red);width:100%;border:1px solid #862521;border-radius:4px;padding:12px 8px;font-size:1.08rem;margin-top:16px}
-#signin{display:block;text-align:center;text-decoration:none;font-weight:700}
+#signin{display:block;text-align:center;text-decoration:underline;text-underline-offset:4px;font-weight:700;margin-top:20px}
+#passwordForm{margin-top:22px}
+#sessionHint{font-size:.92rem;line-height:1.55;color:#46546a;margin:12px 0 0}
+#lock{font-weight:700;background:none;color:var(--red);padding:0}
 #endRoom{width:100%;border:1px solid #b79e74;border-radius:4px;margin-top:12px}
 #endRoom:hover{color:var(--red);background:#eee9dd}
 .primary:hover{background:#862521}

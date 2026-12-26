@@ -6,6 +6,8 @@ import {once} from 'node:events';
 import {hostGrant} from '../Server/src/portal.js';
 import {serve} from '../Server/src/server.js';
 import {Match} from '../Server/src/match.js';
+import {verifier,operators} from '../Server/src/operators.js';
+const testPassword=randomBytes(24).toString('hex');
 import worker from '../Logs/sites/dist/server/index.js';
 
 const {chromium} = createRequire(new URL('../Server/package.json',import.meta.url))('playwright-core');
@@ -27,16 +29,39 @@ async function exercise(browser,site,game,match,setRole) {
   await page.waitForSelector('#login:visible');
   await snap('login');
   assert.equal(await page.getAttribute('#signin','href'),'/signin-with-chatgpt?return_to=%2Fadmin');
+  const login = async password=>{
+    await page.fill('#password',password);
+    await page.click('#unlock');
+    assert.equal(await page.inputValue('#password'),'');
+  };
+  await login('wrong-test-value');
+  await see('message','비밀번호를 확인해 주세요');
+  assert.ok(await page.isHidden('#panel'));
+  await login(testPassword);
+  await see('phase','개설 대기');
+  assert.ok(await page.isVisible('#lock'));
+  await page.reload();
+  await page.waitForSelector('#password:visible');
+  assert.ok(await page.isHidden('#panel'));
   setRole('visitor');
   await page.reload();
   await see('message','권한이 없는');
   assert.ok(await page.isHidden('#signin'));
+  await login(testPassword);
+  await see('phase','개설 대기');
+  await page.click('#lock');
+  await page.waitForSelector('#password:visible');
   setRole('owner');
   await page.reload();
   await see('phase','개설 대기');
-  console.log('anonymous, non-owner and signed-in owner OK');
+  assert.ok(await page.isVisible('#logout'));
+  console.log('anonymous login, wrong password, other account, logout, reload, owner OK');
+  setRole(null);
   await page.reload();
+  await page.waitForSelector('#password:visible');
+  await login(testPassword);
   await see('phase','개설 대기');
+  assert.ok(await page.isHidden('#logout'));
   assert.equal(await page.inputValue('#required'),'150');
   await page.click('[data-n="2"]');
   await snap('standby');
@@ -118,9 +143,9 @@ async function exercise(browser,site,game,match,setRole) {
   await page.click('#confirm');
   await see('phase','개설 대기');
   assert.equal(await page.getAttribute('#logout','href'),'/signout-with-chatgpt?return_to=%2Fadmin');
-  setRole(null);
-  await page.reload();
-  await page.waitForSelector('#login:visible');
+  await page.click('#lock');
+  await page.waitForSelector('#password:visible');
+  assert.ok(await page.isHidden('#panel'));
   assert.deepEqual(errors,[]);
   console.log('room closed and session expiry OK');
 }
@@ -128,11 +153,11 @@ async function exercise(browser,site,game,match,setRole) {
 async function local() {
   const adminCode=randomBytes(32).toString('hex');
   const match = new Match({fullRoster:true});
-  const game=await serve({port:0,screenPort:0,standby:true,adminCode,match});
+  const game=await serve({port:0,screenPort:0,standby:true,adminCode,match,operators:operators(await verifier(testPassword))});
   let role;
   const env = {ARENA_OWNER_EMAIL:'owner@example.test',BUCKET:{get:async()=>({json:async()=>({url:'https://admin.trycloudflare.com/join/'+'0'.repeat(24),start:10,expires:Date.now()+30000,mode:'standby',grant:hostGrant(adminCode)})})}};
   const realFetch=globalThis.fetch;
-  globalThis.fetch=(url,opts)=>realFetch(url==='https://admin.trycloudflare.com/host'?game.local+'/host':url,opts);
+  globalThis.fetch=(url,opts)=>realFetch(url.replace('https://admin.trycloudflare.com/',game.local+'/'),opts);
   const server=createServer(async(req,res)=>{
     const body=[];
     for await (const chunk of req) body.push(chunk);

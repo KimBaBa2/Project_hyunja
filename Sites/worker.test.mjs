@@ -37,9 +37,9 @@ function setup() {
       },body:tamper ? body.replace('join','fake') : body});
       return res.status;
     },
-    async host(input, email='owner@example.test', origin='https://site.test') {
+    async host(input, email='owner@example.test', origin='https://site.test', extras={}) {
       const body = JSON.stringify(input);
-      return call('/api/admin',{method:'POST',body,headers:{origin,
+      return call('/api/admin',{method:'POST',body,headers:{origin,...extras,
         ...(email ? {'oai-authenticated-user-id':'local-test-user','oai-authenticated-user-email':email} : {}),
         'content-type':'application/json','content-length':String(body.length)}});
     },
@@ -135,6 +135,43 @@ test('only the signed-in owner can relay commands to the current PC',async()=>{
   assert.equal((await site.host(status)).status,503);
   assert.equal(await site.put({seq:3,mode:'offline'}),204);
   assert.equal((await site.host(status)).status,503);
+});
+
+test('password login and session requests can only use the delegated PC endpoint',async()=>{
+  const site=setup(),grant='ab'.repeat(32),token='cd'.repeat(32);
+  const login={action:'login',password:'sample-test-only'};
+  const session={'X-Arena-Session':token};
+  const call=(action,headers=session,email=null)=>site.host({action},email,undefined,headers);
+  fetch.mock.mockImplementationOnce(async()=>new Response('ready'));
+  assert.equal(await site.put({mode:'standby',admin:true,grant}),204);
+  const calls=[];
+  fetch.mock.mockImplementation(async (url,opts)=>{
+    calls.push({url,opts});
+    const input=JSON.parse(opts.body);
+    if(input.action==='login') return Response.json({token,extra:grant});
+    if(opts.headers['X-Arena-Session']!==token) return new Response(null,{status:401});
+    if(input.action==='logout') return new Response(null,{status:204});
+    return Response.json({phase:'standby',round:'1',roster:[]});
+  });
+  assert.equal((await site.host(login,null,'https://other.test')).status,403);
+  assert.equal((await call('status',{'X-Arena-Session':'invalid'})).status,401);
+  assert.equal(calls.length,0);
+  const response=await site.host({...login,url:'https://other.test'},null);
+  assert.deepEqual(await response.json(),{token});
+  assert.equal(response.headers.get('cache-control'),'no-store');
+  assert.deepEqual(JSON.parse(calls[0].opts.body),login);
+  assert.equal((await call('status')).status,200);
+  assert.equal((await call('status',{'X-Arena-Session':'ff'.repeat(32)},'owner@example.test')).status,401);
+  assert.equal((await call('logout')).status,204);
+  assert.equal(calls.length,4);
+  for (const {url,opts} of calls) {
+    assert.equal(url,'https://match.trycloudflare.com/host-session');
+    assert.equal(opts.redirect,'error');
+    assert.equal(opts.headers.Authorization,'Bearer '+grant);
+  }
+  site.expire();
+  assert.equal((await site.host(login,null)).status,503);
+  assert.equal(calls.length,4);
 });
 
 test('protected announcements require the gate page and never publish the entry code',async()=>{

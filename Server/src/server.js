@@ -69,13 +69,13 @@ async function listen(server, port) {
 }
 
 export async function serve({port = 8787, screenPort = 8788, publicOrigin, openTunnel, portal,
-    adminCode, standby = false, fullRoster = standby, match = new Match({fullRoster})} = {}) {
+    adminCode, operators, standby = false, fullRoster = standby, match = new Match({fullRoster})} = {}) {
   if ((standby || adminCode !== undefined) && (typeof adminCode !== 'string' || !/^[0-9a-f]{64}$/.test(adminCode)))
     throw new Error('서버 인증 키가 필요합니다.');
   const allowBots = match.fullRoster && !adminCode && !publicOrigin && !openTunnel;
   // Only previously issued links can lead to a fresh session. Never forward old sockets.
   const retired = new Set();
-  const host = adminCode && createHostHandler(adminCode,manage);
+  const host = adminCode && createHostHandler(adminCode,manage,operators);
   let lobbyId = randomBytes(12).toString('hex');
   let key, path, adminRound, rotating = false;
   let admission, previousCode;
@@ -204,7 +204,7 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
     if (!screen && qr && adminCode && req.headers.host === expectedHost) {
       if (req.url === '/host-ready' && req.method === 'GET')
         return res.writeHead(200,{'Content-Type':'text/plain'}).end('ready');
-      if (req.url === '/host')
+      if (req.url === '/host' || req.url === '/host-session')
         return host(req,res).catch(() => res.writeHead(500).end());
       if (standby) return res.writeHead(404).end('Waiting for the host.');
       if (req.url === path && req.method === 'POST') {

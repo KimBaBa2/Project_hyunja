@@ -12,21 +12,27 @@
 <body>
   <header>
     <a class="brand" href="/" aria-label="현자 배틀로얄 홈"><b aria-hidden="true">賢</b>현자 배틀로얄</a>
-    <nav><a href="/">참가 화면</a><a href="/signout-with-chatgpt?return_to=%2Fadmin" target="_top" id="logout" hidden>로그아웃</a></nav>
+    <nav><a href="/">참가 화면</a><button id="lock" hidden>관리 로그아웃</button><a href="/signout-with-chatgpt?return_to=%2Fadmin" target="_top" id="logout" hidden>로그아웃</a></nav>
   </header>
   <main>
     <section class="card" id="console">
       <div class="heading"><h1>경기 관리</h1><span id="phase">진행자 전용</span></div>
       <p id="message" role="status">PC 서버를 확인하고 있습니다.</p>
       <div id="login" hidden>
-        <a class="primary" id="signin" href="/signin-with-chatgpt?return_to=%2Fadmin" target="_top">ChatGPT로 로그인</a>
+        <form id="passwordForm" method="post" autocomplete="off">
+          <label for="password">관리자 비밀번호</label>
+          <input type="password" id="password" required maxlength="128" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="sessionHint">
+          <button class="primary" id="unlock" type="submit">경기 관리 로그인</button>
+          <p id="sessionHint">계정 없이 이 탭에서만 관리합니다. 15분간 관리 작업이 없거나 새로고침하면 다시 로그인하세요.</p>
+        </form>
+        <a id="signin" href="/signin-with-chatgpt?return_to=%2Fadmin" target="_top">소유자만 ChatGPT로 로그인</a>
         <aside><h2>경기를 여는 순서</h2>
           <ol>
             <li>행사장 PC에서 Windows에 로그인하세요. 게임 서버가 자동으로 대기합니다.</li>
-            <li>이 페이지에서 진행자 계정으로 로그인하세요.</li>
+            <li>관리자 비밀번호로 로그인하세요. 행사장 참가번호와 구분해 주세요.</li>
             <li>최소 인원을 확인하고 <b>방 개설</b>을 누르세요. 참가번호가 자동으로 발급됩니다.</li>
           </ol>
-          <p>게임 중에는 진행자 PC가 절전 상태에 들어가지 않게 해 주세요.</p>
+          <p>공용 기기에서는 비밀번호를 저장하지 말고 사용 후 로그아웃하세요. 진행자 PC는 경기가 끝날 때까지 켜 두세요.</p>
         </aside>
       </div>
       <div id="panel" hidden>

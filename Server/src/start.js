@@ -5,6 +5,7 @@ import { quickTunnel } from './tunnel.js';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createInterface } from 'node:readline';
 import { serve } from './server.js';
+import {loadOperators} from './operators.js';
 import { createPortal, portalUrl } from './portal.js';
 
 const background = process.argv.includes('--background');
@@ -46,7 +47,7 @@ try {
   const adminCode = portal ? secret : undefined;
   if (internet && !portal) console.warn('홈페이지 등록 키가 없어 경기별 직통 QR을 사용합니다.');
   const options = {
-    portal, adminCode, standby, fullRoster,
+    portal, adminCode, standby, fullRoster, operators:background ? loadOperators() : undefined,
     publicOrigin: internet ? process.env.PUBLIC_URL : undefined,
     openTunnel: internet && !process.env.PUBLIC_URL ? tunnel.open : null
   };
