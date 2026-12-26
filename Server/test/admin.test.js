@@ -267,11 +267,19 @@ test('managed Quick Tunnel renewal preserves the fixed QR and active match',asyn
     r.end(data);
   });
   const initial = await localRequest(path);
+  const checkAssets = (response,files)=>{
+    assert.ok(response.headers['content-security-policy'].includes(portalUrl+'/arena/'));
+    for (const file of files) {
+      assert.ok(response.body.includes('="'+portalUrl+'/arena/'+file+'" crossorigin="anonymous" integrity="sha384-'));
+    }
+  };
+  checkAssets(initial,['entry.js','entry.css']);
   const cookie = initial.headers['set-cookie'][0].split(';')[0];
   const status = await localRequest('/host','POST',{'Content-Type':'application/json',Authorization:'Bearer '+hostGrant(adminCode)},JSON.stringify({action:'status'}));
   const {entryCode} = JSON.parse(status.body);
   const proof = await localRequest(path,'POST',{'Content-Type':'application/json',Cookie:cookie,Origin:'https://old.trycloudflare.com'},JSON.stringify({code:entryCode}));
   assert.equal(proof.status,204);
+  checkAssets(await localRequest(path,'GET',{Cookie:cookie}),['style.css','frame.js','lighting.js','app.js']);
   const ws = new WebSocket(game.local.replace('http:','ws:')+path+'/play',{
     origin:'https://old.trycloudflare.com',headers:{Host:'old.trycloudflare.com',Cookie:cookie}
   });

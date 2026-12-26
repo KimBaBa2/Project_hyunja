@@ -6,21 +6,36 @@ const names = {attack:'공격', guard:'수비', evade:'회피'};
 const colors = {attack:'#ff9776', guard:'#59e3ba', evade:'#95c7ff'};
 const canvas = $('map');
 const ctx = canvas.getContext('2d');
-const characters = new Image();
-const lighting = new ArenaLighting(characters);
-const background = new Image();
-background.onload = draw;
-background.src = '/BG.webp';
+// The hosted phone bundle lives with its images. The local wall uses the root.
+const assetBase = new URL('.',document.currentScript?.src || location.origin + '/');
+function loadImage(file, onload = draw) {
+  const image = new Image();
+  image.onload = onload;
+  if (assetBase.origin !== location.origin) {
+    // The lighting renderer reads character pixels from the canvas.
+    image.crossOrigin = 'anonymous';
+    image.onerror = () => {
+      image.onerror = null;
+      image.src = '/' + file;
+      const css = file === 'characters.png' ? '--characters' : file === 'BG.webp' ? '--arena-bg' : null;
+      if (css) document.documentElement.style.setProperty(css,'url("/' + file + '")');
+    };
+  }
+  image.src = new URL(file,assetBase).href;
+  return image;
+}
+
+const background = loadImage('BG.webp');
 // Atlas rows from the top. Row 0 is the base sage.
 const appearances = {
   shaolin: {0:1, 2:2},
   hwasan: {0:3, 1:4, 2:5, 3:6}
 };
-characters.onload = () => {
+const characters = loadImage('characters.png',() => {
   for (let row = 0; row < 7; row++) lighting.warm(row);
   draw();
-};
-characters.src = '/characters.png';
+});
+const lighting = new ArenaLighting(characters);
 
 if (!wall) {
   for (const option of document.querySelectorAll('[data-hair]')) {
@@ -30,17 +45,11 @@ if (!wall) {
     };
   }
 }
-const attack = new Image();
-attack.onload = draw;
-attack.src = '/attack.png';
-const dustSheet = new Image();
-dustSheet.onload = draw;
-dustSheet.src = '/foot-dust.png';
+const attack = loadImage('attack.png');
+const dustSheet = loadImage('foot-dust.png');
 const dustMs = 300;
 const dust = [];
-const thrust = new Image();
-thrust.onload = draw;
-thrust.src = '/thrust.png';
+const thrust = loadImage('thrust.png');
 const slashMs = 300;
 const slashes = [];
 let animation = 0;
@@ -413,9 +422,7 @@ function drawDust(ox, oy, scale, r) {
 // Each sheet is a lossless WebP with the same pixels as the Unity Resources PNG. Time comes from
 // the server tick, never from the first snapshot that happened to arrive.
 function skillSheet(name, width, height, columns) {
-  const image = new Image();
-  image.onload = draw;
-  image.src = '/Skill' + name + '.webp';
+  const image = loadImage('Skill' + name + '.webp');
   return {image, width, height, columns};
 }
 const skills = {

@@ -20,8 +20,15 @@ const assets = {
   '/admin.js':['text/javascript; charset=utf-8',read('admin.js')],
   '/cards.json':['application/json',JSON.stringify(cards)]
 };
-for (const file of ['BG.webp','characters.png']) {
-  assets['/'+file] = [file.endsWith('.png')?'image/png':'image/webp',
+// Only game client assets belong on Sites. HTML and all session data stay on the PC.
+for (const file of ['entry.css','entry.js','style.css','frame.js','lighting.js','app.js']) {
+  const type = file.endsWith('.js') ? 'text/javascript' : 'text/css';
+  // Match the byte sequence used for the host's integrity attributes.
+  assets['/arena/'+file] = [type+'; charset=utf-8',read('../Server/public/'+file).replaceAll('\r\n','\n')];
+}
+for (const file of ['BG.webp','characters.png','attack.png','foot-dust.png','thrust.png',
+  'SkillFist.webp','SkillGold.webp','SkillMint.webp','SkillWall.webp','SkillRain.webp','SkillFan.webp']) {
+  assets['/arena/'+file] = [file.endsWith('.png')?'image/png':'image/webp',
     readFileSync(resolve(dir,'../Server/public',file)).toString('base64'),true];
 }
 const qr = await QRCode.toBuffer(home,{errorCorrectionLevel:'M',scale:24,margin:4});
@@ -38,6 +45,8 @@ if (publish) {
   copyFileSync(path,resolve(out,'dist/.openai/hosting.json'));
 }
 const bundle = read('worker.mjs') + '\nconst assets = ' + JSON.stringify(assets) +
-  ';\nexport default {fetch:(request,env)=>handle(request,env,assets)};\n';
+  // Reuse the same image bytes on the landing page without doubling the bundle size.
+  ";\nfor (const path of ['/BG.webp','/characters.png']) assets[path] = assets['/arena'+path];" +
+  '\nexport default {fetch:(request,env)=>handle(request,env,assets)};\n';
 writeFileSync(resolve(out,'worker/index.js'),bundle);
 copyFileSync(resolve(out,'worker/index.js'),resolve(out,'dist/server/index.js'));

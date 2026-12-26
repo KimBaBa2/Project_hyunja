@@ -122,10 +122,28 @@ export async function handle(request,env,assets) {
     return Response.json({mode:live ? match.mode : 'offline'},{headers});
   }
   if (!Object.hasOwn(assets,path)) return empty(404);
-  const [type,body,binary] = assets[path];
-  return new Response(request.method === 'HEAD' ? null : binary ?
-    Uint8Array.from(atob(body),ch => ch.charCodeAt(0)) : body, {
+  const asset = assets[path];
+  const [type,body,binary] = asset;
+  if (path.startsWith('/arena/')) {
+    // Public, credential-free subresources. Revalidate on deployment and preserve SRI bytes.
+    return new Response(request.method === 'HEAD' ? null : binary ? imageBytes(asset) : body, {
+      headers:{...headers,'content-type':type,'access-control-allow-origin':'*',
+        'cache-control':'public, no-cache, no-transform'}
+    });
+  }
+  return new Response(request.method === 'HEAD' ? null : binary ? imageBytes(asset) : body, {
     headers:{...headers,...(path === '/admin' ? {'content-security-policy':"default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"} : {}),
       'content-type':type,'cache-control':path === '/admin' ? 'no-store' : binary ? 'public,max-age=3600' : 'no-cache'}
   });
+}
+
+// Decode each image only once per Worker instance, even during a simultaneous join.
+function imageBytes(asset) {
+  if (typeof asset[1] === 'string') {
+    const raw = atob(asset[1]);
+    const bytes = new Uint8Array(raw.length);
+    for (let i=0;i<raw.length;i++) bytes[i] = raw.charCodeAt(i);
+    asset[1] = bytes;
+  }
+  return asset[1];
 }

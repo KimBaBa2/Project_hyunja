@@ -42,6 +42,18 @@ const pages = new Map([
   return [route, [body, mime, '"' + createHash('sha256').update(body).digest('base64url') + '"']];
 }));
 
+// Keep the private HTML, admission and sockets on the PC. Distribute public
+// assets via the fixed Site, pinning scripts and styles to this server build.
+const assetRoot = portalUrl + '/arena/';
+function sitePage(route) {
+  return pages.get(route)[0].toString('utf8').replace(/(src|href)="\/(\w+\.(?:css|js))"/g,(_,attr,file)=>{
+    const source = pages.get('/'+file)[0].toString('utf8').replaceAll('\r\n','\n');
+    const hash = createHash('sha384').update(source).digest('base64');
+    return attr+'="'+assetRoot+file+'" crossorigin="anonymous" integrity="sha384-'+hash+'"';
+  });
+}
+const siteEntry = sitePage('/entry'), sitePhone = sitePage('/phone');
+
 function session(req) {
   return /(?:^|; *)hyunja=([a-zA-Z0-9_-]{32})(?:;|$)/.exec(req.headers.cookie || '')?.[1];
 }
@@ -168,7 +180,10 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
     res.setHeader('Cache-Control', 'no-store');
     const expectedHost = screen ? display.host : origin && new URL(origin).host;
     const wsOrigin = screen ? 'ws://' + expectedHost : origin?.replace(/^http/, 'ws');
-    res.setHeader('Content-Security-Policy', "default-src 'self'; img-src 'self' data:; connect-src 'self' " +
+    const fromSite = !screen && portal && adminCode && openTunnel && req.url === path;
+    const assets = fromSite ? ' '+assetRoot : '';
+    res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'"+assets+
+      "; style-src 'self'"+assets+"; img-src 'self' data:"+assets+"; connect-src 'self' " +
       wsOrigin + "; frame-ancestors 'none'; base-uri 'none'; object-src 'none'");
     res.setHeader('Referrer-Policy', 'no-referrer');
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -201,10 +216,11 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
       if (match.result && admission.code) admission.expire();
       const action = admission.entry(session(req),res,path,origin.startsWith('https:'));
       if (action !== 'member') {
-        const page = pages.get('/entry')[0];
+        const page = fromSite ? siteEntry : pages.get('/entry')[0];
         const body = action === 'prompt' ? page : page.toString('utf8').replace('<body>','<body data-'+action+'>');
         return res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}).end(body);
       }
+      if (fromSite) return res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}).end(sitePhone);
     } else if (entry && !screen && !session(req)) {
       const secure = origin.startsWith('https:') ? '; Secure' : '';
       res.setHeader('Set-Cookie', 'hyunja=' + randomBytes(24).toString('base64url') +

@@ -291,7 +291,7 @@ dd { font-weight:700; font-size:18px; margin:2px 0 0 }
 #hairOptions:not([hidden]) { display:grid; grid-template-columns:repeat(auto-fit,minmax(62px,1fr)); gap:6px; margin-top:10px }
 #hairOptions button { --accent:var(--amber); padding:5px 0; font-size:13px }
 #hairOptions span { display:block; width:52px; height:52px; margin:auto; image-rendering:pixelated;
-  background-image:url("/characters.png"); background-size:600% 700%; background-repeat:no-repeat }
+  background-image:var(--characters,url("characters.png")); background-size:600% 700%; background-repeat:no-repeat }
 @media (orientation:landscape) and (max-height:510px) {
   #appearance { grid-column:1 / -1; grid-row:3 }
   #hairOptions span { width:48px; height:48px }
@@ -307,7 +307,7 @@ dd { font-weight:700; font-size:18px; margin:2px 0 0 }
 #zoneTime { color:var(--amber) }
 #zoneClock { width:100%; height:6px; flex:none; accent-color:var(--amber) }
 #zoneMap { position:relative; width:100%; aspect-ratio:8/5; margin:auto; flex:none; container-type:inline-size;
-  border-radius:15px; overflow:hidden; background:#09182b url('/BG.webp') center/contain no-repeat }
+  border-radius:15px; overflow:hidden; background:#09182b var(--arena-bg,url('BG.webp')) center/contain no-repeat }
 .wall #zoneMap { width:min(100%,108cqh) }
 @container (max-height:490px) {
   .wall #zoneMap { width:min(100%,99cqh) }

@@ -188,3 +188,33 @@ test('entry code and participant removal require the owner and a valid PC comman
   site.expire();
   assert.equal((await site.host(kick)).status,503);
 });
+
+test('only the public arena files allow anonymous cross-origin reads',async()=>{
+  const source = 'const text = "경기";\n';
+  const image = ['image/png','AP8B',true];
+  const assets = {
+    '/admin':['text/html','admin'], '/app.js':['text/javascript','home'],
+    '/arena/app.js':['text/javascript; charset=utf-8',source],
+    '/arena/characters.png':image, '/characters.png':image
+  };
+  const read=(path,method='GET')=>handle(new Request('https://site.test'+path,
+    {method,headers:{origin:'https://match.trycloudflare.com'}}),{BUCKET:{get:async()=>null}},assets);
+  const script=await read('/arena/app.js?v=2');
+  assert.equal(await script.text(),source);
+  assert.equal(script.headers.get('access-control-allow-origin'),'*');
+  assert.equal(script.headers.get('access-control-allow-credentials'),null);
+  assert.match(script.headers.get('cache-control'),/no-cache/);
+  assert.match(script.headers.get('cache-control'),/no-transform/);
+  const head=await read('/arena/characters.png','HEAD');
+  assert.equal(head.headers.get('access-control-allow-origin'),'*');
+  assert.equal(head.body,null);
+  for(const path of ['/arena/characters.png','/characters.png','/arena/characters.png']){
+    const response=await read(path);
+    assert.deepEqual(new Uint8Array(await response.arrayBuffer()),Uint8Array.of(0,255,1));
+    assert.equal(response.headers.get('access-control-allow-origin'),path.startsWith('/arena/') ? '*' : null);
+  }
+  for(const path of ['/api/admin','/api/match','/join','/app.js','/admin','/arena/../admin','/arena/index.html'])
+    assert.equal((await read(path)).headers.get('access-control-allow-origin'),null);
+  assert.equal((await read('/arena/index.html')).status,404);
+  assert.equal((await read('/arena/app.js','POST')).status,405);
+});
