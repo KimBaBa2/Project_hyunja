@@ -82,14 +82,36 @@ try{
     assert.equal((await show(63,1,true)).fist,94);
     assert.ok(!('fist' in await show(74)));
     assert.deepEqual(await show(120),{});
+    // Replay the warning disappearing without sending a second cue.
+    const base = samples.get(120);
+    for (const age of [4,7,8,16,24,72,73]) {
+      const tick = base.tick+1+age;
+      const origin = {x:caster.x,y:caster.y,angle:0,start:tick-age};
+      const cues = [];
+      if (age<8) cues.push({...origin,owner:1,target:0,kind:'HU1',until:origin.start+8});
+      if (age<24) cues.push({...origin,owner:2,target:1,kind:'HU2',until:origin.start+24});
+      samples.set(200+age,{...base,phase:'battle',tick,cues});
+    }
+    for (const watching of [false,true]) {
+      const replay = age => show(200+age,1,watching);
+      assert.deepEqual(await replay(4),{ink:4,plum:6});
+      assert.equal((await replay(7)).ink,7);
+      assert.deepEqual(await replay(8),{ink:8,plum:12});
+      assert.equal((await replay(8)).ink,8);
+      assert.deepEqual(await replay(16),{ink:16,plum:24});
+      if (!watching) await page.screenshot({path:dir+'/hua-'+screen+'.png'});
+      assert.deepEqual(await replay(24),{ink:24});
+      assert.deepEqual(await replay(72),{ink:72});
+      assert.deepEqual(await replay(73),{});
+    }
     await page.close();
   }
-  for(const name of ['Fist','Gold','Mint','Fan','Rain','Wall']){
+  for(const name of ['Fist','Gold','Mint','Fan','Rain','Wall','InkSlash','PlumSeal']){
     const file='Skill'+name+'.png';
     assert.deepEqual(await readFile('public/'+file),await readFile('../Assets/Resources/'+file+'.bytes'));
   }
   assert.deepEqual(errors,[]);
-  console.log('Verified all six sheets, burst/finisher frames, expiry, camera cut, repeated snapshot and Unity PNG parity');
+  console.log('Verified all eight sheets, burst/finisher frames, expiry, camera cut, repeated snapshot and Unity PNG parity');
 }finally{
   await browser?.close();
   game.close();
