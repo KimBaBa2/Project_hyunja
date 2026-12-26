@@ -107,15 +107,15 @@ function poison(p,q,n,list,hits,chain){
     if(next){chain.used=true;if(!immune(next))note(p,'T06',next,0,q);poison(p,next,1,list,hits,null);}
   }
 }
-export function spray(p,list,hits,instant=false){
+export function spray(p,list,hits,instant=false,radius=instant?2.4:range(p)){
   if(p.sprayed===p.now)return;
-  const targets=near(list,p,instant?2.4:range(p));
+  const targets=near(list,p,radius);
   if(!targets.length&&!instant)return;
   const first=!instant&&p.first;
   const extra=first&&has(p,'T01')&&nearest(targets,p);
   const chain={};
   for(const q of targets)poison(p,q,q===extra?2:1,list,hits,chain);
-  p.sprayRadius=instant?86.4:range(p)*unit;p.sprayed=p.now;p.sprayUntil=p.now+4;
+  p.sprayRadius=radius*unit;p.sprayed=p.now;p.sprayUntil=p.now+4;
   if(!instant){p.first=false;p.wide=targets.length>=2;}
   if(!instant||p.ready<=p.now||p.fast>p.now){
     p.ready=p.now+(p.mode==='guard'&&!(p.fast>p.now)?20:has(p,'T01')&&targets.length===1?10:12);
@@ -182,7 +182,7 @@ function skill(p,id,list,hits,game){
   if(id===p.cards[0]){
     p.first=true;
     if(id==='H01'&&q){
-      shift(p,a,dist(p,q)+.8);contact(hits,p,q,6,'H01');p.dashTarget=q;p.dashAt=t+10;
+      shift(p,a,dist(p,q)+.8);contact(hits,p,q,12,'H01');p.dashTarget=q;p.dashAt=t+10;
     }
   }
   if(id===p.cards[2]){
@@ -224,10 +224,10 @@ function skill(p,id,list,hits,game){
       for(const v of strip(list,p,p,a+Math.PI,2,1))shift(v,a+Math.PI/2*Math.sign(Math.sin(angle(p,v)-a)||1),.6,true);
       shift(p,a,-2);break;
     case 'S15':p.gold=t+40;break;
-    case 'T07':p.fast=t+20;if(spray(p,list,hits,true))note(p,'T07');break;
+    case 'T07':p.fast=t+12;if(spray(p,list,hits,true))note(p,'T07');break;
     case 'T08':p.retort=t+40;break;
     case 'T09':p.veil=t+40;break;
-    case 'T13':if(spray(p,list,hits,true))note(p,'T13');shift(p,a,-1.2);break;
+    case 'T13':if(spray(p,list,hits,true,1.8))note(p,'T13');shift(p,a,-1.2);break;
   }
 }
 export function prepare(game,list,hits){

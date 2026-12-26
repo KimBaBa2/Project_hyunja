@@ -80,14 +80,28 @@ test('spray bonuses share a gauge with poison stacks without corrupting the coun
   assert.equal(nearby(wide.m.snapshot(),wide.p).gauge.power,8+1);
 });
 
-test('a shield reports only the absorbed amount and no phantom strike on a full block',()=>{
+function dashIntoShield(ready){
   const {m,p,q}=duel('H01 H04 H09 H10 H15 HU2');
   Object.assign(q,{augment:'hwasan',cards:'H02 H05 H09 H12 H14 HU3'.split(' '),mode:'guard'});
+  p.ready=ready;
   m.step();
+  return {p,q};
+}
+
+test('a shield reports only the absorbed amount and no phantom strike on a full block',()=>{
+  const {p,q}=dashIntoShield(2); // The sword is still on cooldown when the dash lands.
   assert.equal(q.hp,q.maxHp);
   assert.equal(p.recentFeedback.length,0);
-  assert.deepEqual(q.recentFeedback.map(e=>[e.kind,e.value]),[['charge',2],['guard',7]]);
+  assert.deepEqual(q.recentFeedback.map(e=>[e.kind,e.value]),[['charge',1],['guard',7]]);
   assert.equal(q.shield,1);
+});
+
+test('a sword hit after H01 reports only the damage left over after shielding',()=>{
+  const {p,q}=dashIntoShield(0);
+  assert.equal(q.hp,q.maxHp-2);
+  assert.equal(q.shield,0);
+  assert.deepEqual(p.recentFeedback.map(e=>[e.kind,e.value]),[['hit',2]]);
+  assert.deepEqual(q.recentFeedback.map(e=>[e.kind,e.value]),[['charge',2],['guard',8]]);
 });
 
 test('smoke stays at the departure point and invulnerability never reports damage',()=>{

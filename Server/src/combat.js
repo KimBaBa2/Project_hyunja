@@ -156,7 +156,7 @@ export function resolveAttack(p,alive,tick,attacks,pushes,threshold) {
     if(p.mode!=='attack')return;
     if(p.cards?.includes('H03') && p.lastMove===tick)for(const v of alive){
       if(v!==p&&distance2(p,v)<=18**2&&!(p.marks.get(v)>tick)){
-        p.marks.set(v,tick+12);strike(attacks,p,v,3,'H03');
+        p.marks.set(v,tick+12);strike(attacks,p,v,5,'H03');
       }
     }
     if(p.punch)return tick>=p.punch.due?fx.punch(p,alive,attacks):undefined;
@@ -164,7 +164,7 @@ export function resolveAttack(p,alive,tick,attacks,pushes,threshold) {
     const d=Math.sqrt(distance2(p,q))/unit;
     p.facing=Math.atan2(q.y-p.y,q.x-p.x);
     if(p.augment==='hwasan'&&d<=fx.reach(p)){
-      p.ready=tick+Math.round(6/(1+.05*p.speedStacks));
+      p.ready=tick+Math.round(6/(1+.02*p.speedStacks));
       return fx.slash(p,alive,attacks,q);
     }
     if(p.augment==='shaolin'&&d<=fx.length(p)){
