@@ -68,3 +68,23 @@ test('capacity, personal field of view and hit visibility', () => {
   assert.equal(game.join(), null);
   assert.equal(game.snapshot().count, 150);
 });
+
+test('walk cycles follow actual movement, reset on guard and match the phone view', () => {
+  const {game, a, b} = duel();
+  b.mode = 'guard';
+  const frames = [];
+  for (let i = 0; i < 15; i++) {
+    game.step();
+    const state = game.snapshot();
+    frames.push(state.players[0].walkFrame);
+    assert.equal(nearby(state, a).players[0].walkFrame, state.players[0].walkFrame);
+    assert.equal(state.players[1].walkFrame, 0);
+  }
+  assert.deepEqual(frames, [0,0,1,1,2,2,3,3,4,4,5,5,0,0,1]);
+  a.mode = 'guard';
+  game.step();
+  assert.equal(game.snapshot().players[0].walkFrame, 0);
+  a.mode = 'attack';
+  game.step();
+  assert.equal(game.snapshot().players[0].walkFrame, 0);
+});

@@ -47,7 +47,7 @@ export class Match {
       id: index + 1, hp: RULES.maxHp, mode: 'attack', seq: 0, online: true,
       x: index < 2 ? 390 + index * 180 : Math.round(this.zone.x + radius * Math.cos(angle)),
       y: index < 2 ? 300 : Math.round(this.zone.y + radius * Math.sin(angle)),
-      ready: this.tick + RULES.cooldown, nextZoneHit: 0, watching: 0,
+      walkTicks: 0, ready: this.tick + RULES.cooldown, nextZoneHit: 0, watching: 0,
       joined: this.tick, ended: null, rank: 0, tied: false, dealt: 0, zoneDamage: 0
     };
     this.players.push(player);
@@ -118,7 +118,17 @@ export class Match {
         p.ready = this.tick + RULES.cooldown;
       }
     }
-    for (const [p, x, y] of moves) { p.x = x; p.y = y; }
+    for (const [p, x, y] of moves) {
+      if (Math.round(x) !== Math.round(p.x) || Math.round(y) !== Math.round(p.y)) {
+        p.lastMove = this.tick;
+        p.walkTicks++;
+      }
+      p.x = x;
+      p.y = y;
+    }
+    for (const p of alive) {
+      if (p.lastMove !== this.tick) p.walkTicks = 0;
+    }
     if (!attacks.length && !zoneHits.length) return;
     // No elimination or victory decision until every simultaneous hit has landed.
     const before = new Map(alive.map(p => [p.id, p.hp]));
@@ -166,6 +176,8 @@ export class Match {
   snapshot() {
     const players = this.players.map(p => ({
       id:p.id, x:Math.round(p.x), y:Math.round(p.y), hp:p.hp, mode:p.mode, online:p.online, seq:p.seq,
+      // All views use the same six-frame cycle, advancing every 100 ms.
+      walkFrame: p.hp && !this.result && p.walkTicks ? Math.floor((p.walkTicks - 1) * RULES.tickMs / 100) % 6 : 0,
       outside:p.hp > 0 && outside(p,this.zone)
     }));
     return {type:'state', tick:this.tick, count:players.length,

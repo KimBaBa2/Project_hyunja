@@ -9,6 +9,7 @@ import { Match, nearby, RULES } from './match.js';
 const pages = new Map([
   ['/phone', ['index.html', 'text/html']],
   ['/wall', ['screen.html', 'text/html']],
+  ['/sage.png', ['sage.png', 'image/png']],
   ['/app.js', ['app.js', 'text/javascript']],
   ['/style.css', ['style.css', 'text/css']]
 ].map(([route, [file, mime]]) => [route, [readFileSync(new URL('../public/' + file, import.meta.url)), mime]]));
@@ -70,7 +71,7 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
     const entry = req.url === (screen ? '/' : path);
     let asset;
     if (entry) asset = pages.get(screen ? '/wall' : '/phone');
-    else if (req.url === '/style.css' || req.url === '/app.js') asset = pages.get(req.url);
+    else if (req.url === '/style.css' || req.url === '/app.js' || req.url === '/sage.png') asset = pages.get(req.url);
     if (!qr || req.method !== 'GET' || !asset || req.headers.host !== expectedHost) {
       res.writeHead(404).end('This match is unavailable.');
       return;
@@ -80,7 +81,7 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
       res.setHeader('Set-Cookie', 'hyunja=' + randomBytes(24).toString('base64url') +
         '; Path=' + path + '; HttpOnly; SameSite=Lax' + secure);
     }
-    res.writeHead(200, {'Content-Type': asset[1] + '; charset=utf-8'}).end(asset[0]);
+    res.writeHead(200, {'Content-Type': asset[1].startsWith('text/') ? asset[1] + '; charset=utf-8' : asset[1]}).end(asset[0]);
   }
   // A separate loopback-only listener keeps Unity and the browser wall out of the tunnel.
   const phones = http.createServer((req, res) => handleRequest(false, req, res));
