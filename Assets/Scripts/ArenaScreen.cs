@@ -109,7 +109,7 @@ namespace Hyunja
         bool compact;
         Welcome room;
         BattleState state;
-        Texture2D qr, sage, sorim, hair2, hwasan, hwasanHair1, hwasanHair2, hwasanHair3, attack, dustSheet, thrust, background;
+        Texture2D qr, characters, attack, dustSheet, thrust, background;
         Texture2D skillFist, skillGold, skillMint, skillWall, skillFan, skillRain;
         readonly Dictionary<int, Hazard> flurries = new();
         const float DustSeconds = 0.3f;
@@ -194,15 +194,8 @@ namespace Hyunja
             Application.runInBackground = true;
             background = LoadSheet("BG.png");
             background.filterMode = FilterMode.Bilinear;
-            sage = LoadSheet("Sage.png");
-            sorim = LoadSheet("Abata_run_sorim_1.png");
-            hair2 = LoadSheet("Hair_run_sorim_2_2.png");
-            hwasan = LoadSheet("Abata_run_hwassan_2.png");
-            hwasanHair1 = LoadSheet("Hair_run_hwassan_1_1.png");
-            hwasanHair2 = LoadSheet("Hair_run_hwassan_2_3.png");
-            hwasanHair3 = LoadSheet("Hair_run_hwassan_3_1.png");
-            lighting = new ArenaLighting(transform, sage, sorim, hair2,
-                hwasan, hwasanHair1, hwasanHair2, hwasanHair3);
+            characters = LoadSheet("Characters.png");
+            lighting = new ArenaLighting(transform, characters);
             attack = LoadSheet("Attack.png");
             dustSheet = LoadSheet("FootDust.png");
             thrust = LoadSheet("Thrust.png");
@@ -223,13 +216,7 @@ namespace Hyunja
             lighting?.Dispose();
             lighting = null;
             if (background) Destroy(background);
-            if (sage) Destroy(sage);
-            if (sorim) Destroy(sorim);
-            if (hair2) Destroy(hair2);
-            if (hwasan) Destroy(hwasan);
-            if (hwasanHair1) Destroy(hwasanHair1);
-            if (hwasanHair2) Destroy(hwasanHair2);
-            if (hwasanHair3) Destroy(hwasanHair3);
+            if (characters) Destroy(characters);
             if (attack) Destroy(attack);
             if (dustSheet) Destroy(dustSheet);
             dust.Clear();

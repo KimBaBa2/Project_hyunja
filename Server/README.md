@@ -57,6 +57,7 @@
 - 머리를 고르지 않은 소림 참가자와 자동 배정된 봇은 파츠 없음 또는 머리 2번으로 시작한다. 서버는 경기마다 한 번씩 같은 확률로 배정한다.
 - 휴대폰은 문파와 머리 번호를 함께 보낸다. 예시 요청은 `{"type":"custom","augment":"hwasan","hair":3}`이다. 같은 경기에서 문파를 바꾸거나 재접속해도 서버가 문파별 마지막 선택을 기억한다. 파츠 없음(0번)도 유지된다. 사천당가는 외형이 고정되며 새 경기는 선택을 초기화한다.
 - 게임의 `shaolin`은 파일명의 `sorim`과 연결된다. `Abata_run_sorim_1` 위에 선택한 경우만 `Hair_run_sorim_2_2`를 그린다. 두 레이어는 같은 32×32 칸을 사용한다. 웹용 PNG와 Unity의 동일한 PNG 바이트는 각각 `Server/public`과 `Assets/Resources`에 있다.
+- `Server/public`의 원본 PNG를 바꾸면 서버 폴더에서 `npm run bake:characters`를 실행한다. 32×32 원본의 불투명 픽셀을 레이어 순서대로 합성하고 상하좌우에 1px 테두리(`#211B2B`)를 더해 `public/characters.png`와 `Assets/Resources/Characters.png.bytes`를 함께 갱신한다. 각 칸은 34×34이고 가로 6프레임, 세로는 위부터 기본, 소림 0·2, 화산 0·1·2·3 순이다. 원본은 완전 투명 또는 불투명 픽셀만 사용한다.
 - 서버 폴더에서 `node --test test/custom.test.js test/frame.test.js`로 배정, 변경 시각, 재접속과 휴대폰 전송을 검사한다. Chrome에서 화산파 선택과 재접속을 검사하려면 `node tools/cards-check.js --hwasan`을 실행한다.
 
 ## 증강과 필살기 v0.5
@@ -145,7 +146,7 @@ Unity의 `Assets/Resources/Attack.png.bytes`와 웹의 `Server/public/attack.png
 
 기본광은 왼쪽 위에서 비친다. 발밑 그늘과 오른쪽으로 뻗은 짧은 그림자를 먼저 그리고 그 위에 공격 예고와 위험 범위를 표시한다. 화산파는 주황, 소림은 금색, 사천당가는 민트색으로 기본공격과 필살기 9종의 빛을 표현한다. 주변에 비치는 색과 실제 체력 감소에 따른 흰 피격 효과는 구분한다.
 
-- Unity에서는 `Assets/Scripts/ArenaLighting.cs`의 `Key`, `KeyShade`, `Reflection`, `CastLength`, `ShadowOpacity`로 조정한다. `SampleScene`의 전역광과 재사용하는 URP `Light2D`가 캐릭터 전용 카메라의 스프라이트를 비춘다. `Assets/Resources/ArenaSage.shader`는 화산파와 소림의 머리와 몸을 지정된 순서로 합친 뒤 음영과 반사광을 적용한다. 1440×900 전장의 광원 중심과 반경은 960×600 전장 패널에 맞게 함께 축소한다.
+- Unity에서는 `Assets/Scripts/ArenaLighting.cs`의 `Key`, `KeyShade`, `Reflection`, `CastLength`, `ShadowOpacity`로 조정한다. `SampleScene`의 전역광과 재사용하는 URP `Light2D`가 캐릭터 전용 카메라의 스프라이트를 비춘다. `Assets/Resources/ArenaSage.shader`는 몸과 머리, 테두리가 합쳐진 외형에 음영과 반사광을 적용한다. 1440×900 전장의 광원 중심과 반경은 960×600 전장 패널에 맞게 함께 축소한다.
 - 브라우저 공용 전장과 휴대폰은 `public/lighting.js`의 `daylight` 값을 공유한다. 대기실에서 여섯 자세의 방향별 색상을 미리 준비하며, 여러 색이 겹치면 가장 강한 빛을 사용한다.
 - Unity에서 검증할 때는 공격이 없는 상태에서도 몸과 머리 색이 보이는지 확인한다. 공격 도중 `Arena lighting` 아래의 국소광만 끄면 주변 인물의 반사광만 사라져야 한다. 은신 중 불투명도는 45%이며 경고선과 이름표는 그대로 유지된다.
 

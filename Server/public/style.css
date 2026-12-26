@@ -273,7 +273,7 @@ dd { font-weight:700; font-size:18px; margin:2px 0 0 }
 #hairOptions:not([hidden]) { display:grid; grid-template-columns:repeat(auto-fit,minmax(62px,1fr)); gap:6px; margin-top:10px }
 #hairOptions button { --accent:var(--amber); padding:5px 0; font-size:13px }
 #hairOptions span { display:block; width:52px; height:52px; margin:auto; image-rendering:pixelated;
-  background-size:600% 100%; background-repeat:no-repeat }
+  background-image:url("/characters.png"); background-size:600% 700%; background-repeat:no-repeat }
 @media (orientation:landscape) and (max-height:510px) {
   #appearance { grid-column:1 / -1; grid-row:3 }
   #hairOptions span { width:48px; height:48px }

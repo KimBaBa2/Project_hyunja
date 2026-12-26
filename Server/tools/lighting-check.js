@@ -253,8 +253,11 @@ async function check(page,phone) {
     await page.route('**/style.css',route=>route.fulfill({path:join(original,'style.css')}));
   }
   await page.goto(phone ? game.url : game.screen.replace('ws:', 'http:').replace('/screen','/'));
-  await page.waitForFunction(()=>frame && rules && [background,sage,attack,thrust,dustSheet,
-    ...Object.values(appearances).flatMap(Object.values).flat()].every(image=>image.complete && image.naturalWidth));
+  await page.waitForFunction(oldClient => {
+    if (!frame || !rules) return false;
+    const sprites = oldClient ? [sage, ...Object.values(appearances).flatMap(Object.values).flat()] : [characters];
+    return [background,attack,thrust,dustSheet,...sprites].every(image=>image.complete && image.naturalWidth);
+  }, baseline > 0);
   // Profile normal lobby entry. Without --profile jump straight to battle to
   // also exercise late entry while the client may still be building its cache.
   if (profile) {
