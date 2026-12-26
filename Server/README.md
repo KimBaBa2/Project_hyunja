@@ -106,6 +106,12 @@
 
 Unity의 `Assets/Resources/Attack.png.bytes`와 웹의 `Server/public/attack.png`는 같은 PNG 파일이다. 교체할 때는 두 파일 모두 정사각형 프레임 12개를 가로로 이어 붙인 이미지로 갱신한다. 공용 화면의 생존자가 17명 이상이면 캐릭터 크기에 맞춰 베기도 작아진다. 휴대폰은 본인이나 관전 대상 주변에서 양쪽 위치를 확인할 수 있는 타격만 표시한다.
 
+## 이동 발먼지
+
+`VFX_Move_FootDust.unitypackage`의 `Move_DashStart.vfx`를 별도 Unity 프로젝트에서 재생해 캡처했다. `Color`의 알파는 1로 설정했다. Unity의 `Assets/Resources/FootDust.png.bytes`와 웹의 `Server/public/foot-dust.png`에는 64×64 픽셀 12프레임을 가로로 이은 같은 투명 PNG를 사용한다.
+
+걷기 프레임 번호가 1 또는 4로 바뀔 때 표시 중인 발 위치에서 0.3초간 재생한다. 정지와 걷기 시작이 공유하는 0번 프레임에서는 생성하지 않는다. 관전 대상이 바뀌면 이전 화면의 먼지를 지운다.
+
 ## 서버와 검사
 
 - `src/room.js`는 경기별 접속자와 참가 정보, 시작 마감 시각을 관리한다. 서버가 0초에 확정된 참가자에게만 현자를 배정한다.

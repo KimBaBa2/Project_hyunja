@@ -85,7 +85,9 @@ namespace Hyunja
         ArenaFeed feed;
         Welcome room;
         BattleState state;
-        Texture2D qr, sage, attack;
+        Texture2D qr, sage, attack, dustSheet;
+        const float DustSeconds = 0.3f;
+        readonly List<(Vector2 center, double start)> dust = new();
         const float SlashSeconds = 0.3f;
         readonly List<(Vector2 center, float angle, double start)> slashes = new();
         readonly Dictionary<int, Fighter> fighters = new();
@@ -123,6 +125,7 @@ namespace Hyunja
             Application.runInBackground = true;
             sage = LoadSheet("Sage.png");
             attack = LoadSheet("Attack.png");
+            dustSheet = LoadSheet("FootDust.png");
             feed = new ArenaFeed(new Uri("ws://127.0.0.1:8788/screen"));
             font = Font.CreateDynamicFontFromOSFont(new[] {"Malgun Gothic", "Apple SD Gothic Neo", "Arial"}, 20);
         }
@@ -133,6 +136,8 @@ namespace Hyunja
             feed = null;
             if (sage) Destroy(sage);
             if (attack) Destroy(attack);
+            if (dustSheet) Destroy(dustSheet);
+            dust.Clear();
             slashes.Clear();
             if (qr) Destroy(qr);
             if (font) Destroy(font);
@@ -150,11 +155,15 @@ namespace Hyunja
             for (int i = slashes.Count - 1; i >= 0; i--)
                 if (now - slashes[i].start >= SlashSeconds) slashes.RemoveAt(i);
 
+            for (int i = dust.Count - 1; i >= 0; i--)
+                if (now - dust[i].start >= DustSeconds) dust.RemoveAt(i);
+
             connected = feed.Read(out string greeting, out string frame);
             if (!connected) return;
             if (greeting != null)
             {
                 state = null;
+                dust.Clear();
                 slashes.Clear();
                 room = JsonUtility.FromJson<Welcome>(greeting);
                 if (qr) Destroy(qr);
@@ -164,8 +173,39 @@ namespace Hyunja
             if (frame != null)
             {
                 var next = JsonUtility.FromJson<BattleState>(frame);
+                UpdateDust(next, now);
                 UpdateSlashes(next);
                 state = next;
+            }
+        }
+
+        void UpdateDust(BattleState next, double now)
+        {
+            if (state?.phase != "battle" || next.phase != "battle" || next.tick < state.tick)
+            {
+                dust.Clear();
+                return;
+            }
+            fighters.Clear();
+            foreach (var p in state.players) fighters[p.id] = p;
+            foreach (var p in next.players)
+            {
+                // Frames 1 and 4 touch the ground. Frame 0 also represents idle.
+                if (p.hp <= 0 || (p.walkFrame != 1 && p.walkFrame != 4)) continue;
+                if (fighters.TryGetValue(p.id, out var previous) && previous.walkFrame != p.walkFrame)
+                    dust.Add((Position(p), now));
+            }
+        }
+
+        void DrawDust(float radius)
+        {
+            int frames = dustSheet.width / dustSheet.height;
+            double now = Time.unscaledTimeAsDouble;
+            foreach (var puff in dust)
+            {
+                int index = (int)((now - puff.start) * frames / DustSeconds);
+                var rect = new Rect(68 + puff.center.x - radius / 2, 215 + puff.center.y + radius * .4f, radius, radius);
+                GUI.DrawTextureWithTexCoords(rect, dustSheet, new Rect(index / (float)frames, 0, 1f / frames, 1));
             }
         }
 
@@ -398,6 +438,7 @@ namespace Hyunja
 
             bool crowded = state.alive > 16;
             DrawAttackAreas(crowded);
+            DrawDust(crowded ? 10 : 19);
             DrawSlashes(crowded ? 30 : 57);
             int augmented = 0;
             foreach (var p in state.players)

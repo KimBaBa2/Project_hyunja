@@ -12,6 +12,11 @@ sage.src = '/sage.png';
 const attack = new Image();
 attack.onload = draw;
 attack.src = '/attack.png';
+const dustSheet = new Image();
+dustSheet.onload = draw;
+dustSheet.src = '/foot-dust.png';
+const dustMs = 300;
+const dust = [];
 const slashMs = 300;
 const slashes = [];
 let animation = 0;
@@ -201,6 +206,38 @@ function updateSlashes(state) {
   }
 }
 
+function updateDust(state, previous) {
+  if (state.phase !== 'battle' || previous?.phase !== 'battle' ||
+      state.watching !== previous.watching || state.tick < previous.tick) {
+    dust.length = 0;
+    return;
+  }
+  // Frames 1 and 4 touch the ground. Frame 0 also represents standing still.
+  for (const p of state.players) {
+    if (!p.hp || (p.walkFrame !== 1 && p.walkFrame !== 4)) continue;
+    const from = glide.get(p.id);
+    if (from && from.walkFrame !== p.walkFrame)
+      dust.push({x:from.x, y:from.y, start:arrived});
+  }
+}
+
+function drawDust(ox, oy, scale, r) {
+  const now = performance.now();
+  const cell = dustSheet.naturalHeight;
+  for (let i = dust.length - 1; i >= 0; i--) {
+    const puff = dust[i];
+    const progress = (now - puff.start) / dustMs;
+    if (progress >= 1) {
+      dust.splice(i, 1);
+      continue;
+    }
+    if (!cell) continue;
+    const index = Math.floor(progress * dustSheet.naturalWidth / cell);
+    ctx.drawImage(dustSheet, index*cell, 0, cell, cell,
+      ox + puff.x*scale - r/2, oy + puff.y*scale + r*0.4, r, r);
+  }
+}
+
 function drawSlashes(ox, oy, scale, radius) {
   const now = performance.now();
   const cell = attack.naturalHeight;
@@ -348,6 +385,7 @@ function draw() {
     ctx.strokeStyle = '#476783'; ctx.stroke();
     ctx.setLineDash([]);
   }
+  drawDust(ox, oy, scale, r);
   drawSlashes(ox, oy, scale, r);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
@@ -422,7 +460,7 @@ function draw() {
   }
   ctx.restore();
   const moving = frame.players.some(p => world.get(p.id).x !== p.x || world.get(p.id).y !== p.y);
-  if ((moving || slashes.length) && !animation) {
+  if ((moving || dust.length || slashes.length) && !animation) {
     animation = requestAnimationFrame(() => {
       animation = 0;
       draw();
@@ -590,8 +628,9 @@ function update(state) {
   updateSlashes(state);
   const previous = frame;
   // A new spectator target is a camera cut, not a movement.
-  glide = new Map(previous && previous.watching === state.watching ? previous.players.map(p => [p.id, position(p)]) : []);
+  glide = new Map(previous && previous.watching === state.watching ? previous.players.map(p => [p.id, {...position(p), walkFrame:p.walkFrame}]) : []);
   arrived = performance.now();
+  updateDust(state, previous);
   frame = state;
   const lobby = state.phase === 'waiting' || state.phase === 'countdown';
   if (credits.open && state.phase !== 'waiting') credits.close();
