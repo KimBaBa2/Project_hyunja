@@ -109,6 +109,22 @@ function checkPixels(state) {
   }
   reset();
   const base=face();
+  // Zoom the isolated ground pass onto transparency so filtering shows up as extra alpha levels.
+  const ground = surface(128,128).getContext('2d');
+  ground.scale(2,2);
+  for (const radius of [16,18,20]) {
+    ground.clearRect(0,0,64,64);
+    lighting.ground(ground,[{id:1}],new Map([[1,{x:32,y:32}]]),radius);
+    const data = ground.getImageData(0,0,128,128).data;
+    const tones = new Set();
+    for (let i=3;i<data.length;i+=4) if (data[i]) tones.add(data[i]);
+    expect(tones.size===2 && Math.max(...tones)>140 && Math.min(...tones)>65,
+      'expected two crisp, dark shadow tones at radius '+radius);
+    // The atlas border must not shift the darkest tone away from the feet.
+    const footY = Math.round(2 * (32 + 0.875 * radius));
+    expect(data[(footY*128+64)*4+3]===Math.max(...tones),'shadow detached at radius '+radius);
+    expect(ground.imageSmoothingEnabled,'shadow filtering leaked into other passes');
+  }
   expect(sample(12,10)[0]>sample(21,10)[0],'upper left sunlight');
   // Keep one foot shadow attached and the selected accessory visible in all
   // six poses. On mobile the camera tracks the moving player.

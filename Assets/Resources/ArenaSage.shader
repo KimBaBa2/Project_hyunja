@@ -111,7 +111,7 @@ Shader "Hyunja/Arena Sage"
             ENDCG
         }
 
-        // Cache this small soft footprint once, then draw it below the warning markers.
+        // One texel per sprite pixel. Match the two flat shadow tones in lighting.js.
         Pass
         {
             Name "Footprint"
@@ -124,12 +124,17 @@ Shader "Hyunja/Arena Sage"
             float4 _Cast;
             half4 Footprint(v2f_img i) : SV_Target
             {
-                float2 p = (i.uv - .5) * float2(1.25, .48);
-                float2 heel = p / float2(.28, .076);
-                float2 cast = (p - _Cast.xy) / float2(.36, .115);
-                float contact = 1 - smoothstep(.05, 1, dot(heel,heel));
-                float penumbra = 1 - smoothstep(0, 1, dot(cast,cast));
-                return half4(.026, .047, .095, _Cast.z * (.77 * contact + .52 * penumbra));
+                float2 p = i.uv * float2(32, 12) - float2(17, 6);
+                float2 heel = p / float2(7, 2);
+                float2 cast = (p - _Cast.xy) / float2(11, 3);
+                half alpha = dot(heel, heel) <= 1 ? _Cast.z : dot(cast, cast) <= 1 ? _Cast.w : 0;
+                // The blit writes to an sRGB target. Keep the display tint at #211b2b.
+                float3 tint = float3(33, 27, 43) / 255.0;
+                #ifndef UNITY_COLORSPACE_GAMMA
+                    tint = float3(GammaToLinearSpaceExact(tint.r), GammaToLinearSpaceExact(tint.g),
+                                  GammaToLinearSpaceExact(tint.b));
+                #endif
+                return half4(tint, alpha);
             }
             ENDCG
         }

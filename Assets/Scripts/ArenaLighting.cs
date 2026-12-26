@@ -11,7 +11,8 @@ namespace Hyunja
     internal sealed class ArenaLighting : IDisposable
     {
         const int Layer = 30;
-        const float KeyShade = .32f, Reflection = .42f, CastLength = .12f, ShadowOpacity = .36f;
+        const float KeyShade = .32f, Reflection = .42f;
+        const float CastLength = 3f, ShadowOpacity = .62f, CastOpacity = .34f;
         static readonly Vector2 Key = new Vector2(-.65f, .76f).normalized;
         static readonly Color Fire = new Color32(255, 135, 61, 255);
         static readonly Color Gold = new Color32(255, 207, 88, 255);
@@ -39,7 +40,7 @@ namespace Hyunja
         static RenderTexture Target(string name, int width, int height, int depth = 0)
         {
             var rt = new RenderTexture(width, height, depth, RenderTextureFormat.ARGB32) {
-                name = name, filterMode = depth > 0 ? FilterMode.Point : FilterMode.Bilinear,
+                name = name, filterMode = FilterMode.Point,
                 wrapMode = TextureWrapMode.Clamp
             };
             rt.Create();
@@ -72,8 +73,8 @@ namespace Hyunja
                 m.SetFloat("_Bounce", Reflection);
             }
 
-            shadow = Target("Foot shadow", 96, 32);
-            materials[0].SetVector("_Cast", new Vector4(-Key.x * CastLength * 1.5f, -.025f, ShadowOpacity, 0));
+            shadow = Target("Foot shadow", 32, 12);
+            materials[0].SetVector("_Cast", new Vector4(-Mathf.Sign(Key.x) * CastLength, -1, ShadowOpacity, CastOpacity));
             var saved = RenderTexture.active;
             Graphics.Blit(Texture2D.whiteTexture, shadow, materials[0], 2);
             RenderTexture.active = saved;
@@ -174,8 +175,10 @@ namespace Hyunja
             bool swordsman = p.augment == "hwasan";
             bool hidden = flash == 0 && p.hidden;
             translucent |= hidden;
-            feet[bodyCount - 1] = (new Rect(68 + center.x + radius/16f - 1.25f*radius,
-                215 + center.y + (.875f-.48f)*radius, 2.5f*radius, .96f*radius), hidden);
+            // Align the 12-row shadow strip to row 24 of the 32 px body, with feet at row 30.
+            float pixel = radius / 16f;
+            feet[bodyCount - 1] = (new Rect(68 + center.x - radius, 215 + center.y + 8 * pixel,
+                2 * radius, 12 * pixel), hidden);
             int row = monk ? (p.hair == 2 ? 2 : 1)
                 : swordsman ? 3 + (p.hair >= 1 && p.hair <= 3 ? p.hair : 0) : 0;
             var frame = frames[row, pose.walkFrame];
@@ -186,7 +189,7 @@ namespace Hyunja
             var rotation = Quaternion.Euler(0, 0, -lean);
             body.transform.SetPositionAndRotation(foot + rotation * (Vector3.up * (pivot * scale.y)), rotation);
             body.flipX = facingRight;
-            body.transform.localScale = new Vector3(scale.x, scale.y, 1) * (radius / 16f);
+            body.transform.localScale = new Vector3(scale.x, scale.y, 1) * pixel;
             if (body.sprite != frame) body.sprite = frame;
             if (body.sharedMaterial != mat) body.sharedMaterial = mat;
             body.color = new Color(1,1,1,hidden ? .45f : 1);
@@ -221,11 +224,7 @@ namespace Hyunja
             RenderTexture display = board;
             if (translucent)
             {
-                if (!straight)
-                {
-                    straight = Target("Straight alpha fighters", board.width, board.height);
-                    straight.filterMode = FilterMode.Point;
-                }
+                if (!straight) straight = Target("Straight alpha fighters", board.width, board.height);
                 var prior = RenderTexture.active;
                 Graphics.Blit(board, straight, materials[0], 1);
                 RenderTexture.active = prior;
