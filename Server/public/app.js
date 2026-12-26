@@ -348,12 +348,6 @@ function draw() {
     } else {
       ctx.beginPath(); ctx.arc(x,y,r,0,2*Math.PI); ctx.fillStyle = color; ctx.fill();
     }
-    if (!wall && p.hp && p.id === focusId) {
-      ctx.beginPath();
-      ctx.ellipse(x,y+r-1,r+5,5,0,0,2*Math.PI);
-      ctx.strokeStyle = '#071020'; ctx.lineWidth = 5; ctx.stroke();
-      ctx.strokeStyle = focusColor; ctx.lineWidth = 3; ctx.stroke();
-    }
     const tag = '#' + p.id;
     const bw = crowded ? 19 : wall ? 50 : r * 2 + 8;
     ctx.fillStyle = '#070f20'; ctx.fillRect(x-bw/2,y-r-11,bw,4);
