@@ -73,6 +73,22 @@ test('local games and public games without a signer keep their direct QR', async
   assert.equal(sent,0);
 });
 
+test('the full mode leaves the link open for returning members',async()=>{
+  const sent = [];
+  const portal = await createPortal(async()=> 'proof',async (_,o)=>{
+    sent.push(JSON.parse(o.body).mode);
+    return {status:204};
+  });
+  try {
+    const url='https://room.trycloudflare.com/join/'+'0'.repeat(24);
+    await portal.update(url,{full:true,canJoin:true});
+    await portal.update(url,{full:false,canJoin:false});
+    await portal.update(url,{full:true,canJoin:false});
+    await portal.update(url,{full:true,result:{winner:1}});
+    assert.deepEqual(sent,['full','watch','full','result']);
+  } finally { await portal.close(); }
+});
+
 test('heartbeat recovers, mode changes immediately, and a stale server stops publishing', async t => {
   t.mock.timers.enable({apis:['setInterval']});
   const modes = [];

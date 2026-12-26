@@ -10,10 +10,11 @@ export function createAdmission(previousCode) {
   const kicked = new Set(), sources = new Map();
   let reset = 0, failures = 0;
 
-  function entry(token, res, path, secure) {
+  function entry(token, res, path, secure, full) {
     if (blocked.has(token)) return 'blocked';
+    if (!code && !admitted.has(token)) return 'closed';
+    if (full) return 'full';
     if (admitted.has(token)) return 'member';
-    if (!code) return 'closed';
     if (!pending.has(token)) {
       if (pending.size >= 1024) pending.delete(pending.keys().next().value);
       const fresh = randomBytes(24).toString('base64url');

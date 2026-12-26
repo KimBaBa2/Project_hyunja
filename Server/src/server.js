@@ -87,8 +87,22 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
   if (!standby) beginAdmission();
   let room = new Room(match);
   const connections = new Map();
-  // Space for one observer per player. Keep confirmed seats even during a disconnect.
-  const phoneLimit = RULES.capacity * 2, screenLimit = 8;
+  // Players, spectators and unnamed lobby clients share one budget. The local
+  // display and admin requests do not occupy a phone seat.
+  const phoneLimit = RULES.capacity, screenLimit = 8;
+  function seats() {
+    let reserved = 0;
+    for (const m of room.members.values()) if (m.nickname && !m.online) reserved++;
+    return {used:connections.size + reserved, reserved, limit:phoneLimit};
+  }
+  function hasSeat(token) {
+    const member = room.members.get(token);
+    return member?.online || !!member?.nickname || seats().used < phoneLimit;
+  }
+  function announce(state) {
+    // Occupancy is only needed for the portal, never in the per-phone frame.
+    return portal?.update(origin + path, {...state,full:seats().used >= phoneLimit}, !!adminCode);
+  }
   let screens = 0;
   const sockets = new WebSocketServer({noServer: true, maxPayload: 512, perMessageDeflate: false});
   let origin, qr, timer, heartbeat;
@@ -132,7 +146,7 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
       match.required = required;
       connections.clear();
       room = new Room(match);
-      portal?.update(origin + path, snapshot(), !!adminCode);
+      announce(snapshot());
       // A new socket also renews the Unity welcome/QR. Old inputs lose ownership first.
       for (const ws of sockets.clients) {
         if (closing && ws.member) ws.close(4005, 'Room closed');
@@ -164,7 +178,7 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
       connections.delete(member);
       room.leave(member);
       // Never rewrite the simulation or ranks after the countdown.
-      if (room.waiting) room.members.delete(token);
+      room.members.delete(token); // Keep the fighter in match.players, release the revoked seat.
       ws?.close(4006,'Removed by host');
       broadcast();
     } else if (action === 'start') {
@@ -173,7 +187,7 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
     } else if (action === 'next' || action === 'close') {
       if (!await nextRound(key,required,action === 'close')) return null;
     }
-    return hostStatus(adminRound,snapshot(),admission);
+    return {...hostStatus(adminRound,snapshot(),admission),seats:seats()};
   }
 
   function handleRequest(screen, req, res) {
@@ -212,9 +226,10 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
       res.writeHead(404).end('This match is unavailable.');
       return;
     }
-    if (entry && !screen && admission) {
-      if (match.result && admission.code) admission.expire();
-      const action = admission.entry(session(req),res,path,origin.startsWith('https:'));
+    if (entry && !screen && (admission || !hasSeat(session(req)))) {
+      if (match.result && admission?.code) admission.expire();
+      const token = session(req);
+      const action = admission ? admission.entry(token,res,path,origin.startsWith('https:'),!hasSeat(token)) : 'full';
       if (action !== 'member') {
         const page = fromSite ? siteEntry : pages.get('/entry')[0];
         const body = action === 'prompt' ? page : page.toString('utf8').replace('<body>','<body data-'+action+'>');
@@ -257,11 +272,9 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
       } else {
         // Include sockets closing after a replacement but leave room for a full reconnect.
         if (sockets.clients.size >= phoneLimit + RULES.capacity + screenLimit) return refuse();
+        // Recheck even for previously authenticated guests racing for the last seat.
+        if (!hasSeat(token)) return refuse();
         const existing = room.members.get(token);
-        if (!existing?.nickname && !existing?.online) {
-          const disconnected = room.roster.reduce((n,m) => m.online ? n : n+1,0);
-          if (connections.size + disconnected >= phoneLimit) return refuse();
-        }
         // Discard only inactive, unregistered sessions when their pool fills.
         if (!existing && room.members.size >= phoneLimit) {
           for (const [id,member] of room.members) {
@@ -385,7 +398,7 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
 
   function broadcast() {
     const state = snapshot();
-    portal?.update(origin + path, state, !!adminCode);
+    announce(state);
     for (const ws of sockets.clients) {
       // A slow link skips to the newest state. The heartbeat drops one that never recovers.
       if (ws.bufferedAmount > 1024) continue;
@@ -401,7 +414,7 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
     origin = nextOrigin;
     if (portal) {
       portal.resume?.();
-      portal.update(origin + path,snapshot(),!!adminCode);
+      announce(snapshot());
     } else {
       return QRCode.toBuffer(origin + path,{margin:4,scale:6,errorCorrectionLevel:'M'}).then(image=>{
         qr = image.toString('base64');
@@ -437,7 +450,7 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
     }
     if (origin === local) portal = undefined;
     await invite();
-    portal?.update(origin + path, snapshot(), !!adminCode);
+    announce(snapshot());
     let pulse = 0;
     // Anchor deadlines to a monotonic clock. A late Windows timer must not slow every later tick.
     let due = performance.now() + RULES.tickMs;

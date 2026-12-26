@@ -68,7 +68,7 @@ export async function createPortal(sign, request = fetch, adminCode, report = ()
     resume() { paused = false; },
     update(nextUrl, state, managed = false) {
       admin = managed;
-      const nextMode = state.standby ? 'standby' : state.result ? 'result' : state.canJoin ? 'join' : 'watch';
+      const nextMode = state.standby ? 'standby' : state.result ? 'result' : state.full ? 'full' : state.canJoin ? 'join' : 'watch';
       if (paused || stopped || (nextUrl === url && nextMode === mode)) return;
       url = nextUrl;
       mode = nextMode;

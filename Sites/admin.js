@@ -73,6 +73,9 @@ function display(s) {
   $('stats').hidden = $('attendees').hidden = s.phase === 'standby';
   $('count').textContent = s.count;
   $('spectators').textContent = s.spectators;
+  const seats = s.seats;
+  $('seats').hidden = !seats || s.phase === 'standby';
+  $('seats').textContent = seats ? '사용 중 '+seats.used+' / '+seats.limit+'석 · 복귀 예약 '+seats.reserved+'석 포함' : '';
   const alive = ['battle','finished'].includes(s.phase);
   $('second').textContent = alive ? '생존' : '최소 인원';
   $('number').textContent = alive ? s.alive : s.required;
@@ -84,7 +87,7 @@ function display(s) {
     countdown:'시작까지 '+s.remaining+'초',
     selection:'이번 선택 마감까지 '+s.remaining+'초',
     zone:'전투 시작까지 '+s.remaining+'초',
-    battle:'지금 접속하는 사람은 전투를 관전합니다.',
+    battle:seats?.used === 150 ? '정원이 찼습니다. 기존 참가자는 복귀할 수 있습니다.' : '지금 접속하는 사람은 전투를 관전합니다.',
     finished:s.winner ? '우승자 · '+s.winner : '경기가 종료되었습니다.'
   };
   $('hint').textContent = hints[s.phase];

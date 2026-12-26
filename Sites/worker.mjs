@@ -33,7 +33,7 @@ async function update(request, env) {
   const now = Date.now();
   if (![start,seq,signedAt].every(Number.isSafeInteger) || start <= 0 || start > signedAt ||
       seq < 1 || Math.abs(now-signedAt) > ttl ||
-      !['join','watch','result','offline','standby'].includes(mode) ||
+      !['join','watch','full','result','offline','standby'].includes(mode) ||
       (data.protected !== undefined && typeof data.protected !== 'boolean') ||
       (mode === 'standby' && data.admin !== true) ||
       (data.admin && mode !== 'offline' && !/^[a-f0-9]{64}$/.test(data.grant || '')) || !allowed(url,env.ARENA_ORIGIN)) return empty(400);

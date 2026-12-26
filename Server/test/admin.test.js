@@ -308,21 +308,36 @@ test('connection limits keep a registered player’s seat and bound display sock
   await registered.ready;
   assert.equal(await registered.profile('현자'),'saved');
   await registered.close();
+  assert.deepEqual((await admin()).seats,{used:1,reserved:1,limit:150});
+  const spare = await admit(game.url,entryCode);
   const guests = [];
   // Limit concurrent handshakes to stay below the OS listen backlog.
-  while (guests.length < 299) {
-    const batch = await Promise.all(Array.from({length:Math.min(15,299-guests.length)},async()=>
+  while (guests.length < 149) {
+    const batch = await Promise.all(Array.from({length:Math.min(15,149-guests.length)},async()=>
       peer(game.url,await admit(game.url,entryCode))));
     await Promise.all(batch.map(p=>p.ready));
     guests.push(...batch);
   }
-  const extra = new WebSocket(game.url.replace('http:','ws:')+'/play',{
-    origin:game.local,headers:{Cookie:await admit(game.url,entryCode)}
+  assert.deepEqual((await admin()).seats,{used:150,reserved:1,limit:150});
+  const full = await fetch(game.url);
+  assert.equal(full.headers.get('set-cookie'),null);
+  assert.match(await full.text(),/data-full/);
+  assert.match(await (await fetch(game.url,{headers:{Cookie:spare}})).text(),/data-full/);
+  assert.match(await (await fetch(game.url,{headers:{Cookie:cookie}})).text(),/id="nickname"/);
+  const overflow = () => new WebSocket(game.url.replace('http:','ws:')+'/play',{
+    origin:game.local,headers:{Cookie:spare}
   });
-  assert.match((await once(extra,'error'))[0].message,/503/);
+  assert.match((await once(overflow(),'error'))[0].message,/503/);
   const back = peer(game.url,cookie);
   assert.equal((await back.ready).nickname,'현자');
   assert.equal(back.id,registered.id);
+  assert.deepEqual((await admin()).seats,{used:150,reserved:0,limit:150});
+  assert.match((await once(overflow(),'error'))[0].message,/503/);
+  const oldClosed=once(back.ws,'close');
+  const same=peer(game.url,cookie);
+  assert.equal((await same.ready).id,registered.id);
+  assert.equal((await oldClosed)[0],4001);
+  assert.deepEqual((await admin()).seats,{used:150,reserved:0,limit:150});
   const walls = Array.from({length:8},()=>peer(game.screen));
   await Promise.all(walls.map(w=>w.ready));
   assert.match((await once(new WebSocket(game.screen),'error'))[0].message,/503/);
@@ -332,6 +347,56 @@ test('connection limits keep a registered player’s seat and bound display sock
   const fresh = peer(game.url,await admit(game.url,entryCode));
   await fresh.ready;
   assert.equal(await fresh.profile('신규'),'saved');
+  assert.deepEqual((await admin()).seats,{used:150,reserved:0,limit:150});
+  assert.match((await once(overflow(),'error'))[0].message,/503/);
+});
+
+test('100 fighters and 50 spectators share the cap and reserve only confirmed seats',async t=>{
+  const {game,admin} = await fixture(t);
+  const {round,entryCode} = await admin({action:'open',round:(await admin()).round,required:100});
+  const connect = async cookie=>{
+    const phone=peer(game.url,cookie);
+    await phone.ready;
+    return phone;
+  };
+  const phones = [];
+  for (let start=0;start<150;start+=10) {
+    const batch = await Promise.all(Array.from({length:10},async(_,n)=>{
+      const cookie=await admit(game.url,entryCode);
+      const phone=await connect(cookie);
+      if (start<100) assert.equal(await phone.profile('시험'+(start+n)),'saved');
+      return {cookie,phone};
+    }));
+    phones.push(...batch);
+  }
+  const extra = phones.pop();
+  await extra.phone.close();
+  const spare = await admit(game.url,entryCode);
+  const observer = await connect(extra.cookie);
+  await admin({action:'start',round});
+  await observer.until(m=>m.phase==='selection',9000);
+  const full=await admin();
+  assert.equal(full.count,100);
+  assert.equal(full.spectators,50);
+  assert.deepEqual(full.seats,{used:150,reserved:0,limit:150});
+  assert.equal((await observer.send({type:'choose',seq:1,mode:'guard'})).status,'invalid');
+  const player=phones[0];
+  await player.phone.close();
+  assert.deepEqual((await admin()).seats,{used:150,reserved:1,limit:150});
+  assert.match(await (await fetch(game.url,{headers:{Cookie:spare}})).text(),/data-full/);
+  const back=await connect(player.cookie);
+  assert.equal(back.id,player.phone.id);
+  assert.deepEqual((await admin()).seats,{used:150,reserved:0,limit:150});
+  await observer.close();
+  assert.deepEqual((await admin()).seats,{used:149,reserved:0,limit:150});
+  const replacement=await connect(spare);
+  assert.equal(replacement.id,0);
+  assert.match(await (await fetch(game.url,{headers:{Cookie:extra.cookie}})).text(),/data-full/);
+  const kicked=await admin({action:'kick',round,playerId:back.id});
+  assert.deepEqual(kicked.seats,{used:149,reserved:0,limit:150});
+  assert.equal(kicked.count,100);
+  assert.equal(kicked.roster.find(p=>p.id===back.id).kicked,true);
+  assert.match(await (await fetch(game.url,{headers:{Cookie:player.cookie}})).text(),/data-blocked/);
 });
 
 test('each managed round requires a fresh code for both players and spectators',async t=>{

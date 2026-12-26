@@ -148,7 +148,7 @@ test('protected announcements require the gate page and never publish the entry 
   assert.equal(await site.put({...protectedMatch,seq:3,entryCode:'083725'}),204);
   assert.equal(site.raw().protected,true);
   assert.equal(Object.hasOwn(site.raw(),'entryCode'),false);
-  for(const [i,mode] of ['join','watch','result'].entries()){
+  for(const [i,mode] of ['join','watch','full','result'].entries()){
     assert.equal(await site.put({...protectedMatch,seq:4+i,mode}),204);
     assert.equal(await site.target(),matchUrl);
     const info=await site.publicInfo();

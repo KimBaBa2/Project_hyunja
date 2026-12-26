@@ -86,6 +86,8 @@ async function exercise(browser,site,game,match,setRole) {
   await phones[0].waitForFunction(()=>document.getElementById('nickname')?.value==='참가점검1');
   await see('roster','참가점검2');
   await see('count','2');
+  await see('seats','사용 중 2 / 150석');
+  await see('seats','복귀 예약 0석');
   console.log('wall, gate, kick and reconnect OK');
   await snap('waiting');
   assert.equal(await page.locator('#roster li').count(),2);

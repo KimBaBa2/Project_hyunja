@@ -33,6 +33,16 @@ function cooldown(seconds) {
 
 if (document.body.hasAttribute('data-blocked')) finish(true);
 else if (document.body.hasAttribute('data-closed')) finish(false);
+else if (document.body.hasAttribute('data-full')) {
+  document.getElementById('entryTitle').textContent = '정원이 찼습니다';
+  document.getElementById('entryHint').textContent = '참가자와 관전자를 합쳐 최대 150명입니다. 참가를 확정했다면 처음 사용한 브라우저에서 다시 접속해 주세요.';
+  form.hidden = true;
+  const retry = document.createElement('button');
+  retry.type = 'button';
+  retry.textContent = '빈자리 다시 확인';
+  retry.onclick = () => location.reload();
+  form.after(retry);
+}
 
 window.addEventListener('pagehide',()=>{ code.value = ''; });
 form.addEventListener('submit',async event=>{

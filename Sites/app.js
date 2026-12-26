@@ -3,6 +3,7 @@ const join = $('#join');
 const statusText = $('#status');
 const messages = {
   join:['경기 참가하기','행사장 참가번호 6자리를 입력하고 닉네임을 저장하세요.'],
+  full:['기존 접속자 복귀','관전자 포함 150석이 모두 찼습니다. 참가를 확정한 브라우저에서 복귀하세요.'],
   watch:['경기 관전하기','처음 관전하려면 참가번호가 필요해요. 복귀할 때는 같은 브라우저를 쓰세요.'],
   result:['경기 결과 보기','이 경기에 입장한 브라우저에서만 결과를 확인할 수 있어요.'],
   offline:['경기 다시 확인','대기실이 열리면 참가 버튼이 나타납니다.'],
@@ -26,7 +27,7 @@ async function refresh(clicked = false) {
     const res = await fetch('/api/match',{cache:'no-store',signal:AbortSignal.timeout(5000)});
     if (res.ok) mode = (await res.json()).mode;
   } catch { /* Show retry, including on a suspended connection. */ }
-  if (clicked && ['join','watch','result'].includes(mode)) {
+  if (clicked && ['join','watch','full','result'].includes(mode)) {
     location.assign('/join');
     busy = false;
     return;
