@@ -16,24 +16,28 @@ try{
   await phone.goto(game.url);
   await phone.fill('#nickname','테스트');
   await wall.until(m=>m.count===2);
-  const hwasan = process.argv.includes('--hwasan');
-  const picks=hwasan ? ['hwasan','H02','H06','H08','H11','H14','HU1'] : ['shaolin','S02','S06','S08','S11','S14','SU1'];
+  const sect = process.argv.includes('--tang') ? 'tang' : process.argv.includes('--hwasan') ? 'hwasan' : 'shaolin';
+  const prefix = {shaolin:'S',hwasan:'H',tang:'T'}[sect];
+  const picks = [sect, ...['02','06','08','11','14','U1'].map(id=>prefix+id)];
   await phone.locator('[data-choice="'+picks[0]+'"]').tap();
   const hair = n => phone.locator('[data-hair="'+n+'"]');
   await hair(2).waitFor({state:'visible',timeout:15000});
-  assert.equal(await phone.locator('[data-hair]:visible').count(), hwasan ? 4 : 2);
-  await phone.waitForFunction(()=>characters.naturalWidth === 204 && characters.naturalHeight === 238);
-  for (const n of hwasan ? [0,1,3,2] : [0,2]) {
-    const row = hwasan ? 3 + n : n === 2 ? 2 : 1;
+  assert.equal(await phone.locator('[data-hair]:visible').count(), sect==='shaolin' ? 2 : 4);
+  await phone.waitForFunction(()=>characters.naturalWidth === 204 && characters.naturalHeight === 374);
+  for (const n of sect==='shaolin' ? [0,2] : [0,1,3,2]) {
+    const row = sect==='shaolin' ? (n===2 ? 2 : 1) : (sect==='tang' ? 7 : 3) + n;
     const preview = await hair(n).locator('span').evaluate(el=>getComputedStyle(el).backgroundPositionY);
-    assert.equal(Math.round(parseFloat(preview) * 6 / 100), row);
+    assert.equal(Math.round(parseFloat(preview) * 10 / 100), row);
     await hair(n).tap();
     await phone.waitForFunction(n=>frame?.loadout?.hair===n,n);
   }
   await phone.screenshot({path:'../Logs/lobby-'+picks[0]+'.png',fullPage:true});
-  await phone.locator('[data-choice=tang]').tap();
-  await phone.waitForFunction(()=>frame.loadout.augment==='tang');
-  assert.ok(await phone.locator('#hairOptions').isHidden());
+  const alternate = sect==='tang' ? 'hwasan' : 'tang';
+  await phone.locator('[data-choice="'+alternate+'"]').tap();
+  await phone.waitForFunction(id=>frame.loadout.augment===id && frame.loadout.hair==null,alternate);
+  assert.equal(await phone.locator('[data-hair]:visible').count(),4);
+  await hair(0).tap();
+  await phone.waitForFunction(()=>frame.loadout.hair===0);
   await phone.locator('[data-choice="'+picks[0]+'"]').tap();
   await phone.waitForFunction(()=>frame.loadout.hair===2);
   await phone.reload();
@@ -59,6 +63,10 @@ try{
   await phone.locator('[data-zone="A"][aria-pressed="true"]').waitFor({timeout:3000});
   await phone.screenshot({path:'../Logs/zone-choice.png'});
   await started;
+  const chosen = wall.state.players.find(p=>p.nickname==='테스트');
+  assert.equal(chosen.augment,sect);
+  assert.equal(chosen.hair,2);
+  await phone.waitForFunction(()=>frame.phase==='battle' && frame.players.find(p=>p.id===frame.selfId)?.hair===2);
   await phone.locator('#ultimate:enabled').waitFor();
   await phone.screenshot({path:'../Logs/outline-' + picks[0] + '-battle.png'});
   await phone.locator('#ultimate:enabled').tap();

@@ -13,6 +13,7 @@ function read(name) {
 
 const sorim = read('Abata_run_sorim_1');
 const hwasan = read('Abata_run_hwassan_2');
+const tang = read('Abata_run_dang_2');
 // Atlas rows from the top. Layers within a row are ordered back to front.
 const rows = [
   [read('sage')],
@@ -21,7 +22,11 @@ const rows = [
   [hwasan],
   [read('Hair_run_hwassan_1_1'), hwasan],
   [hwasan, read('Hair_run_hwassan_2_3')],
-  [read('Hair_run_hwassan_3_1'), hwasan]
+  [read('Hair_run_hwassan_3_1'), hwasan],
+  [tang],
+  [read('Hair_run_dang_1_1'), tang],
+  [read('Hair_run_dang_2_1'), tang],
+  [tang, read('Hair_run_dang_3_3')]
 ];
 
 const atlas = new PNG({width: frames * cell, height: rows.length * cell});

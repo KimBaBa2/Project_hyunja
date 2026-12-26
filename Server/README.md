@@ -60,17 +60,18 @@
 
 Server 폴더에서 `node tools/crowd-check.js`를 실행하면 크롬에서 구역별 150명 집중, 분산, 동일 좌표 상황의 캐릭터 크기와 겹침, 잘림, 번호표와 체력바 숨김을 검사한다. `node tools/nickname-check.js`는 17명에서 16명으로 바뀔 때의 이름 표시와 관전 전환, 회피 투명도를 검사한다.
 
-## 화산파·소림 외형과 전투 준비
+## 문파별 외형과 전투 준비
 
 닉네임을 입력한 참가자는 대기실에서 문파와 외형을 고른다. 진행자가 시작을 눌러도 5초 카운트다운이 끝날 때까지 자유롭게 바꿀 수 있다. 0초에 서버는 마지막으로 승인한 선택을 확정하고, 미선택 항목만 자동 배정한다. 증강 5회와 필살기 1회를 각 10초씩 진행해 구역 선택 10초를 거쳐 시작 약 75초 뒤 전투로 넘어간다.
 
-- 머리를 고르지 않은 화산파 참가자와 봇은 파츠 없음 또는 머리 1·2·3번 중 하나를 각각 25% 확률로 배정받는다. 게임의 `hwasan`은 파일명의 `hwassan`과 연결된다.
+- 화산파와 사천당가에서 머리를 고르지 않은 참가자와 봇은 파츠 없음 또는 머리 1·2·3번 중 하나를 각각 25% 확률로 배정받는다. 게임의 `hwasan`은 파일명의 `hwassan`과 연결된다.
 - 화산파 머리 파일의 첫 번호는 파츠, 마지막 번호는 레이어다. `Hair_run_hwassan_1_1`과 `Hair_run_hwassan_3_1`은 `Abata_run_hwassan_2` 뒤에, `Hair_run_hwassan_2_3`은 앞에 표시한다. 한 번에 한 파츠만 몸체와 같은 32×32 칸으로 그린다.
+- 사천당가의 게임 ID는 `tang`, 파일명은 `dang`이다. `Hair_run_dang_1_1`과 `Hair_run_dang_2_1`은 `Abata_run_dang_2` 뒤에, `Hair_run_dang_3_3`은 앞에 표시한다.
 - 머리를 고르지 않은 소림 참가자와 자동 배정된 봇은 파츠 없음 또는 머리 2번으로 시작한다. 서버는 경기마다 한 번씩 같은 확률로 배정한다.
-- 휴대폰은 문파와 머리 번호를 함께 보낸다. 예시 요청은 `{"type":"custom","augment":"hwasan","hair":3}`이다. 같은 경기에서 문파를 바꾸거나 재접속해도 서버가 문파별 마지막 선택을 기억한다. 파츠 없음(0번)도 유지된다. 사천당가는 외형이 고정되며 새 경기는 선택을 초기화한다.
+- 휴대폰은 문파와 머리 번호를 함께 보낸다. 예시 요청은 `{"type":"custom","augment":"hwasan","hair":3}`이다. 같은 경기에서 문파를 바꾸거나 재접속해도 서버가 문파별 마지막 선택을 기억한다. 파츠 없음(0번)도 유지된다. 새 경기에서는 선택을 초기화한다.
 - 게임의 `shaolin`은 파일명의 `sorim`과 연결된다. `Abata_run_sorim_1` 위에 선택한 경우만 `Hair_run_sorim_2_2`를 그린다. 두 레이어는 같은 32×32 칸을 사용한다. 웹용 PNG와 Unity의 동일한 PNG 바이트는 각각 `Server/public`과 `Assets/Resources`에 있다.
-- `Server/public`의 원본 PNG를 바꾸면 서버 폴더에서 `npm run bake:characters`를 실행한다. 32×32 원본의 불투명 픽셀을 레이어 순서대로 합성하고 상하좌우에 1px 테두리(`#211B2B`)를 더해 `public/characters.png`와 `Assets/Resources/Characters.png.bytes`를 함께 갱신한다. 각 칸은 34×34이고 가로 6프레임, 세로는 위부터 기본, 소림 0·2, 화산 0·1·2·3 순이다. 원본은 완전 투명 또는 불투명 픽셀만 사용한다.
-- 서버 폴더에서 `node --test test/custom.test.js test/frame.test.js`로 배정, 변경 시각, 재접속과 휴대폰 전송을 검사한다. Chrome에서 화산파 선택과 재접속을 검사하려면 `node tools/cards-check.js --hwasan`을 실행한다.
+- `Server/public`의 원본 PNG를 바꾸면 서버 폴더에서 `npm run bake:characters`를 실행한다. 32×32 원본의 불투명 픽셀을 레이어 순서대로 합성하고 상하좌우에 1px 테두리(`#211B2B`)를 더해 `public/characters.png`와 `Assets/Resources/Characters.png.bytes`를 함께 갱신한다. 각 칸은 34×34이고 가로 6프레임, 세로는 위부터 기본, 소림 0·2, 화산 0·1·2·3, 사천당가 0·1·2·3 순이다. 원본은 완전 투명 또는 불투명 픽셀만 사용한다.
+- 서버 폴더에서 `node --test test/characters.test.js test/custom.test.js test/frame.test.js`로 합성 결과와 배정, 변경 시각, 재접속과 휴대폰 전송을 검사한다. Chrome에서 `node tools/cards-check.js`로 소림 선택과 재접속을 검사한다. 화산파는 `--hwasan`, 사천당가는 `--tang`을 붙인다.
 
 ## 시작 구역과 배치
 
@@ -268,7 +269,7 @@ Server 폴더에서 `node tools/crowd-check.js`를 실행하면 크롬에서 구
 | --- | --- |
 | `node tools/cards-check.js` | Chrome 휴대폰 화면에서 대기실 문파·머리와 카드 6회 선택, 3회차 복귀, 필살기 1회 사용을 확인한다. |
 | `npm test` | 대기실, 5초 마감, 관전 권한, 승리 대사 공개, 문파 선택과 자동 배정, 문파별 공격 판정, 전투 규칙, 잘못된 입력 거절, 중복·역순, 다른 탭, 재접속, 공용 경로 분리와 프록시 요청 형식, 전장 가장자리 전투, 동시 탈락, 관전과 다음 경기 |
-| `node tools/lighting-check.js` | Chrome 공용 전장과 모의 휴대폰에서 화산파 외형 4종과 소림 머리의 걷기 6장, 기본공격 3종, 필살기 9종, 빛이 사라지는 시점과 피격 우선순위를 검사한다. `--profile`을 붙이면 4인·150인 전투를 3회 재생하고 `Logs/lighting/after/`에 화면과 측정값을 저장한다. `--baseline <이전 버전의 public 경로> --profile`은 비교 자료를 `before/`에 저장한다. |
+| `node tools/lighting-check.js` | Chrome 공용 전장과 모의 휴대폰에서 화산파와 사천당가 외형 각 4종과 소림 머리의 걷기 6장, 기본공격 3종, 필살기 9종, 빛이 사라지는 시점과 피격 우선순위를 검사한다. `--profile`을 붙이면 4인·150인 전투를 3회 재생하고 `Logs/lighting/after/`에 화면과 측정값을 저장한다. `--baseline <이전 버전의 public 경로> --profile`은 비교 자료를 `before/`에 저장한다. |
 | `node tools/skill-vfx-check.js` | Chrome 공용 화면, 휴대폰과 관전 화면에서 16개 시트의 픽셀과 스킬별 재생 단계, 검기호신의 동시 피격·파열·자연 만료, 유검막의 남은 횟수와 동시 패링 방향, 막타 중복, 종료와 관전 전환을 확인한다. Unity PNG와 웹 WebP의 픽셀을 비교하고 `Logs/skills/`에 전투 상태와 캡처를 남긴다. |
 | `node tools/feedback-check.js` | 휴대폰 바이너리를 Chrome에서 재생해 차력·잔향 합산, 나한연권 추가타, 독 4중첩과 폭발, 연권 대기와 종료, 중복 갱신을 검사한다. 캡처는 `Logs/feedback/`에 저장한다. |
 | `node tools/impact-check.js` | 서버 전투 상태를 Chrome에 재생해 보호막과 체력 피해의 실제 픽셀 색상, 본인·상대·공용 화면의 변형 폭, 50ms 간격 연타와 220ms 복원, 다중 명중, 빗나감, 피격자 전용 흔들림, 소림·사천당가 피해, 합산·상한, 조작부 고정, 관전 전환과 중복 표시를 검사한다. 예고와 피격 캡처는 `Logs/browser/`에 저장한다. |

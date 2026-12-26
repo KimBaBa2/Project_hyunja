@@ -26,7 +26,10 @@ test('분파별 외형을 복원하고 0초부터 선택을 잠근다', () => {
     assert.equal(room.customize(a,hair('hwasan',n),0),'invalid');
   room.pick(b,sect('shaolin'),0);
   room.pick(c,sect('tang'),0);
-  assert.equal(room.customize(c,hair('tang',0),0),'invalid');
+  for (const n of [1,2,3,0])
+    assert.equal(room.customize(c,hair('tang',n),0),'applied');
+  for (const n of [-1,4,1.5,'2',null])
+    assert.equal(room.customize(c,hair('tang',n),0),'invalid');
   room.start(0);
   room.pick(a,sect('shaolin'),1000);
   assert.equal(a.loadout.hair,undefined);
@@ -59,8 +62,31 @@ test('분파별 외형을 복원하고 0초부터 선택을 잠근다', () => {
   assert.equal(room.customize(a,hair('shaolin',0),65001),'invalid');
   assert.equal(a.player.hair,2);
   assert.equal(b.player.cards.length,6);
+  assert.equal(c.player.hair,0);
   room.step(75050);
   assert.equal(room.match.tick,1);
+});
+
+test('사천당가 미선택자와 봇은 같은 확률로 외형을 받고 직접 고른 기본형은 유지된다', t => {
+  const random = t.mock.method(Math,'random',()=>0);
+  for (const n of [0,1,2,3]) {
+    random.mock.mockImplementation(()=>n/4);
+    const room = new Room(new Match({fullRoster:true}));
+    const [a,b] = ['a','b'].map(nickname => {
+      const m = room.enter(nickname);
+      room.save(m,{nickname,victoryLine:''},0);
+      room.pick(m,sect('tang'),0);
+      return m;
+    });
+    room.customize(b,hair('tang',0),0);
+    room.fillWithBots();
+    room.start(0);
+    room.step(5000);
+    assert.equal(a.player.hair,n);
+    assert.equal(b.player.hair,0);
+    const bots = room.match.players.filter(p=>p.bot && p.augment==='tang');
+    assert.ok(bots.length && bots.every(p=>p.hair===n));
+  }
 });
 
 test('미선택 머리만 문파별로 추첨하고 파츠 없음은 보존한다', t => {

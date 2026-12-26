@@ -6,17 +6,20 @@ import { PNG } from 'pngjs';
 const read = path => readFileSync(new URL(path, import.meta.url));
 const art = name => PNG.sync.read(read('../public/' + name + '.png')).data;
 
-test('Unity and web share all 42 outlined frames, including layer order and bottom padding', () => {
+test('Unity and web share all 66 outlined frames, including layer order and bottom padding', () => {
   const web = read('../public/characters.png');
   assert.deepEqual(read('../../Assets/Resources/Characters.png.bytes'), web);
   const atlas = PNG.sync.read(web);
-  assert.deepEqual([atlas.width, atlas.height], [204, 238]);
+  assert.deepEqual([atlas.width, atlas.height], [204, 374]);
   const sorim = art('Abata_run_sorim_1'), hwasan = art('Abata_run_hwassan_2');
+  const tang = art('Abata_run_dang_2');
   // Frontmost layer first. Compare every output pixel to the original art.
   const rows = [
     [art('sage')], [sorim], [art('Hair_run_sorim_2_2'), sorim],
     [hwasan], [hwasan, art('Hair_run_hwassan_1_1')],
-    [art('Hair_run_hwassan_2_3'), hwasan], [hwasan, art('Hair_run_hwassan_3_1')]
+    [art('Hair_run_hwassan_2_3'), hwasan], [hwasan, art('Hair_run_hwassan_3_1')],
+    [tang], [tang, art('Hair_run_dang_1_1')],
+    [tang, art('Hair_run_dang_2_1')], [art('Hair_run_dang_3_3'), tang]
   ];
   for (const [row, layers] of rows.entries()) {
     for (let frame = 0; frame < 6; frame++) {

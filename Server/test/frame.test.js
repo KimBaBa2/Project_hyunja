@@ -434,11 +434,13 @@ test('unchanged details are not resent, and a slow phone skips to the newest sta
   assert.ok(Math.abs(newest.tick-match.tick) <= 2);
 });
 
-test('외형 0~3과 소림 2번은 이동 프레임, 문파와 함께 16바이트에 들어간다', () => {
-  const players = [0,1,2,3,2].map((hair,i)=>({
-    id:i+1, hair, augment:i===4?'shaolin':'hwasan', walkFrame:5-i, mode:'evade', online:true
-  }));
-  const data = encodeFrame({tick:1,alive:5,players,hits:[],swings:[]},players[0],RULES);
+test('세 문파의 모든 외형은 이동 프레임, 문파와 함께 16바이트에 들어간다', () => {
+  const players = [];
+  for (const augment of ['hwasan','tang','shaolin']) {
+    for (const hair of augment==='shaolin' ? [0,2] : [0,1,2,3])
+      players.push({id:players.length+1, hair, augment, walkFrame:players.length%6, mode:'evade', online:true});
+  }
+  const data = encodeFrame({tick:1,alive:players.length,players,hits:[],swings:[]},players[0],RULES);
   assert.equal(data.byteLength,19+16*players.length);
   const result = decodeFrame(data,RULES,{},{}).players;
   for (const [i,p] of players.entries())

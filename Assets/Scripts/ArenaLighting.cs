@@ -23,8 +23,8 @@ namespace Hyunja
         readonly bool restoreLayer;
         readonly RenderTexture board, shadow;
         RenderTexture straight;
-        const int Rows = 7, Poses = 6, Cell = 34;
-        readonly Sprite[,] frames = new Sprite[Rows, Poses];
+        const int Poses = 6, Cell = 34;
+        readonly Sprite[,] frames;
         // All appearances share the normal, shield and damage materials.
         readonly Material[] materials = new Material[3];
         float arenaScale;
@@ -59,10 +59,12 @@ namespace Hyunja
             root = new GameObject("Arena lighting");
             root.transform.SetParent(owner, false);
             // Baked rows run top to bottom. Keep the 32px artwork centered within its padding.
-            for (int row = 0; row < Rows; row++)
+            int rows = characters.height / Cell;
+            frames = new Sprite[rows, Poses];
+            for (int row = 0; row < rows; row++)
                 for (int pose = 0; pose < Poses; pose++)
                     frames[row, pose] = Sprite.Create(characters,
-                        new Rect(pose * Cell, (Rows - 1 - row) * Cell, Cell, Cell),
+                        new Rect(pose * Cell, (rows - 1 - row) * Cell, Cell, Cell),
                         Vector2.one * .5f, 1, 0, SpriteMeshType.FullRect);
             var shader = Resources.Load<Shader>("ArenaSage");
             for (int i = 0; i < materials.Length; i++)
@@ -171,16 +173,20 @@ namespace Hyunja
                 feet.Add(default);
             }
             var body = bodies[bodyCount++];
-            bool monk = p.augment == "shaolin";
-            bool swordsman = p.augment == "hwasan";
             bool hidden = flash == 0 && p.hidden;
             translucent |= hidden;
             // Align the 12-row shadow strip to row 24 of the 32 px body, with feet at row 30.
             float pixel = radius / 16f;
             feet[bodyCount - 1] = (new Rect(68 + center.x - radius, 215 + center.y + 8 * pixel,
                 2 * radius, 12 * pixel), hidden);
-            int row = monk ? (p.hair == 2 ? 2 : 1)
-                : swordsman ? 3 + (p.hair >= 1 && p.hair <= 3 ? p.hair : 0) : 0;
+            int hair = p.hair >= 1 && p.hair <= 3 ? p.hair : 0;
+            int row = p.augment switch
+            {
+                "shaolin" => hair == 2 ? 2 : 1,
+                "hwasan" => 3 + hair,
+                "tang" => 7 + hair,
+                _ => 0
+            };
             var frame = frames[row, pose.walkFrame];
             var mat = materials[flash];
             // Rotate and scale around the feet. Shadows and labels stay on their original anchors.
