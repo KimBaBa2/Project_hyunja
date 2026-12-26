@@ -6,7 +6,6 @@ import {once} from 'node:events';
 import {hostGrant} from '../Server/src/portal.js';
 import {serve} from '../Server/src/server.js';
 import {Match} from '../Server/src/match.js';
-import {peer,ticket} from '../Server/tools/peer.js';
 import worker from '../Logs/sites/dist/server/index.js';
 
 const {chromium} = createRequire(new URL('../Server/package.json',import.meta.url))('playwright-core');
@@ -15,7 +14,7 @@ async function exercise(browser,site,game,match,setRole) {
   const page = await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
   page.setDefaultTimeout(15000);
   const errors=[];
-  page.on('pageerror',err=>errors.push(err.message));
+  page.on('pageerror',err=>errors.push(err.stack));
   const snap = name=>page.screenshot({path:'Logs/host-'+name+'.png',fullPage:true});
   const see = (id,text) => page.waitForFunction(([id,text])=>document.getElementById(id).textContent.includes(text),[id,text]);
   const confirm = async () => {
@@ -46,29 +45,70 @@ async function exercise(browser,site,game,match,setRole) {
   await see('phase','참가 접수 중');
   assert.ok(await page.isDisabled('#command'));
   console.log('opening OK');
-  const users = [];
-  for(const n of [1,2]) {
-    const p=peer(game.url,await ticket(game.url));
-    await p.ready;
-    await p.profile('참가점검'+n);
-    users.push(p);
+  const code = await page.textContent('#entryCode');
+  assert.match(code,/^\d{6}$/);
+  const wall = await browser.newPage({viewport:{width:1366,height:768}});
+  wall.on('pageerror',err=>errors.push(err.stack));
+  await wall.goto(game.screen.replace('ws:','http:').replace('/screen','/'));
+  await wall.waitForSelector('#roomCode:visible');
+  assert.equal(await wall.textContent('#roomCode'),code);
+  await wall.screenshot({path:'Logs/host-wall.png'});
+  const phones=[];
+  for (const n of [1,2,3]) {
+    const phone=await browser.newPage({viewport:{width:360,height:760},isMobile:true,hasTouch:true});
+    phone.on('pageerror',err=>errors.push(err.stack));
+    phones.push(phone);
+    await phone.goto(game.url);
+    await phone.waitForSelector('#entryCode:visible');
+    assert.equal(await phone.locator('#nickname').count(),0);
+    if (n===1) {
+      await phone.screenshot({path:'Logs/host-phone.png'});
+      await phone.fill('#entryCode',code==='000000'?'111111':'000000');
+      await phone.click('#enter');
+      await phone.waitForFunction(()=>document.getElementById('entryStatus').textContent.includes('일치'));
+    }
+    await phone.fill('#entryCode',code);
+    await phone.click('#enter');
+    await phone.waitForSelector('#nickname:visible');
+    await phone.fill('#nickname','참가점검'+n);
+    await phone.waitForFunction(()=>document.getElementById('saveStatus').textContent.includes('저장 완료'));
   }
+  await see('roster','참가점검3');
+  await page.click('#roster button[data-kick="3"]');
+  await page.click('#cancel');
+  await page.click('#roster button[data-kick="3"]');
+  await page.click('#confirm');
+  await phones[2].waitForSelector('#exitReason:visible');
+  await phones[2].reload();
+  await phones[2].waitForSelector('body[data-blocked]');
+  assert.ok(await phones[2].isHidden('#enter'));
+  await phones[0].reload();
+  await phones[0].waitForFunction(()=>document.getElementById('nickname')?.value==='참가점검1');
   await see('roster','참가점검2');
+  await see('count','2');
+  console.log('wall, gate, kick and reconnect OK');
   await snap('waiting');
   assert.equal(await page.locator('#roster li').count(),2);
   await confirm();
   await see('phase','시작 준비');
   console.log('roster, threshold and start OK');
   await see('phase','무공 선택');
-  match.result={winner:0};
+  match.result={winner:0,reason:'draw',finalists:[]};
   await see('phase','경기 종료');
+  assert.ok(await page.isHidden('#access'));
+  await wall.waitForSelector('#roomCodePanel',{state:'hidden'});
   await page.fill('#required','5');
   const first = game.url;
   await confirm();
   await see('phase','참가 접수 중');
   await see('number','5');
   assert.notEqual(game.url,first);
-  console.log('round change OK');
+  assert.notEqual(await page.textContent('#entryCode'),code);
+  await phones[0].waitForSelector('#entryCode:visible');
+  await phones[0].fill('#entryCode',code);
+  await phones[0].click('#enter');
+  await phones[0].waitForFunction(()=>document.getElementById('entryStatus').textContent.includes('일치'));
+  console.log('round change and old code expiry OK');
   await page.click('#endRoom');
   await page.click('#cancel');
   assert.equal(await page.textContent('#phase'),'참가 접수 중');

@@ -43,6 +43,8 @@ function setup() {
         ...(email ? {'oai-authenticated-user-id':'local-test-user','oai-authenticated-user-email':email} : {}),
         'content-type':'application/json','content-length':String(body.length)}});
     },
+    raw:()=>JSON.parse(state),
+    publicInfo:()=>call('/api/match'),
     async mode() { return (await (await call('/api/match')).json()).mode; },
     async target() { return (await call('/join?url=https://bad.invalid')).headers.get('location'); },
     expire() { state = JSON.stringify({...JSON.parse(state),expires:Date.now()-1}); }
@@ -133,4 +135,56 @@ test('only the signed-in owner can relay commands to the current PC',async()=>{
   assert.equal((await site.host(status)).status,503);
   assert.equal(await site.put({seq:3,mode:'offline'}),204);
   assert.equal((await site.host(status)).status,503);
+});
+
+test('protected announcements require the gate page and never publish the entry code',async()=>{
+  const site=setup();
+  const protectedMatch={protected:true,admin:true,grant:'ba'.repeat(32)};
+  assert.equal(await site.put(),204);
+  assert.equal(await site.put({...protectedMatch,seq:2,protected:'true'}),400);
+  // A change from a legacy host must probe the gate even if the URL is unchanged.
+  assert.equal(await site.put({...protectedMatch,seq:2}),503);
+  fetch.mock.mockImplementationOnce(async()=>new Response('<input id="entryCode">'));
+  assert.equal(await site.put({...protectedMatch,seq:3,entryCode:'083725'}),204);
+  assert.equal(site.raw().protected,true);
+  assert.equal(Object.hasOwn(site.raw(),'entryCode'),false);
+  for(const [i,mode] of ['join','watch','result'].entries()){
+    assert.equal(await site.put({...protectedMatch,seq:4+i,mode}),204);
+    assert.equal(await site.target(),matchUrl);
+    const info=await site.publicInfo();
+    assert.equal(info.headers.get('cache-control'),'no-store');
+    assert.deepEqual(await info.json(),{mode});
+  }
+});
+
+test('entry code and participant removal require the owner and a valid PC command',async()=>{
+  const site=setup();
+  const grant='ca'.repeat(32);
+  const status={action:'status'};
+  const kick={action:'kick',round:'f'.repeat(24),playerId:5};
+  const commands=[];
+  fetch.mock.mockImplementation(async (url,opts)=>{
+    if(url===matchUrl) return new Response('<input id="entryCode">');
+    const input=JSON.parse(opts.body);
+    commands.push(input);
+    assert.equal(opts.headers.Authorization,'Bearer '+grant);
+    if(input.round==='expired') return new Response(null,{status:409});
+    return Response.json({phase:'waiting',round:kick.round,roster:[],entryCode:'017542'});
+  });
+  assert.equal(await site.put({admin:true,protected:true,grant}),204);
+  assert.equal((await site.host(kick,null)).status,401);
+  assert.equal((await site.host(kick,'guest@example.test')).status,403);
+  assert.equal((await site.host(kick,undefined,'https://other.test')).status,403);
+  for(const playerId of [undefined,null,'5',0,-1,2.4,Number.MAX_SAFE_INTEGER+1])
+    assert.equal((await site.host({...kick,playerId})).status,400);
+  assert.equal((await site.host({...kick,round:undefined})).status,400);
+  assert.equal(commands.length,0);
+  const info=await site.host(status);
+  assert.equal(info.headers.get('cache-control'),'no-store');
+  assert.equal((await info.json()).entryCode,'017542');
+  assert.equal((await site.host({...kick,round:'expired'})).status,409);
+  assert.equal((await site.host({...kick,entryCode:'012345',nickname:'guest'})).status,200);
+  assert.deepEqual(commands.at(-1),kick);
+  site.expire();
+  assert.equal((await site.host(kick)).status,503);
 });

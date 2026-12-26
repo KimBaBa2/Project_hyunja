@@ -24,12 +24,16 @@
           <ol>
             <li>행사장 PC에서 Windows에 로그인하세요. 게임 서버가 자동으로 대기합니다.</li>
             <li>이 페이지에서 진행자 계정으로 로그인하세요.</li>
-            <li>최소 인원을 확인하고 <b>방 개설</b>을 누르세요. 참가자에게는 고정 QR을 공유하세요.</li>
+            <li>최소 인원을 확인하고 <b>방 개설</b>을 누르세요. 참가번호가 자동으로 발급됩니다.</li>
           </ol>
           <p>게임 중에는 진행자 PC가 절전 상태에 들어가지 않게 해 주세요.</p>
         </aside>
       </div>
       <div id="panel" hidden>
+        <div id="access" hidden>
+          <div>이번 경기 참가번호<strong id="entryCode"></strong></div>
+          <p>참가자와 관전자에게 현장에서만 알려 주세요. 경기가 끝나면 만료됩니다.</p>
+        </div>
         <div id="stats">
           <div>참가 확정<strong id="count"></strong></div>
           <div id="stat2"><span id="second"></span><strong id="number"></strong></div>
@@ -55,10 +59,10 @@
       <h2>참가 QR</h2>
       <img alt="현자 배틀로얄 고정 참가 QR" src="/hyunja-qr.png">
       <a href="/hyunja-qr.png" download="hyunja-qr.png">QR 이미지 저장</a>
-      <p>다음 경기에도 같은 QR로 접속합니다.</p>
+      <p>QR은 그대로 쓰고 참가번호만 매 경기 바뀝니다.</p>
     </aside>
   </main>
-  <dialog aria-labelledby="question">
+  <dialog aria-labelledby="question" aria-describedby="explain">
     <h2 id="question"></h2><p id="explain"></p>
     <div><button id="cancel" autofocus>취소</button><button id="confirm" class="primary"></button></div>
   </dialog>

@@ -5,8 +5,8 @@ const phases = {
   selection:'무공 선택', zone:'구역 선택', battle:'전투 중', finished:'경기 종료'
 };
 const commands = {standby:'open',waiting:'start',finished:'next'};
-const labels = {open:'방 개설',start:'게임 시작',next:'다음 경기 열기',close:'방 닫기'};
-let state, poll, busy, pending, queued;
+const labels = {open:'방 개설',start:'게임 시작',next:'다음 경기 열기',close:'방 닫기',kick:'강제 퇴장'};
+let state, poll, busy, pending, target, queued;
 function message(text, error=false) {
   $('message').textContent = text;
   $('message').classList.toggle('error',error);
@@ -14,6 +14,9 @@ function message(text, error=false) {
 function reset(signedIn=false) {
   state = null;
   dialog.close();
+  pending = target = queued = null;
+  $('explain').textContent = $('entryCode').textContent = $('hint').textContent = '';
+  $('access').hidden = true;
   $('roster').replaceChildren();
   $('phase').textContent = '진행자 전용';
   $('panel').hidden = $('invite').hidden = true;
@@ -25,14 +28,44 @@ function presets() {
   for (const button of document.querySelectorAll('[data-n]'))
     button.setAttribute('aria-pressed',String(button.dataset.n === $('required').value));
 }
+function codeFor(s) {
+  if (['standby','finished'].includes(s.phase)) return '';
+  return typeof s.entryCode === 'string' && /^\d{6}$/.test(s.entryCode) ? s.entryCode : '';
+}
+function canKick(s,p) {
+  return codeFor(s) && ['waiting','selection','zone','battle'].includes(s.phase) &&
+    Number.isSafeInteger(p.id) && p.id > 0 && !p.kicked;
+}
+function applicable(s,input,person) {
+  if (!s || !input || s.round !== input.round) return false;
+  if (input.action === 'close') return ['waiting','finished'].includes(s.phase);
+  if (input.action === 'kick') {
+    const p = s.roster.find(row=>row.id === input.playerId);
+    return p && canKick(s,p) && p.nickname === person.nickname && p.online === person.online;
+  }
+  return input.action === commands[s.phase] && (input.action !== 'start' || s.count >= s.required);
+}
+function kick(p) {
+  if (!canKick(state,p) || (busy && busy !== 'status')) return;
+  pending = {action:'kick',round:state.round,playerId:p.id};
+  target = p;
+  $('question').textContent = labels.kick;
+  $('explain').textContent = '#'+p.id+' '+p.nickname+' 님을 퇴장시킬까요? 이 브라우저는 이번 경기에 다시 입장할 수 없습니다. '+
+    (state.phase === 'waiting' ? '참가 자리가 비게 됩니다.' : '전장에 남은 현자는 자동으로 전투를 계속합니다.');
+  $('confirm').textContent = labels.kick;
+  dialog.showModal();
+}
 function display(s) {
   if (!state || state.round !== s.round || state.phase !== s.phase) {
     $('required').value = s.required;
     presets();
   }
-  if (dialog.open && (pending.round !== s.round || (pending.action === 'close' ? !['waiting','finished'].includes(s.phase) : pending.action !== commands[s.phase]) ||
-      (pending.action === 'start' && s.count < s.required))) dialog.close();
+  if (dialog.open && !applicable(s,pending,target)) dialog.close();
+  const rosterChanged = !state || state.round !== s.round || state.phase !== s.phase ||
+    !!codeFor(state) !== !!codeFor(s) || JSON.stringify(state.roster) !== JSON.stringify(s.roster);
   state = s;
+  $('entryCode').textContent = codeFor(s);
+  $('access').hidden = !codeFor(s);
   $('login').hidden = true;
   $('panel').hidden = $('invite').hidden = $('logout').hidden = false;
   $('phase').textContent = phases[s.phase];
@@ -46,7 +79,7 @@ function display(s) {
   const action = commands[s.phase];
   const missing = Math.max(0,s.required - s.count);
   const hints = {
-    standby:'경기를 열면 고정 QR로 참가를 받습니다.',
+    standby:'방을 열면 6자리 참가번호가 자동으로 발급됩니다.',
     waiting:missing ? missing+'명이 더 참가하면 시작할 수 있습니다.' : '시작하면 참가 접수가 마감되고 5초 카운트다운이 시작됩니다.',
     countdown:'시작까지 '+s.remaining+'초',
     selection:'이번 선택 마감까지 '+s.remaining+'초',
@@ -61,27 +94,40 @@ function display(s) {
   $('command').disabled = action === 'start' && missing > 0;
   $('command').textContent = labels[action] || '';
   $('empty').hidden = s.roster.length > 0;
+  if (!rosterChanged) return;
   const rows = s.roster.map(p=>{
     const li = document.createElement('li');
-    li.textContent = '#'+p.id+'　'+p.nickname;
+    const name = document.createElement('bdi');
+    name.textContent = '#'+p.id+'　'+p.nickname;
     const status = document.createElement('span');
-    status.textContent = p.online ? '접속 중' : '연결 끊김';
-    if (!p.online) status.className = 'away';
-    li.append(status);
+    status.textContent = p.kicked ? '퇴장 처리' : p.online ? '접속 중' : '연결 끊김';
+    if (p.kicked || !p.online) status.className = 'away';
+    li.append(name,status);
+    if (canKick(s,p)) {
+      const button = document.createElement('button');
+      button.textContent = labels.kick;
+      button.dataset.kick = p.id;
+      button.setAttribute('aria-label','#'+p.id+' '+p.nickname+' '+labels.kick);
+      button.onclick = ()=>kick(p);
+      li.append(button);
+    }
     return li;
   });
   $('roster').replaceChildren(...rows);
 }
-async function request(input) {
+async function request(input,person) {
   const action = input.action;
   if (busy) {
     // A deliberate action wins over the next automatic refresh.
-    if (busy === 'status' && action !== 'status') queued = input;
+    if (busy === 'status' && action !== 'status' && !queued) queued = {input,person};
     return;
   }
   clearTimeout(poll);
   busy = action;
-  if (action !== 'status') $('command').disabled = $('endRoom').disabled = true;
+  if (action !== 'status') {
+    $('command').disabled = $('endRoom').disabled = true;
+    $('roster').inert = true;
+  }
   let retry = true;
   try {
     const result = await fetch('/api/admin',{
@@ -97,7 +143,7 @@ async function request(input) {
       return;
     }
     if (result.status === 409) {
-      message('경기 상태가 변경되었습니다. 최신 정보를 확인해 주세요.',true);
+      message(action === 'kick' ? '참가자 상태가 바뀌었습니다. 명단을 다시 확인해 주세요.' : '경기 상태가 변경되었습니다. 최신 정보를 확인해 주세요.',true);
       return;
     }
     if (result.status === 503) {
@@ -107,18 +153,18 @@ async function request(input) {
     }
     if (!result.ok) throw Error();
     display(await result.json());
-    message('');
+    message(action === 'kick' ? '#'+input.playerId+' 참가자를 퇴장시켰습니다.' : '');
   } catch {
-    if (!state) reset();
-    $('command').disabled = $('endRoom').disabled = true;
+    reset(!$('logout').hidden);
     message('서버 응답을 확인하지 못했습니다. 다음 갱신까지 기다려 주세요.', true);
   } finally {
     busy = false;
-    if (queued) {
-      const next = queued;
-      queued = null;
-      request(next);
-    } else if (!document.hidden && retry) {
+    $('roster').inert = false;
+    const next = queued;
+    queued = null;
+    if (next && applicable(state,next.input,next.person)) request(next.input,next.person);
+    else if (!document.hidden && retry) {
+      if (next) message('상태가 바뀌어 요청하지 않았습니다. 다시 확인해 주세요.',true);
       poll = setTimeout(()=>request({action:'status'}),state ? 2000 : 6000);
     }
   }
@@ -150,7 +196,7 @@ $('command').onclick = () => {
 $('cancel').onclick = () => dialog.close();
 $('confirm').onclick = () => {
   dialog.close();
-  request(pending);
+  if (applicable(state,pending,target)) request(pending,target);
 };
 $('endRoom').onclick = () => {
   pending = {round:state.round,action:'close'};
@@ -163,4 +209,5 @@ document.addEventListener('visibilitychange',()=>{
   if (document.hidden) clearTimeout(poll);
   else request({action:'status'});
 });
+window.addEventListener('pagehide',()=>{ clearTimeout(poll); reset(); });
 window.addEventListener('pageshow',()=>request({action:'status'}));

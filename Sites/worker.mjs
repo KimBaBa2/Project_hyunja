@@ -29,10 +29,12 @@ async function update(request, env) {
   let data;
   try { data = JSON.parse(raw); } catch { return empty(400); }
   const {start,seq,url,mode,signedAt} = data || {};
+  const gated = data?.protected === true;
   const now = Date.now();
   if (![start,seq,signedAt].every(Number.isSafeInteger) || start <= 0 || start > signedAt ||
       seq < 1 || Math.abs(now-signedAt) > ttl ||
       !['join','watch','result','offline','standby'].includes(mode) ||
+      (data.protected !== undefined && typeof data.protected !== 'boolean') ||
       (mode === 'standby' && data.admin !== true) ||
       (data.admin && mode !== 'offline' && !/^[a-f0-9]{64}$/.test(data.grant || '')) || !allowed(url,env.ARENA_ORIGIN)) return empty(400);
   // A delayed heartbeat or shutdown must never replace a newer session.
@@ -42,16 +44,19 @@ async function update(request, env) {
     if (prev && (prev.start > start || (prev.start === start && prev.seq >= seq))) return empty(409);
     // Probe the signed public URL from the Site, independently of the host PC's DNS.
     if (mode !== 'offline' && (!prev || prev.url !== url || prev.expires <= now ||
+        !!prev.protected !== gated ||
         (prev.mode === 'standby') !== (mode === 'standby'))) {
       try {
         const standby = mode === 'standby';
         const page = await fetch(standby ? new URL('/host-ready',url).href : url,{redirect:'error',signal:AbortSignal.timeout(3000)});
         const body = await page.text();
-        if (!page.ok || (standby ? body !== 'ready' : !body.includes('id="nickname"'))) return empty(503);
+        const marker = gated ? 'id="entryCode"' : 'id="nickname"';
+        if (!page.ok || (standby ? body !== 'ready' : !body.includes(marker))) return empty(503);
       } catch { return empty(503); }
     }
     const onlyIf = item ? {etagMatches:item.etag} : {etagDoesNotMatch:'*'};
-    const state = {start,seq,url:mode === 'offline' ? null : url,mode,
+    // The PC holds the actual entry code. The announcement stores only the gate flag.
+    const state = {start,seq,protected:gated,url:mode === 'offline' ? null : url,mode,
       grant:data.admin === true && mode !== 'offline' ? data.grant : null,expires:now + ttl};
     if (await env.BUCKET.put(key,JSON.stringify(state),{onlyIf})) return empty(204);
   }
@@ -71,8 +76,8 @@ async function manage(request,env) {
   if (Number(request.headers.get('content-length') || Infinity)>512) return empty(413);
   let input;
   try { input = await request.json(); } catch { return empty(400); }
-  const {action,round,required} = input || {};
-  if (!['status','open','start','next','close'].includes(action)) return empty(400);
+  const {action,round,required,playerId} = input || {};
+  if (!['status','open','start','next','close','kick'].includes(action)) return empty(400);
   const payload = {action};
   if (action !== 'status') {
     if (typeof round !== 'string' || !round || round.length>100) return empty(400);
@@ -80,6 +85,9 @@ async function manage(request,env) {
     if (action === 'open' || action === 'next') {
       if (!Number.isInteger(required) || required < 2 || required > 150) return empty(400);
       payload.required = required;
+    } else if (action === 'kick') {
+      if (!Number.isSafeInteger(playerId) || playerId <= 0) return empty(400);
+      payload.playerId = playerId;
     }
   }
   const item = await env.BUCKET.get(key);
@@ -94,6 +102,7 @@ async function manage(request,env) {
     if (upstream.status !== 200) return empty([400,409,429].includes(upstream.status) ? upstream.status : 502);
     const state = await upstream.json();
     if (typeof state.round !== 'string' || !Array.isArray(state.roster)) return empty(502);
+    if (state.phase === 'standby' || state.phase === 'finished') delete state.entryCode;
     return Response.json(state,{headers});
   } catch { return empty(502); }
 }

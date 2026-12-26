@@ -9,6 +9,7 @@ import {ultimate} from './effects.js';
 import { cards } from './cards.js';
 import { Room } from './room.js';
 import { createHostHandler, hostStatus } from './admin.js';
+import { createAdmission } from './admission.js';
 import { portalUrl } from './portal.js';
 import '../public/frame.js';
 
@@ -16,6 +17,9 @@ const skillSheets = ['Fist','Gold','Mint','Wall','Rain','Fan'].map(name=>'/Skill
 const pages = new Map([
   ...skillSheets.map(file=>[file,[file.slice(1),'image/webp']]),
   ['/phone', ['index.html', 'text/html']],
+  ['/entry', ['entry.html', 'text/html']],
+  ['/entry.js', ['entry.js', 'text/javascript']],
+  ['/entry.css', ['entry.css', 'text/css']],
   ['/wall', ['screen.html', 'text/html']],
   ['/BG.webp', ['BG.webp', 'image/webp']],
   ['/Abata_run_sorim_1.png', ['Abata_run_sorim_1.png', 'image/png']],
@@ -62,6 +66,13 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
   const host = adminCode && createHostHandler(adminCode,manage);
   let lobbyId = randomBytes(12).toString('hex');
   let key, path, adminRound, rotating = false;
+  let admission, previousCode;
+  function beginAdmission() {
+    if (!adminCode) return;
+    admission = createAdmission(previousCode);
+    previousCode = admission.code;
+  }
+  if (!standby) beginAdmission();
   let room = new Room(match);
   const connections = new Map();
   // Space for one observer per player. Keep confirmed seats even during a disconnect.
@@ -82,10 +93,16 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
   }
 
   function snapshot() {
+    if (match.result && admission?.code) admission.expire();
     const state = room.snapshot(performance.now());
     // Keep the existing waiting phase for Unity and the browser wall.
     if (standby) Object.assign(state,{standby:true,canJoin:false,notice:'진행자가 홈페이지에서 경기를 개설하면 참가할 수 있습니다.'});
     return state;
+  }
+
+  // The local screen and authenticated owner are the only recipients of the code.
+  function wallState(state) {
+    return admission ? {...state,entryCode:admission.code} : state;
   }
 
   async function nextRound(expectedKey, required = match.required, closing = false) {
@@ -95,9 +112,10 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
       await invite();
       if (closing) {
         standby = true;
+        admission = undefined;
         retired.clear();
         lobbyId = randomBytes(12).toString('hex');
-      }
+      } else beginAdmission();
       match = new Match({fullRoster:required === RULES.capacity});
       match.required = required;
       connections.clear();
@@ -114,14 +132,28 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
     }
   }
 
-  async function manage({action,round,required = match.required}) {
+  async function manage({action,round,playerId,required = match.required}) {
     if (action !== 'status' && (rotating || round !== adminRound)) return null;
     if (action === 'open') {
       if (!standby) return null;
       match.required = required;
       match.fullRoster = required === RULES.capacity;
+      beginAdmission();
       standby = false;
       adminRound = randomBytes(12).toString('hex');
+      broadcast();
+    } else if (action === 'kick') {
+      if (!admission || standby || match.result || room.deadline !== null || admission.kicked.has(playerId)) return null;
+      const target = [...room.members].find(([,m])=>m.id===playerId && m.nickname);
+      if (!target) return null;
+      const [token, member] = target;
+      admission.revoke(token,playerId);
+      const ws = connections.get(member);
+      connections.delete(member);
+      room.leave(member);
+      // Never rewrite the simulation or ranks after the countdown.
+      if (room.waiting) room.members.delete(token);
+      ws?.close(4006,'Removed by host');
       broadcast();
     } else if (action === 'start') {
       if (standby || match.result || !room.start(performance.now())) return null;
@@ -129,14 +161,14 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
     } else if (action === 'next' || action === 'close') {
       if (!await nextRound(key,required,action === 'close')) return null;
     }
-    return hostStatus(adminRound,snapshot());
+    return hostStatus(adminRound,snapshot(),admission);
   }
 
   function handleRequest(screen, req, res) {
     res.setHeader('Cache-Control', 'no-store');
     const expectedHost = screen ? display.host : origin && new URL(origin).host;
     const wsOrigin = screen ? 'ws://' + expectedHost : origin?.replace(/^http/, 'ws');
-    res.setHeader('Content-Security-Policy', "default-src 'self'; img-src 'self' data:; connect-src " +
+    res.setHeader('Content-Security-Policy', "default-src 'self'; img-src 'self' data:; connect-src 'self' " +
       wsOrigin + "; frame-ancestors 'none'; base-uri 'none'; object-src 'none'");
     res.setHeader('Referrer-Policy', 'no-referrer');
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -146,6 +178,12 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
       if (req.url === '/host')
         return host(req,res).catch(() => res.writeHead(500).end());
       if (standby) return res.writeHead(404).end('Waiting for the host.');
+      if (req.url === path && req.method === 'POST') {
+        const active = admission;
+        return active.verify(req,res,session(req),origin,
+          ()=>active===admission && !standby && !rotating && !match.result)
+          .catch(()=>{ if (!res.headersSent) res.writeHead(400).end(); });
+      }
     }
     if (!screen && qr && req.method === 'GET' && req.headers.host === expectedHost && retired.has(req.url)) {
       res.writeHead(302, {Location:path}).end();
@@ -154,12 +192,20 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
     const entry = req.url === (screen ? '/' : path);
     let asset;
     if (entry) asset = pages.get(screen ? '/wall' : '/phone');
-    else if (req.url !== '/phone' && req.url !== '/wall') asset = pages.get(req.url);
+    else if (!['/phone','/wall','/entry'].includes(req.url)) asset = pages.get(req.url);
     if (!qr || req.method !== 'GET' || !asset || req.headers.host !== expectedHost) {
       res.writeHead(404).end('This match is unavailable.');
       return;
     }
-    if (entry && !screen && !session(req)) {
+    if (entry && !screen && admission) {
+      if (match.result && admission.code) admission.expire();
+      const action = admission.entry(session(req),res,path,origin.startsWith('https:'));
+      if (action !== 'member') {
+        const page = pages.get('/entry')[0];
+        const body = action === 'prompt' ? page : page.toString('utf8').replace('<body>','<body data-'+action+'>');
+        return res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}).end(body);
+      }
+    } else if (entry && !screen && !session(req)) {
       const secure = origin.startsWith('https:') ? '; Secure' : '';
       res.setHeader('Set-Cookie', 'hyunja=' + randomBytes(24).toString('base64url') +
         '; Path=' + path + '; HttpOnly; SameSite=Lax' + secure);
@@ -187,7 +233,7 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
         ? req.url === '/screen' && req.headers.host === display.host &&
           (!req.headers.origin || req.headers.origin === 'http://' + display.host)
         : !standby && origin && req.url === path + '/play' && token && req.headers.origin === origin &&
-          req.headers.host === new URL(origin).host;
+          req.headers.host === new URL(origin).host && (!adminCode || admission?.canConnect(token));
       if (!qr || !allowed) return socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
       const refuse = () => socket.end('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n');
       if (screen) {
@@ -218,7 +264,7 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
           ws.once('close', () => { screens--; });
           send(ws, {type:'welcome', key:adminCode ? undefined : key, qr, url:origin + path, rules:RULES, allowBots,
             botCards:allowBots ? cards.map(({id,name,sect,round}) => ({id,name,sect,round})) : undefined});
-          send(ws, snapshot());
+          send(ws, wallState(snapshot()));
           if (adminCode) return; // Display sockets never accept commands in hosted games.
           ws.on('message', (data, binary) => {
             if (standby || binary || ws.readyState !== WebSocket.OPEN) return;
@@ -260,7 +306,7 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
           try { request = JSON.parse(data.toString()); }
           catch { return ws.close(1007, 'Bad JSON'); }
           if (request?.type === 'profile') {
-            const status = room.save(member, request, performance.now());
+            const status = room.save(member, request, performance.now(), !!admission);
             send(ws, {type:'profileAck', status, nickname:member.nickname, registered:!!member.nickname, revision:request.revision});
             return;
           }
@@ -327,7 +373,7 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
     for (const ws of sockets.clients) {
       // A slow link skips to the newest state. The heartbeat drops one that never recovers.
       if (ws.bufferedAmount > 1024) continue;
-      if (!ws.member) send(ws, state);
+      if (!ws.member) send(ws, wallState(state));
       else if (connections.get(ws.member) === ws) sendView(ws, state);
     }
   }

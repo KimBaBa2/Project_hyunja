@@ -85,6 +85,13 @@ button small { display:block; font-size:12px; font-weight:600; opacity:.8; margi
   grid-template-columns:minmax(0,1fr) clamp(230px,23vw,346px); grid-template-rows:auto 1fr;
   padding:clamp(18px,3vw,54px); gap:26px }
 .wall header { grid-column:1/-1 }
+#roomCodePanel { display:flex; align-items:center; gap:14px; padding:6px 16px;
+  background:#142c43; border:1px solid #376971; border-radius:14px;
+  font-size:clamp(16px,1.5vw,24px); font-weight:700; color:var(--sea) }
+#roomCode { color:var(--amber); font:800 clamp(35px,4vw,64px)/1.15 ui-monospace,monospace; letter-spacing:.07em }
+#exitReason { padding:18px; font-weight:700; color:var(--amber); background:#152741; border-radius:16px }
+.phone:has(#exitReason:not([hidden])) { display:block }
+#exitReason:not([hidden]) ~ section { display:none !important }
 .wall h1 { font-size:clamp(27px,3vw,48px) }
 .wall header small { font-weight:700; color:var(--sea); font-size:15px; letter-spacing:.14em }
 .wall header .row { gap:26px }
@@ -127,6 +134,8 @@ aside { display:flex; flex-direction:column; justify-content:space-between; gap:
   .wall .arena { height:58vw; min-height:250px }
   .wall.packed .arena { min-height:756px }
   .wall header .row { flex-direction:column; gap:4px; align-items:flex-end }
+  .wall header:has(#roomCodePanel:not([hidden])) { flex-wrap:wrap }
+  #roomCodePanel { flex-basis:100%; order:1; justify-content:center; gap:8px; padding:6px }
   .wall #count, .wall .overlay { font-size:12px }
   .wall h1 { font-size:22px }
   #qr { max-width:210px }

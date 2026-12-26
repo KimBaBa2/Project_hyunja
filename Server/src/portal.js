@@ -20,7 +20,7 @@ export async function createPortal(sign, request = fetch, adminCode, report = ()
     const current = ++seq;
     const signedAt = Date.now();
     const access = admin && adminCode && mode !== 'offline'
-      ? {admin:true,grant:hostGrant(adminCode,signedAt)} : {};
+      ? {admin:true,protected:true,grant:hostGrant(adminCode,signedAt)} : {};
     const body = JSON.stringify({start,seq:current,url,mode,signedAt,...access});
     let status;
     try {

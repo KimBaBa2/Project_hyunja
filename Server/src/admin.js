@@ -46,8 +46,10 @@ async function handleHost(req, res, execute) {
     }
     command = JSON.parse(Buffer.concat(chunks).toString('utf8'));
   } catch { return fail(400); }
-  if (!['status','open','start','next','close'].includes(command?.action)) return fail(400);
-  const fields = command.action === 'status' ? ['action'] : ['action','round','required'];
+  if (!['status','open','start','next','close','kick'].includes(command?.action)) return fail(400);
+  const fields = command.action === 'status' ? ['action'] :
+    command.action === 'kick' ? ['action','round','playerId'] : ['action','round','required'];
+  if (command.action === 'kick' && (!Number.isSafeInteger(command.playerId) || command.playerId < 1)) return fail(400);
   if (Object.keys(command).some(field => !fields.includes(field))) return fail(400);
   if (command.round !== undefined && (typeof command.round !== 'string' || !/^[0-9a-f]{24}$/.test(command.round))) return fail(400);
   if (command.required !== undefined && (!['open','next'].includes(command.action) ||
@@ -57,10 +59,12 @@ async function handleHost(req, res, execute) {
   res.writeHead(200,{'Content-Type':'application/json; charset=utf-8'}).end(JSON.stringify(state));
 }
 
-export function hostStatus(round, state) {
+export function hostStatus(round, state, admission) {
   // Project only public nicknames and attendance, never the full simulation.
   const {required,count,alive,spectators,remaining = 0} = state;
   const phase = state.standby ? 'standby' : state.result ? 'finished' : state.phase;
-  const roster = (state.roster || state.players).map(({id,nickname,online}) => ({id,nickname,online}));
-  return {round,phase,required,count,alive,spectators,remaining,roster,winner:state.result?.nickname || ''};
+  const roster = (state.roster || state.players).map(({id,nickname,online}) => ({
+    id,nickname,online,...(admission?.kicked.has(id) ? {kicked:true} : {})
+  }));
+  return {round,phase,entryCode:admission?.code ?? null,required,count,alive,spectators,remaining,roster,winner:state.result?.nickname || ''};
 }

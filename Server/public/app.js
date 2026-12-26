@@ -1335,7 +1335,13 @@ function showLobby(state) {
   }
 }
 
+function showRoomCode(code) {
+  $('roomCodePanel').hidden = !code;
+  label('roomCode',code || '');
+}
+
 function showWall(state) {
+  showRoomCode(state.standby || state.result ? null : state.entryCode);
   const waiting = state.phase === 'waiting' && !state.standby;
   $('invite').hidden = !!state.result;
   $('closed').hidden = !state.result;
@@ -1355,7 +1361,8 @@ function showWall(state) {
   if (!state.result) return;
   label('phase', '경기 종료');
   label('summary', state.count + '명 참가');
-  label('note', '다음 경기를 열면 참가자가 새 대기실로 이동합니다.');
+  label('note', roomKey ? '다음 경기를 열면 참가자가 새 대기실로 이동합니다.' :
+    '다음 경기가 열리면 새 참가번호를 입력하세요.');
 }
 
 function showRecord(state, previous) {
@@ -1585,7 +1592,8 @@ function connect() {
         saved(ready ? '저장 완료 · 참가 확정' : '저장 완료 · 닉네임을 입력해 주세요', ready);
       } else {
         lastProfile = '';
-        saved(msg.status === 'full' ? '정원이 찼습니다. 이번 경기는 관전할 수 있어요.' : '입력이 마감됐습니다.');
+        if (msg.status === 'taken') saved('이미 사용 중인 닉네임입니다. 다른 닉네임을 입력하세요.');
+        else saved(msg.status === 'full' ? '정원이 찼습니다. 이번 경기는 관전할 수 있어요.' : '입력이 마감됐습니다.');
       }
     } else if (msg.type === 'state') update(msg);
     else if (msg.type === 'info') info = msg;
@@ -1613,6 +1621,7 @@ function connect() {
     if (wall) { $('qr').hidden = true; $('link').removeAttribute('href'); label('link', ''); }
     if (!wall) { label('latency', '확정 대기 중'); label('current', '연결 끊김'); }
     if (wall) {
+      showRoomCode(null);
       $('next').hidden = true;
       $('fill').hidden = true;
       $('start').disabled = true;
@@ -1626,21 +1635,33 @@ function connect() {
       return;
     }
     const reason = {
-      4001:'다른 탭에서 참가 중입니다', 4002:'전장 정원이 찼습니다', 4005:'대기실이 닫혔습니다. 새 경기에는 QR로 다시 참가하세요.'
+      4001:'다른 탭에서 참가 중입니다', 4002:'전장 정원이 찼습니다', 4005:'대기실이 닫혔습니다. 새 경기에는 QR로 다시 참가하세요.',
+      4006:'진행자가 퇴장 처리했습니다. 이번 경기에는 다시 입장할 수 없습니다.'
     }[event.code];
     if (reason) {
       stopped = true;
       status('연결 종료');
       label('notice', reason);
-      if (!wall) saved(reason);
+      if (!wall) {
+        saved(reason);
+        if (event.code === 4006) {
+          credits.close();
+          rememberName('');
+          label('exitReason',reason);
+          $('exitReason').hidden = false;
+        }
+      }
       return;
     }
     status('다시 연결 중');
     label('notice', attempt > 3 ? '서버와 최신 QR 코드를 확인하세요' : '연결 복구 중');
     // A sleeping phone can miss the round-change close frame.
     if (!wall && event.code === 1006) {
-      fetch(location.pathname).then(response => {
-        if (socket === ws && !stopped && response.redirected) location.replace(response.url);
+      fetch(location.pathname).then(async response => {
+        if (socket !== ws || stopped) return;
+        if (response.redirected) location.replace(response.url);
+        else if (response.ok && (await response.text()).includes('id="entryCode"') &&
+                 socket === ws && !stopped) location.reload();
       }).catch(() => {});
     }
     reconnect = setTimeout(connect, Math.min(4000, 350 * 2 ** attempt++));
@@ -1652,7 +1673,12 @@ window.addEventListener('pagehide', () => {
   ws.close();
 });
 window.addEventListener('pageshow', event => {
-  if (event.persisted) { stopped = false; enable(false); pending.clear(); connect(); }
+  if (event.persisted && (wall || $('exitReason').hidden)) {
+    stopped = false;
+    enable(false);
+    pending.clear();
+    connect();
+  }
 });
 setInterval(() => {
   if (stopped) return;

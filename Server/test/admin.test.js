@@ -9,6 +9,17 @@ import {Match} from '../src/match.js';
 import {createPortal,hostGrant,portalUrl} from '../src/portal.js';
 import {peer,ticket} from '../tools/peer.js';
 
+const verify = (url,cookie,code,extra={})=>fetch(url,{
+  method:'POST',headers:{Cookie:cookie,Origin:new URL(url).origin,'Content-Type':'application/json',...extra},
+  body:JSON.stringify({code})
+});
+
+async function admit(url,code) {
+  const cookie = await ticket(url);
+  assert.equal((await verify(url,cookie,code)).status,204);
+  return cookie;
+}
+
 async function fixture(t, options={}) {
   const adminCode = options.adminCode || randomBytes(32).toString('hex');
   const game = await serve({port:0,screenPort:0,adminCode,standby:true,...options});
@@ -92,7 +103,7 @@ test('open, join and start share one roster and one countdown across the wall an
   const start = {action:'start',round:lobby.round};
   for (const name of ['하나','둘','셋']) {
     assert.equal((await post(start)).status,409);
-    const phone = peer(game.url,await ticket(game.url));
+    const phone = peer(game.url,await admit(game.url,lobby.entryCode));
     await phone.ready;
     assert.equal(await phone.profile(name,'비공개'), 'saved');
     if (name==='둘') await phone.close();
@@ -118,6 +129,11 @@ test('open, join and start share one roster and one countdown across the wall an
   assert.equal(selection.phase,'selection');
   assert.equal(selection.alive,3);
   assert.equal(selection.roster.length,3);
+  const removed = await admin({action:'kick',round:lobby.round,playerId:1});
+  assert.equal(removed.roster[0].kicked,true);
+  assert.equal(removed.roster[0].online,false);
+  assert.equal(removed.count,3);
+  assert.equal((await post({action:'kick',round:lobby.round,playerId:1})).status,409);
   assert.deepEqual(Object.keys(selection.roster[0]).sort(),['id','nickname','online']);
 });
 
@@ -182,6 +198,7 @@ test('signed standby announcement exposes capability but never the operator code
   assert.equal(messages.length,1);
   assert.equal(messages[0].includes(adminCode),false);
   assert.equal(JSON.parse(messages[0]).admin,true);
+  assert.equal(JSON.parse(messages[0]).protected,true);
   const {grant,signedAt} = JSON.parse(messages[0]);
   assert.equal(grant,hostGrant(adminCode,signedAt));
   assert.equal(JSON.parse(messages[0]).mode,'standby');
@@ -202,7 +219,7 @@ test('closing a waiting or finished lobby revokes old links and preserves the co
   const {game,post,admin} = await fixture(t);
   const lobby = await admin({action:'open',round:(await admin()).round,required:3});
   const previous = game.url;
-  const phone = peer(previous,await ticket(previous));
+  const phone = peer(previous,await admit(previous,lobby.entryCode));
   const hello = await phone.ready;
   assert.equal('key' in hello,false);
   assert.equal(await phone.profile('참가자'),'saved');
@@ -223,7 +240,7 @@ test('closing a waiting or finished lobby revokes old links and preserves the co
   assert.equal(fresh.required,3);
   assert.equal((await post(close)).status,409);
   assert.equal((await fetch(previous)).status,404);
-  const next = peer(game.url,await ticket(game.url));
+  const next = peer(game.url,await admit(game.url,fresh.entryCode));
   assert.notEqual((await next.ready).lobbyId,hello.lobbyId);
   assert.equal(await next.profile('재참가자'),'saved');
   assert.equal((await post({action:'start',round:fresh.round})).status,409);
@@ -236,12 +253,27 @@ test('closing a waiting or finished lobby revokes old links and preserves the co
 test('managed Quick Tunnel renewal preserves the fixed QR and active match',async t=>{
   const updates = [];
   const portal = {update:(...args)=>updates.push(args),close(){}};
-  const {game} = await fixture(t,{standby:false,portal,openTunnel:async ()=>'https://old.trycloudflare.com'});
+  const {game,adminCode} = await fixture(t,{standby:false,portal,openTunnel:async ()=>'https://old.trycloudflare.com'});
   const wall = peer(game.screen);
   const hello = await wall.ready;
   const path = new URL(game.url).pathname;
+  const localRequest = (route,method='GET',headers={},data='')=>new Promise((resolve,reject)=>{
+    const r = request(game.local+route,{method,headers:{Host:'old.trycloudflare.com',...headers}},res=>{
+      const body=[];
+      res.on('data',chunk=>body.push(chunk));
+      res.on('end',()=>resolve({status:res.statusCode,headers:res.headers,body:Buffer.concat(body).toString()}));
+    });
+    r.on('error',reject);
+    r.end(data);
+  });
+  const initial = await localRequest(path);
+  const cookie = initial.headers['set-cookie'][0].split(';')[0];
+  const status = await localRequest('/host','POST',{'Content-Type':'application/json',Authorization:'Bearer '+hostGrant(adminCode)},JSON.stringify({action:'status'}));
+  const {entryCode} = JSON.parse(status.body);
+  const proof = await localRequest(path,'POST',{'Content-Type':'application/json',Cookie:cookie,Origin:'https://old.trycloudflare.com'},JSON.stringify({code:entryCode}));
+  assert.equal(proof.status,204);
   const ws = new WebSocket(game.local.replace('http:','ws:')+path+'/play',{
-    origin:'https://old.trycloudflare.com',headers:{Host:'old.trycloudflare.com',Cookie:'hyunja='+'a'.repeat(32)}
+    origin:'https://old.trycloudflare.com',headers:{Host:'old.trycloudflare.com',Cookie:cookie}
   });
   await once(ws,'open');
   for (const bad of ['http://new.trycloudflare.com','https://new.trycloudflare.com.invalid','https://new.trycloudflare.com/path'])
@@ -261,8 +293,9 @@ test('managed Quick Tunnel renewal preserves the fixed QR and active match',asyn
 });
 
 test('connection limits keep a registered player’s seat and bound display sockets',async t=>{
-  const {game} = await fixture(t,{standby:false});
-  const cookie = await ticket(game.url);
+  const {game,admin} = await fixture(t,{standby:false});
+  const {entryCode}=await admin();
+  const cookie = await admit(game.url,entryCode);
   const registered = peer(game.url,cookie);
   await registered.ready;
   assert.equal(await registered.profile('현자'),'saved');
@@ -270,13 +303,13 @@ test('connection limits keep a registered player’s seat and bound display sock
   const guests = [];
   // Limit concurrent handshakes to stay below the OS listen backlog.
   while (guests.length < 299) {
-    const batch = Array.from({length:Math.min(15,299-guests.length)},()=>
-      peer(game.url,'hyunja='+randomBytes(24).toString('base64url')));
+    const batch = await Promise.all(Array.from({length:Math.min(15,299-guests.length)},async()=>
+      peer(game.url,await admit(game.url,entryCode))));
     await Promise.all(batch.map(p=>p.ready));
     guests.push(...batch);
   }
   const extra = new WebSocket(game.url.replace('http:','ws:')+'/play',{
-    origin:game.local,headers:{Cookie:'hyunja='+randomBytes(24).toString('base64url')}
+    origin:game.local,headers:{Cookie:await admit(game.url,entryCode)}
   });
   assert.match((await once(extra,'error'))[0].message,/503/);
   const back = peer(game.url,cookie);
@@ -288,7 +321,73 @@ test('connection limits keep a registered player’s seat and bound display sock
   const closed = once(guests[0].ws,'close');
   guests[0].ws.send('x'.repeat(513));
   assert.equal((await closed)[0],1009);
-  const fresh = peer(game.url,await ticket(game.url));
+  const fresh = peer(game.url,await admit(game.url,entryCode));
   await fresh.ready;
   assert.equal(await fresh.profile('신규'),'saved');
+});
+
+test('each managed round requires a fresh code for both players and spectators',async t=>{
+  const match = new Match();
+  const {game,admin,post} = await fixture(t,{match});
+  const initial = await admin();
+  assert.equal(initial.entryCode,null);
+  const lobby = await admin({action:'open',round:initial.round,required:2});
+  const code = lobby.entryCode;
+  assert.match(code,/^\d{6}$/);
+  const wall = peer(game.screen);
+  await wall.ready;
+  assert.equal((await wall.until(s=>s.type==='state')).entryCode,code);
+  const page=await fetch(game.url);
+  const html=await page.text();
+  assert.ok(html.includes('id="entryCode"') && !html.includes('id="nickname"'));
+  assert.ok(!html.includes(code));
+  const cookie=page.headers.get('set-cookie').split(';')[0];
+  const deny = async cookie=>{
+    const ws = new WebSocket(game.url.replace('http:','ws:')+'/play',{origin:game.local,headers:{Cookie:cookie}});
+    assert.match((await once(ws,'error'))[0].message,/403/);
+  };
+  await deny(cookie);
+  await deny('hyunja='+randomBytes(24).toString('base64url'));
+  assert.equal((await verify(game.url,cookie,code,{Origin:'https://different.test'})).status,403);
+  assert.equal((await verify(game.url,cookie,'x'.repeat(80))).status,413);
+  const wrong = code==='000000' ? '111111' : '000000';
+  for(let n=0;n<4;n++)assert.equal((await verify(game.url,cookie,wrong)).status,401);
+  const limited=await verify(game.url,cookie,wrong);
+  assert.equal(limited.status,429);
+  assert.ok(Number(limited.headers.get('retry-after'))>0);
+  const a=await admit(game.url,code);
+  const phone=peer(game.url,a);
+  const welcome=await phone.ready;
+  assert.equal(welcome.entryCode,undefined);
+  assert.equal((await phone.until(m=>m.type==='state')).entryCode,undefined);
+  assert.equal(await phone.profile('현자'), 'saved');
+  const b=await admit(game.url,code);
+  const other=peer(game.url,b);
+  await other.ready;
+  assert.equal(await other.profile('현 자'),'taken');
+  assert.equal(await other.profile('무사'),'saved');
+  await other.close();
+  const back=peer(game.url,b);
+  assert.equal((await back.ready).id,other.id);
+  assert.equal((await admin()).count,2);
+  const closed=once(phone.ws,'close');
+  assert.equal((await post({action:'kick',round:lobby.round,playerId:0})).status,400);
+  const kicked=await admin({action:'kick',round:lobby.round,playerId:phone.id});
+  assert.equal((await closed)[0],4006);
+  assert.equal(kicked.count,1);
+  await deny(a);
+  assert.equal((await verify(game.url,a,code)).status,403);
+  assert.match(await (await fetch(game.url,{headers:{Cookie:a}})).text(),/data-blocked/);
+  const unused=await ticket(game.url);
+  match.result={winner:0};
+  assert.equal((await admin()).entryCode,null);
+  assert.equal((await verify(game.url,unused,code)).status,410);
+  assert.match(await (await fetch(game.url)).text(),/data-closed/);
+  assert.match(await (await fetch(game.url,{headers:{Cookie:b}})).text(),/id="nickname"/);
+  const next=await admin({action:'next',round:lobby.round,required:2});
+  assert.notEqual(next.entryCode,code);
+  assert.equal((await verify(game.url,await ticket(game.url),code)).status,401);
+  await deny(b);
+  assert.equal((await post({action:'kick',round:lobby.round,playerId:phone.id})).status,409);
+  assert.equal((await admin({action:'close',round:next.round})).entryCode,null);
 });

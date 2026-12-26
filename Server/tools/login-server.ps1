@@ -19,6 +19,16 @@ $arguments = '-NoProfile -NonInteractive -WindowStyle Hidden -Command "' + $laun
 $stopFile = Join-Path $server '.tools\login.stop'
 $statusFile = Join-Path $server '.tools\login.status'
 
+if ($Action -in @('Install','Run','Start')) {
+    $releases = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'HyunjaArena\releases'
+    $release = Split-Path -Parent $server
+    if ((Split-Path -Parent $release) -ne $releases -or
+        (Split-Path -Leaf $release) -notmatch '^[a-f0-9]{12}-[a-f0-9]{8}$' -or
+        (Split-Path -Leaf $server) -ne 'Server') {
+        throw 'Run install-runtime.ps1 first. Use the private release to start the server.'
+    }
+}
+
 function Get-ArenaNode {
     $node = Join-Path $env:ProgramFiles 'nodejs\node.exe'
     if (!(Test-Path -LiteralPath $node -PathType Leaf)) {
