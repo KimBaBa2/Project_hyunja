@@ -116,7 +116,10 @@ for (const [hp,reason,line] of [[12,'survivor','최후의 현자'],[4,'health','
     match.players[1].hp=3;
     for (const p of match.players) Object.assign(p,{x:480,ready:0});
     room.step(5050);
-    const state = room.snapshot(5050);
+    room.step(5100);
+    assert.equal(match.hits.length,0);
+    room.step(5150);
+    const state = room.snapshot(5150);
     assert.equal(state.result.reason,reason);
     assert.equal(state.result.nickname,reason === 'draw' ? undefined : '승자');
     assert.equal(state.result.victoryLine,reason === 'draw' ? undefined : line);

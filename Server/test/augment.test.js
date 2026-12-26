@@ -56,13 +56,13 @@ test('a spectator cannot select for a fighter, and the winner cannot pick after 
   const game = new Match(), a = game.join(), b = game.join(), c = game.join();
   Object.assign(a,{x:b.x,y:b.y,hp:1});
   b.ready=0;
-  game.step();
+  for (let i=0; i<=RULES.windup; i++) game.step();
   assert.equal(game.watch(a,{type:'watch',target:b.id}),true);
   assert.equal(game.augment(a,pick('armor')),'out');
   assert.equal(b.augment,'');
   Object.assign(c,{x:b.x,y:b.y,hp:1});
   b.ready=0;
-  game.step();
+  for (let i=0; i<=RULES.windup; i++) game.step();
   assert.equal(game.augment(b,pick('power')),'finished');
 });
 

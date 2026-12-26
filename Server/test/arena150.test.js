@@ -87,7 +87,11 @@ test('personal views keep the focus amid a crowded arena, without limiting comba
   assert.equal(first.players.length,13);
   assert.equal(first.players.at(-1).id,b.id);
   a.hp=1;
+  // Keep survivors available for the spectator transition after the area hit.
+  for (const p of m.players) if (p !== b) p.ready = RULES.cooldown * 2;
   step(m,RULES.cooldown);
+  assert.equal(m.hits.length,149);
+  assert.equal(m.players[149].hp,RULES.maxHp-5);
   assert.equal(a.hp,0);
   assert.equal(nearby(m.snapshot(),a).targets.length,149);
   assert.equal(m.watch(a,{type:'watch',target:b.id}),true);

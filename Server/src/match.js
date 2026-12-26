@@ -10,7 +10,7 @@ const augments = Object.freeze([
 export const RULES = Object.freeze({
   width: 960, height: 600, sight: 300, capacity: 150, countdownSeconds: 5, nearbyEnemies: 12, augments,
   nameLimit: 12, lineLimit: 60,
-  maxHp: 300, tickMs: 50, reach: 72, cooldown: 22, speed: 5,
+  maxHp: 300, tickMs: 50, reach: 72, halfArc: 85, windup: 2, cooldown: 22, speed: 5,
   evadeSeconds: 3, evadeCooldownSeconds: 10
 });
 const second = 1000 / RULES.tickMs;
@@ -18,7 +18,32 @@ const strategies = new Set(['attack', 'guard', 'evade']);
 const distance2 = (a, b) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2;
 const clamp = (v, max) => Math.min(max - 18, Math.max(18, v));
 
+const arcCos = Math.cos(RULES.halfArc * Math.PI / 180);
+
+function prepareSwing(p, target, tick) {
+  const dx = target.x - p.x, dy = target.y - p.y;
+  // A coincident target is always in range. Give the visual a stable facing.
+  const angle = dx || dy ? Math.atan2(dy, dx) * 180 / Math.PI : p.id < target.id ? 0 : 180;
+  return {from:p.id, tick:tick + RULES.windup, x:p.x, y:p.y, angle:Math.round(angle * 100) / 100};
+}
+
+function strike(p, swing, alive, attacks) {
+  const radians = swing.angle * Math.PI / 180;
+  const ux = Math.cos(radians), uy = Math.sin(radians);
+  for (const target of alive) {
+    if (target === p) continue;
+    const dx = target.x - swing.x, dy = target.y - swing.y;
+    const d2 = dx * dx + dy * dy;
+    // Include the apex and both edges, even with floating point roundoff.
+    if (d2 > RULES.reach ** 2 + 1e-9 || dx * ux + dy * uy + 1e-9 < Math.sqrt(d2) * arcCos) continue;
+    const base = target.mode === 'guard' ? 2 : 5;
+    const damage = base + (p.augment === 'power' ? power : 0) - (target.augment === 'armor' ? armor : 0);
+    attacks.push([p, target, Math.max(1, damage)]);
+  }
+}
+
 function startEvade(player, tick) {
+  if (player.swing?.tick > tick) player.swing = null;
   player.resumeMode = player.mode;
   player.mode = 'evade';
   player.evadeUntil = tick + RULES.evadeSeconds * second;
@@ -124,6 +149,14 @@ export class Match {
     const moves = [];
     const attacks = [];
     for (const p of alive) {
+      // Lock the origin and direction, never the victim list. Resolve before movement.
+      if (p.swing && p.swing.tick >= this.tick) {
+        if (p.swing.tick === this.tick) {
+          strike(p, p.swing, alive, attacks);
+          p.ready = this.tick + RULES.cooldown;
+        }
+        continue;
+      }
       const moveSpeed = RULES.speed * (p.augment === 'haste' ? 1 + hastePercent / 100 : 1);
       let target;
       let best = Infinity;
@@ -140,11 +173,8 @@ export class Match {
         const dx = distance ? (target.x - p.x) / distance : (p.id < target.id ? 1 : -1);
         const dy = distance ? (target.y - p.y) / distance : 0;
         moves.push([p, clamp(p.x + dx * speed, RULES.width), clamp(p.y + dy * speed, RULES.height)]);
-      } else if (distance <= RULES.reach && this.tick >= p.ready) {
-        const base = target.mode === 'guard' ? 2 : 5;
-        const damage = base + (p.augment === 'power' ? power : 0) - (target.augment === 'armor' ? armor : 0);
-        attacks.push([p, target, Math.max(1, damage)]);
-        p.ready = this.tick + RULES.cooldown;
+      } else if (distance <= RULES.reach && this.tick + RULES.windup >= p.ready) {
+        p.swing = prepareSwing(p, target, this.tick);
       }
     }
     for (const [p, x, y] of moves) {
@@ -177,6 +207,7 @@ export class Match {
 
     const survivors = alive.filter(p => p.hp);
     for (const p of out) {
+      if (p.swing?.tick > this.tick) p.swing = null;
       p.ended = this.tick;
       p.rank = survivors.length + 1;
       p.tied = out.length > 1;
@@ -213,7 +244,14 @@ export class Match {
       walkFrame: p.hp && !this.result && p.walkTicks ? Math.floor((p.walkTicks - 1) * RULES.tickMs / 100) % 6 : 0,
       bot:p.bot
     }));
-    return {type:'state', tick:this.tick, count:players.length,
+    // One swing per attacker, including a miss. A future tick means windup.
+    const swings = [];
+    for (const {swing} of this.players) {
+      if (!swing || (this.tick - swing.tick) * RULES.tickMs >= 300 ||
+          (this.result && swing.tick > this.tick)) continue;
+      swings.push({...swing, x:Math.round(swing.x), y:Math.round(swing.y)});
+    }
+    return {type:'state', tick:this.tick, count:players.length, swings,
       required:this.required, bots:this.bots,
       phase:this.result ? 'finished' : players.length < this.required ? 'waiting' : 'battle',
       result:this.result, canJoin:this.canJoin,
@@ -245,11 +283,14 @@ export function nearby(state, self) {
     hits = state.hits.filter(h => h.to === focus.id || h.from === focus.id ||
       (ids.has(h.from) && ids.has(h.to)));
   }
+  const visible = new Set(players.map(p => p.id));
+  const swings = state.swings.filter(s => visible.has(s.from) ||
+    (focus && distance2(s,focus) <= RULES.reach ** 2));
   const record = self.rank ? {
     rank:self.rank, tied:self.tied, dealt:self.dealt, received:RULES.maxHp - self.hp,
     seconds:Math.floor((self.ended - self.joined) / second)
   } : null;
   const live = !self.hp && !state.result ? state.players.filter(p => p.hp) : [];
-  return {...state, evadeReady:self.evadeReady, players, hits, watching, targets:live.map(p => p.id),
+  return {...state, evadeReady:self.evadeReady, players, hits, swings, watching, targets:live.map(p => p.id),
     targetNames:live.map(p => p.nickname), record};
 }
