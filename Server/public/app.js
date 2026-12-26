@@ -202,7 +202,7 @@ const credits = $('credits');
 credits.innerHTML = `
   <h2 lang="en">CREDIT</h2>
   <h3>기획</h3>
-  <p>김효장 이수성</p>
+  <p>김효장 이수성 진승현</p>
   <h3>프로그래밍</h3>
   <p>박민영</p>
   <h3>아트</h3>

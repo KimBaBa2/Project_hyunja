@@ -47,7 +47,7 @@ try {
   for (const tab of [wall,a]) {
     const credits = tab.getByRole('dialog',{name:'크레딧'});
     assert.deepEqual(await credits.locator('h3,p').allTextContents(),
-      ['기획','김효장 이수성','프로그래밍','박민영','아트','오지현 백하은 박진우 신수현']);
+      ['기획','김효장 이수성 진승현','프로그래밍','박민영','아트','오지현 백하은 박진우 신수현']);
     assert.ok(await credits.evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight));
   }
   await a.tap('#credits button');
