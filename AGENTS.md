@@ -1,0 +1,30 @@
+# Project_hyunja 개발 지침
+
+이 저장소는 Unity 2D 게임잼 프로젝트다. [게임과 검증 기준](.myoharness/PROJECT.md)을 읽고 요청에 맞는 절차만 선택한다. 공통 스킬이 없는 팀원도 프로젝트 안의 상대 경로로 작업할 수 있다.
+
+## 요청별 선택
+
+- 기획이나 계획을 요청하면 사용자가 지정한 도구를 우선한다. 기본은 `@Plan` 한 번으로 목표, 보존할 동작, 미정 사항과 완료 기준을 확인한다. 게임 기획 스킬은 필요한 자료만 보완한다.
+- 게임잼 일정·범위·출품은 `game-jam`을 사용한다. 공식 마감, AI 및 사전 제작물 규정, 제출 대상은 확인한 내용만 기록한다. 정규 개발로 전환하면 게임잼의 기능 동결과 마감 규칙을 해제한다.
+- 게임 동작은 `game-development`, 플레이 검증은 `game-qa`를 사용한다. Unity 작업은 `game-unity`로 프로젝트 제약을 확인한다. Unity Workbench가 있으면 구현은 `unity-feature-implementation`, 오류는 `unity-bug-investigation`, 컴파일·빌드는 `unity-build-validation`이 주도한다. 일반 오류 조사와 같은 질문이나 검사를 반복하지 않는다.
+- QR 참여, 입력·판정·화면 동기화와 재접속은 `game-multiplayer`를 적용한다. 전투 판정 주체와 프로토콜은 실제 코드와 합의한 규격에서 확인한다.
+- Git 변경 검토와 전달은 `game-git`, 병렬 작업과 인계는 `game-worktree`를 사용한다. 날짜별 업무일지 요청만 전역 `git-worklog`로 보낸다.
+
+## 워크트리와 Unity
+
+1. 수정 전에 `git rev-parse --show-toplevel`, `git status -sb`, `git rev-parse HEAD`, `git worktree list`로 현재 경로, 기준 커밋, 기존 변경을 확인한다. 폴더마다 `ProjectSettings/ProjectVersion.txt`가 지정하는 에디터를 사용한다. 다른 작업 폴더의 패키지와 버전 변경을 가져오지 않는다.
+2. 기능별 담당 파일과 공유하는 입력·결과 형식을 먼저 정한다. 같은 씬, 프리팹, 입력 액션, 패키지 목록, ProjectSettings를 동시에 수정해야 할 때는 한 작업에서 통합한다. 에셋 이동·추가·삭제 시 해당 `.meta`도 검토한다.
+3. 워크트리는 프로젝트 밖에 만든다. 각 작업 폴더의 Library, Temp, 빌드 출력과 로그를 분리한다. 에디터 경로와 포트 점유를 확인하고 다른 세션을 종료하지 않는다.
+4. 인계 시 기준 커밋, 변경한 파일, 실행한 검사 및 미검증 항목을 남긴다. `git diff --check`와 스테이징 내용을 확인한다. 기존 변경을 일괄 스테이징하거나 되돌리지 않는다. 미커밋·미병합 작업이 있는 워크트리를 삭제하지 않는다. 원격 게시에는 별도 요청이 필요하다.
+
+아래 표시 안의 항목은 설치 도구가 관리한다. 프로젝트별 규칙은 표시 밖에 둔다.
+
+<!-- MyoHarness:begin -->
+## MyoHarness 게임 작업
+이 프로젝트의 기존 정책을 유지한다. [프로젝트](.myoharness/PROJECT.md)와 [게임 절차](.myoharness/game/AGENTS.md)에서 관련 원문만 선택한다.
+- [game-jam](.myoharness/modules/game-jam/skills/game-jam/SKILL.md) 게임잼 준비·주제 해석·일정·출품 작업에만 적용
+- [git](.myoharness/modules/git/skills/game-git/SKILL.md) 관련 작업에만 적용
+- [multiplayer](.myoharness/modules/multiplayer/skills/game-multiplayer/SKILL.md) 관련 작업에만 적용
+- [unity](.myoharness/modules/unity/skills/game-unity/SKILL.md) 관련 작업에만 적용
+- [worktree](.myoharness/modules/worktree/skills/game-worktree/SKILL.md) 관련 작업에만 적용
+<!-- MyoHarness:end -->

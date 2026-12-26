@@ -1,0 +1,262 @@
+{
+  "files": {
+    ".agents/skills/content-planning-doc/SKILL.md": {
+      "owned": true,
+      "sha256": "f8abd78452c51f1293780460d6ae755fb25490d57804297176e2344db8280ab0"
+    },
+    ".agents/skills/game-development/SKILL.md": {
+      "owned": true,
+      "sha256": "6f44f90113cd23ff67a49a4ab2015d87f52554b10ae50914ac819fbcb91d24b9"
+    },
+    ".agents/skills/game-git/SKILL.md": {
+      "owned": true,
+      "sha256": "026757bb7f6307a3d69451b38b4b264b2ce052a40957dd1cc59052561bcdd1dd"
+    },
+    ".agents/skills/game-guidance/SKILL.md": {
+      "owned": true,
+      "sha256": "29e03bc16da0950602335ab95edba54337a4e3a83a8e97d366509bc6bcf200bf"
+    },
+    ".agents/skills/game-jam/SKILL.md": {
+      "owned": true,
+      "sha256": "9127bcf764800f95dbef12936b0ab697655280ad1f75a10e2b2b7304c653f7ce"
+    },
+    ".agents/skills/game-multiplayer/SKILL.md": {
+      "owned": true,
+      "sha256": "c58f0955a104436b377cf9c8b160d1580a1ec11b0ad5e190996d3969b5bb6d53"
+    },
+    ".agents/skills/game-qa/SKILL.md": {
+      "owned": true,
+      "sha256": "4e6d9e66591847ba93e56289774318acfee50c5161f8a05db0122f7bdef62afb"
+    },
+    ".agents/skills/game-unity/SKILL.md": {
+      "owned": true,
+      "sha256": "48e08c6135cb6c020f5897785452e2b87af8079edfc8cb991ceb3b7a6fdbdfc1"
+    },
+    ".agents/skills/game-worktree/SKILL.md": {
+      "owned": true,
+      "sha256": "a6beeac73e54abe4ee659e5153ab6bc31d011aa8f0ae2723c69d299a5c011f8f"
+    },
+    ".agents/skills/idea-discussion/SKILL.md": {
+      "owned": true,
+      "sha256": "19479b47326ee0cb9401ee149904797f57c9bdcec0208ee1bd131f9e4aa47f1e"
+    },
+    ".agents/skills/idea-final-review/SKILL.md": {
+      "owned": true,
+      "sha256": "0f47702d7697aa8759247c94212fe017744e724e7ce70ad2f05d078ab39cc5cb"
+    },
+    ".agents/skills/planning-score/SKILL.md": {
+      "owned": true,
+      "sha256": "6934d7bd97e7de8ea94a2ab86d1acf83f280a6373bac23ee56c0e27441ba6e97"
+    },
+    ".myoharness/PROJECT.md": {
+      "owned": false,
+      "sha256": "c4b31a31254ec98d3093ee7d12fbaa1d5c3d81fa614c4c2889d8e7e66a317546"
+    },
+    ".myoharness/core/COMPLETION.md": {
+      "owned": true,
+      "sha256": "4ff631fed69bca79bb0018ab0e3f8ff3c217e90c1a296b6af9ec523567211af1"
+    },
+    ".myoharness/core/EXECUTION.md": {
+      "owned": true,
+      "sha256": "9c1f90dc1b1dda3a1ddab53afd6e6abf0f115b04aa6f01fcd4c64db73700d635"
+    },
+    ".myoharness/game/AGENTS.md": {
+      "owned": true,
+      "sha256": "ab9e8e27c7d9ed9ee94b1227b83f0fd1835dbbf802fd0100527c187f682060ac"
+    },
+    ".myoharness/game/roles/README.md": {
+      "owned": true,
+      "sha256": "e32efde9a6e66c1f61e67f0f79a35804db044f64d4f830a066493c2d4a1c5204"
+    },
+    ".myoharness/game/skills/content-planning-doc/SKILL.md": {
+      "owned": true,
+      "sha256": "07a39f4458ac584bc63e874c73333b3050e729c4cd8842aa2b6e260ad9e058d3"
+    },
+    ".myoharness/game/skills/game-development/SKILL.md": {
+      "owned": true,
+      "sha256": "4571d7ff692269743ed0cd91a131603bc4509101d87ede4703db0e8eb60c05ed"
+    },
+    ".myoharness/game/skills/game-guidance/SKILL.md": {
+      "owned": true,
+      "sha256": "eb5cbc04a2d6c59ec5894acddf67a49357e35d3d0534d3d5d411f5a129b671d4"
+    },
+    ".myoharness/game/skills/game-qa/SKILL.md": {
+      "owned": true,
+      "sha256": "0ce950f7317bb2a6102104395bdf8e4ba28bd96653cc41aa551c7d8a3538e658"
+    },
+    ".myoharness/game/skills/idea-discussion/SKILL.md": {
+      "owned": true,
+      "sha256": "45976ed4a64c613d582f9de7124e69c32bd7d96eb0bab905d53463d1d8c3dd8b"
+    },
+    ".myoharness/game/skills/idea-final-review/SKILL.md": {
+      "owned": true,
+      "sha256": "5c3fb1b3ca2697372b4a65c41f99bd25d801c4577fd083843c2949cc3911561a"
+    },
+    ".myoharness/game/skills/planning-score/SKILL.md": {
+      "owned": true,
+      "sha256": "ad91c144868155e009787feaf13e9f81b198be03d4d106b3c88a3b74c0036a26"
+    },
+    ".myoharness/game/templates/content-design.md": {
+      "owned": true,
+      "sha256": "fe12785ba1041fa0b3b417cfc439804d5483de20f9f120df558544dfd9d2f6af"
+    },
+    ".myoharness/game/templates/decision-record.md": {
+      "owned": true,
+      "sha256": "4e892f0c1f9fdc505c0252c4193a9531db08f9063026d54e5e448e7a7d7dcd79"
+    },
+    ".myoharness/game/templates/game-overview.md": {
+      "owned": true,
+      "sha256": "9c955443425a8b59c61a589b399bf3bf90b107b11179ff177cb3c431d67a8eb3"
+    },
+    ".myoharness/game/templates/prototype-test.md": {
+      "owned": true,
+      "sha256": "171e80a9a03733489d5d94b712c40639cc72f9ad64fcadcec2692b686b1c6e07"
+    },
+    ".myoharness/game/templates/result-report.md": {
+      "owned": true,
+      "sha256": "1fd99665aec13195e13f7874d11aaeb80d9345087734055d32cf95d631621cd1"
+    },
+    ".myoharness/game/templates/system-design.md": {
+      "owned": true,
+      "sha256": "fd9fc080c62b530daf8043f9dbedea03f907529e03350eaa14a5943912411e45"
+    },
+    ".myoharness/game/templates/task-packet.md": {
+      "owned": true,
+      "sha256": "b0fb62aa841cccb92e78fcabf3d62d087efa08009dde671013dae54aa5df1a9d"
+    },
+    ".myoharness/game/templates/test-scenario.md": {
+      "owned": true,
+      "sha256": "2efdf68255d830801d30b8f85a5bba6907964587c2a3d9abf2873b9a6a652a81"
+    },
+    ".myoharness/game/workflows/architecture-review.md": {
+      "owned": true,
+      "sha256": "ddcb26aa35dcf2817ab8f93227edea80863f92b7072102c10cc8bfa5a16dc0b4"
+    },
+    ".myoharness/game/workflows/art/README.md": {
+      "owned": true,
+      "sha256": "020fe42794bc5615519a04fb433b08a366271a96c6ec6c263bfc381322e62949"
+    },
+    ".myoharness/game/workflows/bugfix.md": {
+      "owned": true,
+      "sha256": "af8909c69fcd877e425bb5fcfd5bed2e29167649ab18587d07d4860615f5437b"
+    },
+    ".myoharness/game/workflows/design/README.md": {
+      "owned": true,
+      "sha256": "c596a3aca2cb2a40ae0015c40d7aa549d4cf877f52b9b0d2e3dacd85001a66ac"
+    },
+    ".myoharness/game/workflows/execution-capabilities.md": {
+      "owned": true,
+      "sha256": "16a718afa6a7f5948e3b022e42929fd2600cee415ca97b447a2eccfd5199b069"
+    },
+    ".myoharness/game/workflows/feature.md": {
+      "owned": true,
+      "sha256": "d86b206848bc0ae216fca16900797f6d7b3889dfd40ad37f06ae9ece18d24937"
+    },
+    ".myoharness/game/workflows/iterative-improvement.md": {
+      "owned": true,
+      "sha256": "05b95bea5f88be4163a1de7a21564c2cb745dfff3646e6d8532d31de70806833"
+    },
+    ".myoharness/game/workflows/programming/README.md": {
+      "owned": true,
+      "sha256": "b07a677b2cb5858c88f60773eb39be85e606e7d2962770c450c20bf9636fb5b6"
+    },
+    ".myoharness/game/workflows/qa/functional.md": {
+      "owned": true,
+      "sha256": "f6732d1ae835a1134d1c09486b1b739cb434ed8adc7e134514aea5bd286111ae"
+    },
+    ".myoharness/game/workflows/qa/playtest.md": {
+      "owned": true,
+      "sha256": "9b1d752420f33a9c09ddd3b95a2c2447924d251c974a570e128733b0987cdd49"
+    },
+    ".myoharness/game/workflows/qa/recording.md": {
+      "owned": true,
+      "sha256": "2b876eaefc4f4dc5a5c9bb91050dc262e633fb4a282dfbef07d17c21b1ed1c1f"
+    },
+    ".myoharness/game/workflows/refactor.md": {
+      "owned": true,
+      "sha256": "746e4439a82e8f2a358971037a6a6bbb8d6d94d84d16aa4f25771d6fd5c2ce3e"
+    },
+    ".myoharness/game/workflows/review.md": {
+      "owned": true,
+      "sha256": "bf7d343532c32d79b3c0b729bf625de73923eeb3fad0a94def7b4146453aca38"
+    },
+    ".myoharness/game/workflows/role-routing.md": {
+      "owned": true,
+      "sha256": "a07e6706659b11a7b830f4dd9c0f7460009b8261230552715be323e516b9b56f"
+    },
+    ".myoharness/modules/game-jam/skills/game-jam/SKILL.md": {
+      "owned": true,
+      "sha256": "159f50220f34e428bd3ea780dc8d40e532cdad58702b8504579b7d29302e5a47"
+    },
+    ".myoharness/modules/game-jam/skills/game-jam/assets/jam-brief.md": {
+      "owned": true,
+      "sha256": "9e9e6d54dec7c18846e8a909670c2ceba9c8881019e49e681e943d9c56cd1192"
+    },
+    ".myoharness/modules/game-jam/skills/game-jam/assets/jam-design.md": {
+      "owned": true,
+      "sha256": "03eb9f4c68c54b4bc3c868667a03e550239a3fa219664c34f307f5e30f61647b"
+    },
+    ".myoharness/modules/game-jam/skills/game-jam/assets/jam-tasks.md": {
+      "owned": true,
+      "sha256": "7beceff7825325a724fbe641e2918d468bc7ee59950b8cd35e1fa20a3aa4d362"
+    },
+    ".myoharness/modules/game-jam/skills/game-jam/assets/submission-checklist.md": {
+      "owned": true,
+      "sha256": "8f88eeb59a3d2584b7991f13b5be29ed8b0c06830b4c74bd92b3a096826f2421"
+    },
+    ".myoharness/modules/game-jam/skills/game-jam/references/idea-selection.md": {
+      "owned": true,
+      "sha256": "44dcd6ca54e7583bd0c7a3cad5237c0b553031ea146d20f2d2ff5b7631415861"
+    },
+    ".myoharness/modules/game-jam/skills/game-jam/references/scope-control.md": {
+      "owned": true,
+      "sha256": "c1a6257a6e042d6fd7f567980eaf91641ae21bd3fa81941e95de9fb12e45c801"
+    },
+    ".myoharness/modules/game-jam/skills/game-jam/references/submission.md": {
+      "owned": true,
+      "sha256": "799f1f875f2af88e7a7dc17d65723ab169b473ba305dfc883bf652e9fa49f126"
+    },
+    ".myoharness/modules/game-jam/skills/game-jam/references/theme-analysis.md": {
+      "owned": true,
+      "sha256": "e0a455b371c4fb1e40a33ef22af96aaa36184233d99721cafc55f68431993c71"
+    },
+    ".myoharness/modules/game-jam/skills/game-jam/references/time-management.md": {
+      "owned": true,
+      "sha256": "a303b7aec8fc3d4d553c98821f59e6a6929eae57de71ea81b329d22ccddd93aa"
+    },
+    ".myoharness/modules/git/skills/game-git/SKILL.md": {
+      "owned": true,
+      "sha256": "27228f351760272df49e3722489ee40524ca3c6c58dca826adecefe4c258dce7"
+    },
+    ".myoharness/modules/multiplayer/skills/game-multiplayer/SKILL.md": {
+      "owned": true,
+      "sha256": "a19b0d53307db228054f3c8dda1d435df65bf8644d214cebebf31e5991fcac0b"
+    },
+    ".myoharness/modules/unity/skills/game-unity/SKILL.md": {
+      "owned": true,
+      "sha256": "91f548b788dd977cda1fe5400e75a70efd41e135ffb5372c432850b8f7e9fcee"
+    },
+    ".myoharness/modules/worktree/skills/game-worktree/SKILL.md": {
+      "owned": true,
+      "sha256": "5fda0056e2e265a12f949aa762e04ca868e78b52545a818851825d337cf29186"
+    },
+    "AGENTS.md": {
+      "created": true,
+      "join": "",
+      "owned": true,
+      "sha256": "c43d545130bbe4c585589466d496b8d9c4e74acfc4f37d66b48a28411c32e7c4"
+    }
+  },
+  "modules": [
+    "game-jam",
+    "git",
+    "multiplayer",
+    "unity",
+    "worktree"
+  ],
+  "partial": false,
+  "profile": "game",
+  "revision": "965a9773a4d2183ea06974cd0950700757ad6b13",
+  "schema": 1,
+  "version": "1.3.1"
+}
