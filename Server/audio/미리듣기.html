@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>현자 배틀로얄 · 효과음 미리듣기</title>
+<style>
+  * {box-sizing:border-box}
+  body {margin:0 auto;max-width:1050px;padding:0 24px 56px;background:#0a1423;color:#f6f5f0;
+    font:16px/1.55 "Malgun Gothic",sans-serif;word-break:keep-all}
+  header {padding:40px 0 24px}
+  strong {color:#65eac3;font-size:15px;letter-spacing:.08em}
+  h1 {font-size:clamp(28px,5vw,40px);letter-spacing:-.05em;margin:6px 0}
+  p {margin:0;color:#b6c9df;font-size:14px}
+  nav {position:sticky;top:0;background:#0a1423;border-block:1px solid #36516b;padding:15px 0;
+    display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+  output {font-size:15px;font-weight:bold;margin-right:auto}
+  label {display:flex;align-items:center;gap:6px;color:#bbd2e8;font-size:13px}
+  input {accent-color:#65eac3;max-width:105px}
+  button {color:inherit;font:inherit;cursor:pointer;border:1px solid #34506b;border-radius:9px;
+    background:#132740;padding:10px 13px;font-weight:700}
+  button:hover,button:focus-visible {border-color:#65eac3;background:#1d3954}
+  nav button {font-size:14px;padding:7px 13px}
+  section {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(209px,100%),1fr));gap:8px}
+  h2 {grid-column:1/-1;font-size:18px;margin:24px 0 4px;color:#ffb68a}
+  section button {display:grid;grid-template-columns:1fr auto;align-items:center;gap:8px;text-align:left;font-size:15px}
+  section button:after {content:attr(data-key);font:12px monospace;color:#9dbad5}
+  button.playing {background:#65eac3;color:#0a1423}
+  button.playing:after {color:#154f49}
+  @media(max-width:600px){body{padding-inline:16px} output{width:100%} label{margin-right:auto} header{padding:22px 0 14px}}
+</style>
+<header>
+  <strong>현자 배틀로얄</strong>
+  <h1>효과음 미리듣기</h1>
+  <p>버튼을 눌러 개별 WAV를 들어보세요. 게임에서는 여러 소리가 겹칠 때 우선순위에 따라 음량과 재생 횟수가 달라집니다.</p>
+</header>
+<nav aria-label="재생 제어">
+  <output aria-live="polite">49개 효과음 · CC0 원음 사용</output>
+  <label>음량 <input type="range" value="55" min="0" max="100"></label>
+  <button id="all">전체 듣기</button>
+  <button id="stop">정지</button>
+</nav>
+<main>
+  <section><h2>화산파</h2>
+    <button data-key="HU1">벽력일섬 예고</button>
+    <button data-key="slash">벽력일섬 참격</button>
+    <button data-key="HU2">이십사수매화검법</button>
+    <button data-key="HU3">매화무영검</button>
+  </section>
+  <section><h2>소림</h2>
+    <button data-key="SU1">백팔나한권</button>
+    <button data-key="finish">백팔나한권 마무리</button>
+    <button data-key="SU2">역근회생공</button>
+    <button data-key="SU3">금강복마진</button>
+    <button data-key="wallEnd">진 소멸</button>
+  </section>
+  <section><h2>사천당가</h2>
+    <button data-key="TU1">만독귀원</button>
+    <button data-key="TU2">독무천리</button>
+    <button data-key="TU3">만천화우 예고</button>
+    <button data-key="burst">만천화우 발사</button>
+  </section>
+  <section><h2>전투와 이동</h2>
+    <button data-key="sword">검격</button>
+    <button data-key="fist">권격</button>
+    <button data-key="poison">독 살포</button>
+    <button data-key="hit">일반 피격</button>
+    <button data-key="heavy">강한 피격</button>
+    <button data-key="guard">흡수</button>
+    <button data-key="counter">반격</button>
+    <button data-key="step">발 디딤</button>
+    <button data-key="dodge">회피</button>
+    <button data-key="dash">급이동</button>
+    <button data-key="stealth">은신</button>
+    <button data-key="heal">회복</button>
+    <button data-key="shield">보호막</button>
+    <button data-key="stun">기절</button>
+  </section>
+  <section><h2>경기와 전장</h2>
+    <button data-key="count">준비 초읽기</button>
+    <button data-key="pick">첫 카드 선택</button>
+    <button data-key="round">다음 카드 선택</button>
+    <button data-key="zone">시작 구역 선택</button>
+    <button data-key="battle">전투 시작</button>
+    <button data-key="warn">전장 위험 예고</button>
+    <button data-key="hazard">낙하와 발사</button>
+    <button data-key="kill">처치</button>
+    <button data-key="down">전장 탈락</button>
+    <button data-key="defeat">본인 탈락</button>
+    <button data-key="victory">우승</button>
+    <button data-key="result">무승부</button>
+  </section>
+  <section><h2>참가와 조작</h2>
+    <button data-key="tap">조작</button>
+    <button data-key="open">펼치기</button>
+    <button data-key="close">접기</button>
+    <button data-key="confirm">선택 승인</button>
+    <button data-key="error">거절</button>
+    <button data-key="join">참가</button>
+    <button data-key="watch">관전 대상 변경</button>
+    <button data-key="strategy">전략 승인</button>
+    <button data-key="card">카드 확정</button>
+    <button data-key="ready">금강복마진 승인</button>
+  </section>
+</main>
+<script>
+  const buttons = [...document.querySelectorAll('button[data-key]')];
+  const statusText = document.querySelector('output');
+  const volume = document.querySelector('input');
+  const player = new Audio();
+  let selected, next;
+  volume.oninput = () => player.volume = volume.valueAsNumber/100;
+  volume.oninput();
+  function stop() {
+    clearTimeout(next);
+    player.pause();
+    selected?.classList.remove('playing');
+    selected = null;
+    statusText.value = '재생 준비 · ' + buttons.length + '개 효과음';
+  }
+  function preview(index, sequence = false) {
+    stop();
+    const button = selected = buttons[index];
+    const name = button.parentNode.querySelector('h2').textContent + ' · ' + button.textContent;
+    statusText.value = (index+1) + ' / ' + buttons.length + '　' + name;
+    button.classList.add('playing');
+    player.src = 'wav/' + button.dataset.key + '.wav';
+    player.onended = () => {
+      button.classList.remove('playing');
+      if (sequence && index+1 < buttons.length) next = setTimeout(()=>preview(index+1,true),420);
+    };
+    player.play().catch(error=>{
+      if (error.name !== 'AbortError') statusText.value = name + ' 파일을 열 수 없습니다.';
+    });
+  }
+  buttons.forEach((button,i)=>button.onclick=()=>preview(i));
+  document.querySelector('#all').onclick = () => preview(0,true);
+  document.querySelector('#stop').onclick = stop;
+  document.addEventListener('keydown',e=>{ if(e.key==='Escape') stop(); });
+</script>
+</html>
