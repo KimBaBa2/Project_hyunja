@@ -2,6 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { setTimeout as wait } from 'node:timers/promises';
 import { Match, RULES, nearby } from '../src/match.js';
+import { choices } from '../src/cards.js';
+import { ultimate } from '../src/effects.js';
 import { serve } from '../src/server.js';
 import { peer, ticket } from '../tools/peer.js';
 
@@ -71,6 +73,47 @@ test('a phone frame carries the same battle state as the full view through a ful
   assert.ok(hits && walking);
 });
 
+test('card ranges, shields, ultimates, walls and afterimages travel in the binary frame', () => {
+  let seed = 7;
+  const random = () => (seed = seed * 48271 % 2147483647) / 2147483647;
+  const m = new Match({fullRoster:true,random});
+  m.fillWithBots(300);
+  for (const p of m.players) {
+    p.augment = RULES.augments[p.id % 3].id;
+    for (let round=1; round<=6; round++) p.cards.push(choices(p,round)[Math.floor(random()*3)].id);
+  }
+  const round = (value,scale) => Math.round(value*scale)/scale;
+  const shape = ({reach,width,...rest}) => reach ? {...rest,reach:round(reach,10),width:round(width,10)} : rest;
+  const spot = ({x,y}) => ({x:Math.round(x),y:Math.round(y)});
+  const seen = new Set();
+  while (!m.result && m.tick < 600) {
+    for (const p of m.players) {
+      if (!p.hp) continue;
+      if (random() < 0.02) m.choose(p,{type:'choose',mode:['attack','guard','evade'][Math.floor(random()*3)],seq:p.seq+1});
+      if (random() < 0.02) ultimate(p,m.tick,m.players);
+    }
+    m.step();
+    if (m.tick % 2) continue;
+    const state = m.snapshot();
+    for (const self of m.players.slice(0,30)) {
+      const local = nearby(state,self);
+      const view = decodeFrame(encodeFrame(local,self,RULES),RULES,{},{});
+      // A field added to a fighter, swing or cue fails here until frame.js carries it.
+      assert.deepEqual(view.players.map(({seq,nickname,...p})=>p),
+        local.players.map(({seq,nickname,bot,...p})=>shape(p)));
+      assert.deepEqual(view.swings.map(({angle,...s})=>s),local.swings.map(({angle,...s})=>shape(s)));
+      assert.deepEqual(view.cues,local.cues.map(({until,...c})=>({...c,...spot(c),angle:round(c.angle,100)})));
+      assert.deepEqual([view.walls,view.images],[local.walls.map(spot),local.images.map(spot)]);
+      for (const c of view.cues) seen.add(c.kind);
+      if (view.walls.length) seen.add('wall');
+      if (view.images.length) seen.add('image');
+      if (view.players.some(p=>p.shield)) seen.add('shield');
+      if (view.players.some(p=>p.hidden)) seen.add('hidden');
+    }
+  }
+  assert.deepEqual([...seen].sort(),['HU1','HU2','HU3','SU1','SU2','TU1','TU2','TU3','hidden','image','shield','wall']);
+});
+
 test('unchanged details are not resent, and a slow phone skips to the newest state without a disconnect', async t => {
   const match = new Match({fullRoster:true});
   const game = await serve({port:0,screenPort:0,match});
@@ -100,11 +143,16 @@ test('unchanged details are not resent, and a slow phone skips to the newest sta
   assert.ok(frames >= 8);
   assert.equal(names,1);
   // New and expired warnings change info, flight progress alone must not.
+  const rareKeys=['phase','result','hazards','watching','targets','record','used','attackReady','guardReady','evadeReady'];
   let previous=initial;
   for (const current of details) {
     assert.deepEqual(current.cards,initial.cards);
     assert.equal(current.selfId,initial.selfId);
     assert.notDeepEqual(current,previous);
+    // One changed value resends the whole message, so only rare events may change it.
+    // Values that move with combat belong in frame.js.
+    const changed=Object.keys(current).filter(k=>JSON.stringify(current[k])!==JSON.stringify(previous[k]));
+    assert.deepEqual(changed.filter(k=>!rareKeys.includes(k)),[]);
     previous=current;
   }
 

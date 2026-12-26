@@ -222,7 +222,7 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
   // Everything else is resent only when it differs.
   function sendView(ws, state) {
     if (ws.readyState !== WebSocket.OPEN) return;
-    const {tick, alive, players, hits, swings, targetNames, ...rest} = room.view(state, ws.member);
+    const {tick, alive, players, hits, swings, cues, walls, images, targetNames, ...rest} = room.view(state, ws.member);
     if (room.started && !ws.named) {
       ws.named = true;
       send(ws, {type:'names', names:Object.fromEntries(state.players.map(p => [p.id, p.nickname]))});
@@ -231,7 +231,7 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
     if (info !== ws.info) ws.send(info);
     ws.info = info;
     const self = {id:rest.selfId, seq:ws.member.player?.seq ?? 0};
-    ws.send(globalThis.battleFrame.encodeFrame({tick, alive, players, hits, swings}, self, RULES));
+    ws.send(globalThis.battleFrame.encodeFrame({tick, alive, players, hits, swings, cues, walls, images}, self, RULES));
   }
 
   function broadcast() {

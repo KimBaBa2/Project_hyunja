@@ -8,10 +8,17 @@ const hazardKinds = [null,'rock','sword','club'];
 
 // A single swing can produce many hits. Recent hit count needs two bytes even
 // in a 16-player room. Each fighter may have both a previous blade and a new warning.
-const headerBytes = 16, playerBytes = 12, hitBytes = 13, swingBytes = 9;
-function encodeFrame({tick, alive, players, hits, swings}, self, rules) {
+const headerBytes = 19, playerBytes = 16, hitBytes = 13, swingBytes = 13, cueBytes = 12, spotBytes = 4;
+const cueKinds = ['HU1','HU2','HU3','SU1','SU2','SU3','TU1','TU2','TU3'];
+
+// Card effects change reach and width in tenths of a world unit. Both stay below 2048 tenths.
+// Zero means the fighter has no cards and the page falls back to the sect defaults.
+const tenths = value => Math.round((value ?? 0) * 10);
+
+function encodeFrame({tick, alive, players, hits, swings, cues = [], walls = [], images = []}, self, rules) {
   const view = new DataView(new ArrayBuffer(headerBytes + players.length * playerBytes +
-    hits.length * hitBytes + swings.length * swingBytes));
+    hits.length * hitBytes + swings.length * swingBytes + cues.length * cueBytes +
+    (walls.length + images.length) * spotBytes));
   view.setUint32(0, tick);
   view.setUint8(4, alive);
   view.setUint16(5, self.id);
@@ -19,6 +26,9 @@ function encodeFrame({tick, alive, players, hits, swings}, self, rules) {
   view.setUint8(11, players.length);
   view.setUint16(12, hits.length);
   view.setUint16(14, swings.length);
+  view.setUint8(16, cues.length);
+  view.setUint8(17, walls.length);
+  view.setUint8(18, images.length);
   let at = headerBytes;
   for (const p of players) {
     // Ids count lobby visitors, so they can pass 255 even with 150 fighters.
@@ -32,6 +42,9 @@ function encodeFrame({tick, alive, players, hits, swings}, self, rules) {
     // Aim fits in 9 bits, followed by poison and up to 63 remaining stun ticks.
     const stun = p.stunUntil > tick ? p.stunUntil-tick : 0;
     view.setUint16(at + 10, (p.aim+1) | p.spraying << 9 | stun << 10);
+    // The bits above reach and width carry the hidden flag and a shield of up to 31.
+    view.setUint16(at + 12, tenths(p.reach) | (p.hidden ? 1 : 0) << 11);
+    view.setUint16(at + 14, tenths(p.width) | (p.shield ?? 0) << 11);
     at += playerBytes;
   }
   for (const h of hits) {
@@ -50,7 +63,24 @@ function encodeFrame({tick, alive, players, hits, swings}, self, rules) {
     view.setUint16(at + 3, s.x | (s.thrust ? 0x8000 : 0));
     view.setUint16(at + 5, s.y);
     view.setInt16(at + 7, Math.round(s.angle * 100));
+    view.setUint16(at + 9, tenths(s.reach));
+    view.setUint16(at + 11, tenths(s.width));
     at += swingBytes;
+  }
+  for (const c of cues) {
+    view.setUint8(at, cueKinds.indexOf(c.kind));
+    view.setUint8(at + 1, tick - c.start);
+    view.setUint16(at + 2, Math.round(c.x));
+    view.setUint16(at + 4, Math.round(c.y));
+    view.setUint16(at + 6, c.owner);
+    view.setUint16(at + 8, c.target);
+    view.setInt16(at + 10, Math.round(c.angle * 100));
+    at += cueBytes;
+  }
+  for (const spot of [...walls, ...images]) {
+    view.setUint16(at, Math.round(spot.x));
+    view.setUint16(at + 2, Math.round(spot.y));
+    at += spotBytes;
   }
   return view.buffer;
 }
@@ -70,7 +100,9 @@ function decodeFrame(data, rules, info, names) {
       walkFrame:bits >> 4 & 7, augment:rules.augments[(bits >> 8) - 1]?.id ?? ''};
     // Only the owner needs a confirmed request number.
     if (id === self) player.seq = view.getUint32(7);
-    if(info.sizes)Object.assign(player,info.sizes.find(v=>v.id===id));
+    const reach = view.getUint16(at + 12), width = view.getUint16(at + 14);
+    if (reach) Object.assign(player, {reach:(reach & 2047) / 10, width:(width & 2047) / 10,
+      shield:width >> 11, hidden:Boolean(reach & 2048)});
     players.push(player);
   }
   for (let i = view.getUint16(12); i > 0; i--, at += hitBytes) {
@@ -81,13 +113,22 @@ function decodeFrame(data, rules, info, names) {
       ...(kind && {kind})});
   }
   for (let i = view.getUint16(14); i > 0; i--, at += swingBytes) {
-    const x = view.getUint16(at + 3);
+    const x = view.getUint16(at + 3), reach = view.getUint16(at + 9);
     swings.push({...(x & 0x8000 ? {thrust:true} : {}), from:view.getUint16(at), tick:tick + view.getInt8(at + 2),
-      x:x & 0x7fff, y:view.getUint16(at + 5), angle:view.getInt16(at + 7) / 100});
+      x:x & 0x7fff, y:view.getUint16(at + 5), angle:view.getInt16(at + 7) / 100,
+      ...(reach && {reach:reach / 10, width:view.getUint16(at + 11) / 10})});
   }
-  if(info.shapes)for(const s of swings)Object.assign(s,info.shapes.find(v=>v.from===s.from));
+  const cues = [], walls = [], images = [];
+  for (let i = view.getUint8(16); i > 0; i--, at += cueBytes) {
+    cues.push({kind:cueKinds[view.getUint8(at)], start:tick - view.getUint8(at + 1),
+      x:view.getUint16(at + 2), y:view.getUint16(at + 4), owner:view.getUint16(at + 6),
+      target:view.getUint16(at + 8), angle:view.getInt16(at + 10) / 100});
+  }
+  for (const [list, count] of [[walls, view.getUint8(17)], [images, view.getUint8(18)]]) {
+    for (let i = count; i > 0; i--, at += spotBytes) list.push({x:view.getUint16(at), y:view.getUint16(at + 2)});
+  }
   return {...info, type:'state', targetNames:info.targets?.map(id => names[id]),
-    tick, alive:view.getUint8(4), players, hits, swings};
+    tick, alive:view.getUint8(4), players, hits, swings, cues, walls, images};
 }
 
 globalThis.battleFrame = {encodeFrame, decodeFrame};
