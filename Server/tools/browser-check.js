@@ -79,6 +79,31 @@ try {
   console.log('Socket retry, refresh and return to same fighter with auto-combat damage OK');
   await b.reload();
   await see(b, 'current', '공격');
+  assert.ok(await a.locator('#ultimate').isDisabled());
+  await see(a,'ultimate','기능 구현 중');
+  await a.locator('#augment').tap();
+  assert.equal(await a.locator('[data-choice]').count(),3);
+  await capture(a,'augment-picker');
+  await a.locator('#later').tap();
+  assert.ok(await a.locator('#augment').isEnabled());
+  await a.locator('#augment').tap();
+  await a.locator('[data-choice=power]').tap();
+  await see(a,'augmentName','강타');
+  assert.ok(await a.locator('#augment').isDisabled());
+  await b.locator('#augment').tap();
+  await b.locator('[data-choice=armor]').tap();
+  await see(b,'augmentName','철벽');
+  await b.locator('[data-mode=attack]').tap();
+  await a.locator('[data-mode=attack]').tap();
+  await see(wall,'tick','증강 2명');
+  for (const page of [wall,a,b]) await see(page,'hit','−6');
+  await Promise.all([capture(a,'power'),capture(b,'armor'),capture(wall,'augmented-wall')]);
+  // Reset both phones' strategy counters before the timed sample.
+  await Promise.all([a.reload(),b.reload()]);
+  await see(a,'augmentName','강타');
+  await see(b,'augmentName','철벽');
+  assert.ok(await a.locator('#augment').isDisabled());
+  console.log('Placeholder, cancel, augment choice, damage on 3 screens and reload OK');
   const n = Number(process.argv[2] || 30);
   assert.ok(Number.isSafeInteger(n) && n > 0);
   const stats = await Promise.all([a,b].map(async (page, idx) => {

@@ -136,6 +136,11 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
           let request;
           try { request = JSON.parse(data.toString()); }
           catch { return ws.close(1007, 'Bad JSON'); }
+          if (request?.type === 'augment') {
+            const status = match.augment(player, request);
+            send(ws, {type:'augmentAck', status, augment:player.augment, tick:match.tick});
+            return;
+          }
           if (request?.type === 'watch') {
             const accepted = match.watch(player, request);
             send(ws, {type:'watchAck', accepted});

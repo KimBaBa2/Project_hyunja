@@ -1,6 +1,14 @@
+// The same values drive both combat and the descriptions sent to each display.
+const power = 2, armor = 1, hastePercent = 30;
+const augments = Object.freeze([
+  {id:'power', name:'강타', effect:`기본 공격 피해 +${power}`},
+  {id:'armor', name:'철벽', effect:`받는 타격 피해 −${armor}`},
+  {id:'haste', name:'신속', effect:`이동 속도 +${hastePercent}%`}
+]);
+
 // Distances are in world units. All simulation time is counted in server ticks.
 export const RULES = Object.freeze({
-  width: 960, height: 600, sight: 300, capacity: 150,
+  width: 960, height: 600, sight: 300, capacity: 150, augments,
   maxHp: 300, tickMs: 50, reach: 72, cooldown: 22, speed: 5,
   zoneRadius: 300, graceSeconds: 10, shrinkSeconds: 60, zoneDamage: 10
 });
@@ -44,7 +52,7 @@ export class Match {
     const angle = index * 2.39996;
     const radius = Math.min(60 + (index % 10) * 22, this.zone.radius * 0.9);
     const player = {
-      id: index + 1, hp: RULES.maxHp, mode: 'attack', seq: 0, online: true,
+      id: index + 1, hp: RULES.maxHp, mode: 'attack', augment: '', seq: 0, online: true,
       x: index < 2 ? 390 + index * 180 : Math.round(this.zone.x + radius * Math.cos(angle)),
       y: index < 2 ? 300 : Math.round(this.zone.y + radius * Math.sin(angle)),
       ready: this.tick + RULES.cooldown, nextZoneHit: 0, watching: 0,
@@ -67,6 +75,17 @@ export class Match {
     return 'applied';
   }
 
+  augment(player, message) {
+    if (message?.type !== 'augment' || Object.keys(message).length !== 2 ||
+        !augments.some(option => option.id === message.choice)) return 'invalid';
+    if (this.result) return 'finished';
+    if (!player.hp) return 'out';
+    // One immutable slot per fighter per round, independent of strategy sequence numbers.
+    if (player.augment) return player.augment === message.choice ? 'duplicate' : 'locked';
+    player.augment = message.choice;
+    return 'applied';
+  }
+
   watch(player, message) {
     if (this.result || player.hp || message?.type !== 'watch' || Object.keys(message).length !== 2 ||
         !Number.isInteger(message.target) || !this.players.some(p => p.id === message.target && p.hp > 0)) {
@@ -85,10 +104,11 @@ export class Match {
     const attacks = [];
     const zoneHits = [];
     for (const p of alive) {
+      const moveSpeed = RULES.speed * (p.augment === 'haste' ? 1 + hastePercent / 100 : 1);
       if (outside(p, this.zone)) {
         // Return takes priority without overwriting the last accepted strategy.
         const d = Math.sqrt(distance2(p, this.zone));
-        const fraction = d ? Math.min(1, RULES.speed / d) : 0;
+        const fraction = d ? Math.min(1, moveSpeed / d) : 0;
         moves.push([p, p.x + (this.zone.x - p.x) * fraction, p.y + (this.zone.y - p.y) * fraction]);
         // Once closed even the exact center is unsafe. All remaining players take the same pulses.
         const due = this.zone.radius ? this.tick >= p.nextZoneHit : (this.tick - closeTick) % second === 0;
@@ -109,12 +129,14 @@ export class Match {
       const distance = Math.sqrt(best);
       const away = p.mode === 'evade';
       if (away || (p.mode === 'attack' && distance > RULES.reach)) {
-        const speed = away ? -RULES.speed * 1.16 : RULES.speed;
+        const speed = away ? -moveSpeed * 1.16 : moveSpeed;
         const dx = distance ? (target.x - p.x) / distance : (p.id < target.id ? 1 : -1);
         const dy = distance ? (target.y - p.y) / distance : 0;
         moves.push([p, clamp(p.x + dx * speed, RULES.width), clamp(p.y + dy * speed, RULES.height)]);
       } else if (distance <= RULES.reach && this.tick >= p.ready) {
-        attacks.push([p, target, target.mode === 'guard' ? 2 : 5]);
+        const base = target.mode === 'guard' ? 2 : 5;
+        const damage = base + (p.augment === 'power' ? power : 0) - (target.augment === 'armor' ? armor : 0);
+        attacks.push([p, target, Math.max(1, damage)]);
         p.ready = this.tick + RULES.cooldown;
       }
     }
@@ -165,7 +187,7 @@ export class Match {
 
   snapshot() {
     const players = this.players.map(p => ({
-      id:p.id, x:Math.round(p.x), y:Math.round(p.y), hp:p.hp, mode:p.mode, online:p.online, seq:p.seq,
+      id:p.id, x:Math.round(p.x), y:Math.round(p.y), hp:p.hp, mode:p.mode, augment:p.augment, online:p.online, seq:p.seq,
       outside:p.hp > 0 && outside(p,this.zone)
     }));
     return {type:'state', tick:this.tick, count:players.length,

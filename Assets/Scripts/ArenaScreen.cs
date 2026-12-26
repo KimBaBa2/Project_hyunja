@@ -5,9 +5,15 @@ using UnityEngine.SceneManagement;
 namespace Hyunja
 {
     // These fields are populated by JsonUtility from the read-only /screen socket.
+    [Serializable] internal class AugmentOption
+    {
+        public string id = "", name = "";
+    }
+
     [Serializable] internal class ArenaRules
     {
         public int width = 0, height = 0, maxHp = 0, tickMs = 0;
+        public AugmentOption[] augments = Array.Empty<AugmentOption>();
     }
 
     [Serializable] internal class Welcome
@@ -19,7 +25,7 @@ namespace Hyunja
     [Serializable] internal class Fighter
     {
         public int id = 0, x = 0, y = 0, hp = 0;
-        public string mode = "";
+        public string mode = "", augment = "";
         public bool online = false, outside = false;
     }
 
@@ -220,9 +226,12 @@ namespace Hyunja
             for (int y = 0; y <= 600; y += 60) Box(68, 215 + y, 960, 1, Grid);
 
             bool crowded = state.alive > 16;
+            int augmented = 0;
             foreach (var p in state.players)
             {
                 if (p.hp <= 0) continue;
+                bool hasAugment = !string.IsNullOrEmpty(p.augment);
+                if (hasAugment) augmented++;
                 float x = 68 + 960f * p.x / room.rules.width;
                 float y = 215 + 600f * p.y / room.rules.height;
                 Color color = p.outside ? Gold : p.mode == "attack" ? Red : p.mode == "guard" ? Mint : Blue;
@@ -238,6 +247,7 @@ namespace Hyunja
                     }
                 }
                 Box(x-r, y-r, r*2, r*2, color);
+                if (crowded && hasAugment) Box(x+r-4, y-r, 5, 5, Gold);
                 Box(x-r-4, y-r-10, 2*r+8, 5, Navy);
                 Box(x-r-4, y-r-10, (2*r+8)*p.hp / (float)room.rules.maxHp, 5, color);
                 int size = crowded ? 10 : 18;
@@ -246,8 +256,18 @@ namespace Hyunja
                 {
                     Label(x-40, y-60, 80, p.hp.ToString(), 16, Color.white, TextAnchor.MiddleCenter);
                     Label(x-50, y+19, 100, p.online ? mode : mode + "·자동", 15, color, TextAnchor.MiddleCenter);
+                    if (hasAugment)
+                    {
+                        foreach (var option in room.rules.augments)
+                        {
+                            if (option.id != p.augment) continue;
+                            Label(x-38, y+41, 76, option.name, 15, Gold, TextAnchor.MiddleCenter);
+                            break;
+                        }
+                    }
                 }
             }
+            Label(188, 162, 130, $"증강 {augmented}명", 17, Gold);
             bool finished = state.phase == "finished";
             if (state.phase == "waiting")
                 Label(68, 310, 960, "두 명이 모이면 전투가 시작됩니다", 23, Gold, TextAnchor.MiddleCenter);
