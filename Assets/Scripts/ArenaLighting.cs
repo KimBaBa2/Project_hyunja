@@ -23,8 +23,8 @@ namespace Hyunja
         readonly RenderTexture board, shadow;
         RenderTexture straight;
         readonly Sprite[] sage, sorim, hwasan;
-        // One normal and one hit material per hair layer, including the plain body.
-        readonly Material[] materials = new Material[10];
+        // Shared normal, shield and damage materials for each hair layer.
+        readonly Material[] materials = new Material[5 * 3];
         float arenaScale;
         Vector2 arenaOffset;
         readonly List<SpriteRenderer> bodies = new();
@@ -74,10 +74,10 @@ namespace Hyunja
             for (int i = 0; i < materials.Length; i++)
             {
                 var m = materials[i] = new Material(shader);
-                int layer = i / 2;
+                int layer = i / 3;
                 m.SetTexture("_Hair", layers[layer]);
                 m.SetFloat("_HairOrder", layer == 0 ? 0 : layer == 2 || layer == 4 ? -1 : 1);
-                m.SetFloat("_Flash", i & 1);
+                m.SetFloat("_Flash", i % 3);
                 m.SetVector("_Sun", new Vector4(Key.x, Key.y, KeyShade, 0));
                 m.SetFloat("_Bounce", Reflection);
             }
@@ -171,7 +171,7 @@ namespace Hyunja
             translucent = false;
         }
 
-        public void Body(Fighter p, Fighter pose, Vector2 center, int radius, bool hit)
+        public void Body(Fighter p, Fighter pose, Vector2 center, int radius, int flash, Vector2 scale)
         {
             if (bodyCount == bodies.Count)
             {
@@ -183,16 +183,17 @@ namespace Hyunja
             var body = bodies[bodyCount++];
             bool monk = p.augment == "shaolin";
             bool swordsman = p.augment == "hwasan";
-            bool hidden = !hit && p.hidden;
+            bool hidden = flash == 0 && p.hidden;
             translucent |= hidden;
             feet[bodyCount - 1] = (new Rect(68 + center.x + radius/16f - 1.25f*radius,
                 215 + center.y + (.875f-.48f)*radius, 2.5f*radius, .96f*radius), hidden);
             var frame = (monk ? sorim : swordsman ? hwasan : sage)[pose.walkFrame];
             int layer = monk && p.hair == 2 ? 1 :
                 swordsman && p.hair >= 1 && p.hair <= 3 ? p.hair + 1 : 0;
-            var mat = materials[2 * layer + (hit ? 1 : 0)];
-            body.transform.position = new Vector3(center.x, -center.y, 0);
-            body.transform.localScale = Vector3.one * (radius / 16f);
+            var mat = materials[3 * layer + flash];
+            // Pin the feet at the shadow's centre while the torso springs upward.
+            body.transform.position = new Vector3(center.x, -center.y + .875f * radius * (scale.y - 1), 0);
+            body.transform.localScale = new Vector3(scale.x, scale.y, 1) * (radius / 16f);
             if (body.sprite != frame) body.sprite = frame;
             if (body.sharedMaterial != mat) body.sharedMaterial = mat;
             body.color = new Color(1,1,1,hidden ? .45f : 1);

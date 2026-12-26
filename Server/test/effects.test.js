@@ -22,6 +22,30 @@ function setup(...sects){
   return [m,...ps];
 }
 const advance=(m,n)=>{while(n-->0)m.step();};
+
+test('impact history separates shield and damage, merges simultaneous hits, and expires',()=>{
+  const [m,p,q]=setup('hwasan','shaolin');
+  const strike=(...amounts)=>{
+    for(const n of amounts)p.extra.push([p,q,n]);
+    m.step();
+    return m.snapshot().players[1].impact;
+  };
+  q.shield=8;q.shieldEnd=30;
+  assert.equal(strike(3,3),1);
+  assert.equal(q.hp,300);
+  assert.equal(strike(2,5,3),6);
+  assert.equal(q.hp,292);
+  assert.equal(strike(),8);
+  q.shield=5;q.shieldEnd=m.tick+1;
+  assert.equal(strike(),0);
+  q.invulnerable=m.tick+2;
+  assert.equal(strike(8),0);
+  q.parry=m.tick+2;q.blocks=1;
+  assert.equal(strike(8),0);
+  q.shield=4;q.shieldEnd=m.tick+2;q.recover=3;
+  assert.equal(strike(7),2);
+  assert.equal(q.hp,292);
+});
 test('01 guard retry, evade and automatic return never refresh the same skill',()=>{
   const [m,p]=setup('hwasan','shaolin');
   p.cards[3]='H12';

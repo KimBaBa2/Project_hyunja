@@ -27,7 +27,7 @@ namespace Hyunja
 
     [Serializable] internal class Fighter
     {
-        public int id = 0, x = 0, y = 0, hp = 0, walkFrame = 0, hair = 0;
+        public int id = 0, x = 0, y = 0, hp = 0, impact = 0, walkFrame = 0, hair = 0;
         public string mode = "", augment = "", nickname = "";
         public int aim = -1, stunUntil = 0;
         public float reach = 0, width = 0;
@@ -108,7 +108,6 @@ namespace Hyunja
         ArenaFeed feed;
         ArenaLighting lighting;
         bool compact;
-        double nextPoseChange;
         Welcome room;
         BattleState state;
         Texture2D qr, sage, sorim, hair2, hwasan, hwasanHair1, hwasanHair2, hwasanHair3, attack, dustSheet, thrust, background;
@@ -122,7 +121,43 @@ namespace Hyunja
         readonly List<(Vector2 center, float angle, double start, float reach)> slashes = new();
         const double HitStopSeconds = 0.05;
         readonly Dictionary<int, Fighter> fighters = new();
-        readonly Dictionary<int, (Fighter pose, double until)> impacts = new();
+        const double FlashSeconds = .032, ReboundSeconds = .12, ImpactSeconds = .22;
+        readonly Dictionary<int, Impact> impacts = new();
+
+        readonly struct Impact
+        {
+            readonly Fighter previous;
+            readonly int first, second;
+            readonly double start, last;
+
+            public Impact(Fighter previous, int first, int second, double now, double tickSeconds)
+            {
+                this.previous = previous;
+                this.first = first;
+                this.second = second;
+                start = now;
+                last = now + (second != 0 ? tickSeconds : 0);
+            }
+
+            double Age(double now) => now - (now >= last ? last : start);
+            public bool Finished(double now) => now - last >= ImpactSeconds;
+            public Fighter Pose(Fighter p, double now) => Age(now) < HitStopSeconds ? previous : p;
+
+            public Vector2 Sample(double now, out int flash)
+            {
+                int kind = second != 0 && now >= last ? second : first;
+                double age = Age(now);
+                flash = age < FlashSeconds ? kind : 0;
+                // Public display uses half the owner's deformation. Keep in sync with impactPose.
+                float power = kind == 1 ? .2f : .5f;
+                var squash = new Vector2(.2f, -.2f);
+                var stretch = new Vector2(-.1f, .15f);
+                var offset = age < ReboundSeconds
+                    ? Vector2.Lerp(squash, stretch, Mathf.SmoothStep(0, 1, (float)(age / ReboundSeconds)))
+                    : stretch * Mathf.SmoothStep(1, 0, (float)((age - ReboundSeconds) / (ImpactSeconds - ReboundSeconds)));
+                return Vector2.one + offset * power;
+            }
+        }
         readonly List<Rect> occupied = new();
         double receivedAt;
         GUIStyle text, numberStyle;
@@ -266,21 +301,28 @@ namespace Hyunja
             if (state == null || room == null || state.phase == "waiting" || state.phase == "countdown")
                 return;
             // Populate the camera before URP renders. IMGUI draws its texture later in this frame.
-            // Poses change on snapshots and when a hit stop ends. Lights still animate between ticks.
-            bool updateBodies = frame != null || now >= nextPoseChange;
+            bool updateBodies = frame != null || impacts.Count > 0;
             bool dense = state.phase == "battle" && state.alive > DetailLimit;
             lighting.Begin(updateBodies, ArenaScale * (dense ? crowdZoom : 1), dense ? crowdOffset : Vector2.zero);
             if (updateBodies)
             {
-                nextPoseChange = double.PositiveInfinity;
                 foreach (var p in state.players)
                 {
-                    bool hit = impacts.TryGetValue(p.id, out var impact) && now < impact.until;
-                    if (hit) nextPoseChange = Math.Min(nextPoseChange, impact.until);
-                    if (p.hp <= 0 && (dense || !hit)) continue;
-                    var pose = hit ? impact.pose : p;
+                    var pose = p;
+                    var scale = Vector2.one;
+                    int flash = 0;
+                    if (impacts.TryGetValue(p.id, out var impact))
+                    {
+                        if (impact.Finished(now)) impacts.Remove(p.id);
+                        else
+                        {
+                            pose = impact.Pose(p, now);
+                            scale = impact.Sample(now, out flash);
+                        }
+                    }
+                    if (p.hp <= 0 && (dense || pose == p)) continue;
                     var center = dense ? markers[p.id] - new Vector2(68,215) : Position(pose);
-                    lighting.Body(p, pose, center, compact ? 16 : 19, hit);
+                    lighting.Body(p, pose, center, compact ? 16 : 19, flash, scale);
                 }
             }
             if (state.phase == "battle")
@@ -344,11 +386,16 @@ namespace Hyunja
                         slashes.Add((new Vector2(swing.x, swing.y), swing.angle, now - age, swing.reach));
                 }
 
-                // Compare HP rather than iterating the bounded recent-hit log.
+                // Older bits describe the preceding tick. Never replay it on overlapping snapshots.
                 foreach (var p in next.players)
                 {
-                    if (fighters.TryGetValue(p.id, out var previous) && previous.hp > p.hp)
-                        impacts[p.id] = (previous, now + HitStopSeconds);
+                    if (!fighters.TryGetValue(p.id, out var previous)) continue;
+                    int older = next.tick - state.tick > 1 ? p.impact >> 2 : 0;
+                    int current = p.impact & 3;
+                    int first = older != 0 ? older : current;
+                    if (first == 0 && previous.hp > p.hp) first = 2;
+                    if (first != 0)
+                        impacts[p.id] = new Impact(previous, first, older != 0 ? current : 0, now, room.rules.tickMs / 1000.0);
                 }
             }
 
@@ -1101,12 +1148,10 @@ namespace Hyunja
             int augmented = 0;
             foreach (var p in state.players)
             {
-                bool struck = impacts.TryGetValue(p.id, out var impact) &&
-                    Time.unscaledTimeAsDouble < impact.until;
-                if (p.hp <= 0 && (dense || !struck)) continue;
-                var pose = struck ? impact.pose : p;
+                if (p.hp <= 0) continue;
+                var pose = impacts.TryGetValue(p.id, out var impact) ? impact.Pose(p, Time.unscaledTimeAsDouble) : p;
                 bool hasAugment = !string.IsNullOrEmpty(p.augment);
-                if (hasAugment && p.hp > 0) augmented++;
+                if (hasAugment) augmented++;
                 var point = ScreenPoint(pose.x, pose.y);
                 float x = point.x, y = point.y;
                 Color color = p.mode == "attack" ? Red : p.mode == "guard" ? Mint : Blue;
@@ -1118,12 +1163,6 @@ namespace Hyunja
                     y = mark.y;
                 }
                 int r = crowded ? 16 : 19;
-                if (struck)
-                {
-                    GUI.DrawTexture(new Rect(x-r-3, y-r-3, 2*r+6, 2*r+6), Texture2D.whiteTexture,
-                        ScaleMode.StretchToFill, true, 0, Color.white, 2, 4);
-                }
-                if (p.hp <= 0) continue;
                 if (p.stunUntil > state.tick)
                 {
                     mode = "기절";

@@ -80,11 +80,12 @@ Shader "Hyunja/Arena Sage"
                     half3 hue = light / max(.001, peak);
                     color = lerp(color, hue, amount) + hue * amount * .28;
                 #endif
-                if (_Flash > .5) color = lerp(ink.rgb, half3(1, .98, .94), .82);
                 // IMGUI presents the sampled RenderTexture directly to the display.
                 #ifndef UNITY_COLORSPACE_GAMMA
                     color = LinearToSRGB(saturate(color));
                 #endif
+                // Match the phone's display colours after lighting and colour conversion.
+                if (_Flash > .5) color = _Flash > 1.5 ? half3(1,1,1) : half3(141,229,255) / 255.0;
                 return half4(color, ink.a * i.opacity);
             }
             ENDHLSL
