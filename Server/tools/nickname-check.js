@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
-import { Match } from '../src/match.js';
+import { Match, RULES } from '../src/match.js';
 import { serve } from '../src/server.js';
 import { peer, ticket } from './peer.js';
 
@@ -24,12 +24,12 @@ async function painted(page) {
 // Count only character sprites. Text, HP bars and other fighters must stay legible.
 async function checkEvade(page,evading) {
   await page.waitForFunction(expected=>frame.players.some(p=>
-    p.id===3 && p.mode===(expected ? 'evade' : 'guard')),evading);
+    p.id===3 && p.mode===(expected ? 'evade' : 'guard') && p.hidden===expected),evading);
   const alphas = await page.evaluate(()=>{
     const values = [];
     const original = ctx.drawImage;
     ctx.drawImage = function(image,...args) {
-      if (image===sage) values.push(this.globalAlpha);
+      if (lighting.frames.has(image)) values.push(this.globalAlpha);
       return original.call(this,image,...args);
     };
     try { draw(); } finally { ctx.drawImage = original; }
@@ -61,10 +61,15 @@ try {
     assert.equal(await client.profile('현자'+id),'saved');
   }
   await wall.click('#start');
-  await wall.waitForFunction(()=>frame?.phase==='battle' && frame.alive===17);
+  const prepareSeconds = RULES.countdownSeconds + RULES.selectionSeconds*RULES.selectionRounds + RULES.customSeconds;
+  await wall.waitForFunction(()=>frame?.phase==='custom' && frame.alive===17, null,
+    {timeout:(prepareSeconds+10)*1000});
   const [self,near] = match.players;
-  // Hold all fighters still to exercise overlapping labels without attacks or knockback.
-  for (const p of match.players) Object.assign(p,{x:480,y:300,mode:'guard',augment:'hwasan',punch:null});
+  // Establish the overlap fixture before the first combat tick. Otherwise
+  // randomly assigned attack cards can trigger a weapon warning over the labels.
+  for (const p of match.players) Object.assign(p,{x:480,y:300,mode:'guard',augment:'hwasan',
+    cards:['H02','H04','H09','H10','H15','HU1']});
+  await wall.waitForFunction(()=>frame?.phase==='battle' && frame.alive===17);
   await phone.waitForFunction(()=>frame?.players.length===13 && frame.players.every(p=>{
     return p && Math.abs(position(p).x-480)<1 && Math.abs(position(p).y-300)<1;
   }));
@@ -87,8 +92,10 @@ try {
     assert.ok((await phone.textContent('#name')).includes('관전 중 · 현자'+id));
   }
   // Keep the runner at the edge so both phone cameras see the entire evade.
-  Object.assign(near,{x:840,y:300,mode:'guard'});
-  Object.assign(match.players[2],{x:900,y:300,mode:'guard',target:near});
+  Object.assign(near,{x:840,y:300,mode:'guard',augment:'shaolin',hair:2});
+  // With cards equipped only Tang's evade enters stealth.
+  Object.assign(match.players[2],{x:900,y:300,mode:'guard',target:near,
+    augment:'tang',cards:['T01','T04','T07','T10','T14','TU1']});
   const pages = [runner,opponent,phone,wall];
   await Promise.all(pages.map(p=>p.waitForFunction(()=>frame.players.some(p=>p.id===3 && p.x===900))));
   await runner.locator('[data-mode=evade]').tap();

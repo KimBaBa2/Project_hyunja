@@ -1,0 +1,135 @@
+Shader "Hyunja/Arena Sage"
+{
+    Properties
+    {
+        [PerRendererData] _MainTex("Body", 2D) = "white" {}
+        _Hair("Hair", 2D) = "black" {}
+        _HasHair("Use hair", Float) = 0
+        _Flash("Hit flash", Float) = 0
+        _Sun("Key direction and depth", Vector) = (-0.65,0.76,0.32,0)
+        _Bounce("Maximum reflected light", Range(0,1)) = 0.42
+        [HideInInspector] _Color("Tint", Color) = (1,1,1,1)
+        [HideInInspector] _RendererColor("Renderer color", Color) = (1,1,1,1)
+    }
+    SubShader
+    {
+        Tags { "Queue"="Transparent" "RenderType"="Transparent" "RenderPipeline"="UniversalPipeline" }
+        ZWrite Off
+        Cull Off
+
+        Pass
+        {
+            Name "Sage"
+            Tags { "LightMode"="Universal2D" }
+            Blend SrcAlpha OneMinusSrcAlpha, One OneMinusSrcAlpha
+            HLSLPROGRAM
+            #pragma vertex Vert
+            #pragma fragment Frag
+            #pragma multi_compile_instancing
+            #pragma multi_compile USE_SHAPE_LIGHT_TYPE_0 __
+            #pragma multi_compile USE_SHAPE_LIGHT_TYPE_1 __
+            #include "Packages/com.unity.render-pipelines.universal/Shaders/2D/Include/Core2D.hlsl"
+            #include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Color.hlsl"
+            #include "Packages/com.unity.render-pipelines.universal/Shaders/2D/Include/ShapeLightTextures.hlsl"
+
+            struct Attributes { COMMON_2D_INPUTS half4 color : COLOR; };
+            struct Varyings { COMMON_2D_LIT_OUTPUTS half opacity : TEXCOORD2; };
+            TEXTURE2D(_MainTex); SAMPLER(sampler_MainTex);
+            TEXTURE2D(_Hair); SAMPLER(sampler_Hair);
+            CBUFFER_START(UnityPerMaterial)
+                float4 _Sun;
+                float _HasHair, _Flash, _Bounce;
+            CBUFFER_END
+
+            Varyings Vert(Attributes v)
+            {
+                UNITY_SETUP_INSTANCE_ID(v);
+                Varyings o = (Varyings)0;
+                UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
+                o.positionCS = TransformObjectToHClip(v.positionOS);
+                o.uv = v.uv;
+                o.lightingUV = ComputeScreenPos(o.positionCS).xy / o.positionCS.w;
+                o.opacity = v.color.a * unity_SpriteColor.a;
+                return o;
+            }
+
+            half4 Frag(Varyings i) : SV_Target
+            {
+                UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
+                half4 ink = SAMPLE_TEXTURE2D(_MainTex, sampler_MainTex, i.uv);
+                if (_HasHair > .5)
+                {
+                    half4 hair = SAMPLE_TEXTURE2D(_Hair, sampler_Hair, i.uv);
+                    ink.rgb = lerp(ink.rgb, hair.rgb, hair.a);
+                    ink.a += hair.a * (1 - ink.a);
+                }
+                clip(ink.a - .001);
+                // Every sheet has six equal cells. Keep the light fixed as the pose changes.
+                half2 cell = half2(frac(i.uv.x * 6), i.uv.y);
+                half shade = saturate(.52 - dot((cell - half2(.53,.48))*1.45, _Sun.xy));
+                half3 color = ink.rgb * (1 - shade * _Sun.z * half3(1.12,1,.68));
+                #if USE_SHAPE_LIGHT_TYPE_0
+                    color *= SAMPLE_SHAPE_LIGHT_TEXTURE(0, i.lightingUV).rgb;
+                #endif
+                #if USE_SHAPE_LIGHT_TYPE_1
+                    // Clamp the summed additive light without whitening dense groups or black ink.
+                    half3 light = SAMPLE_SHAPE_LIGHT_TEXTURE(1, i.lightingUV).rgb;
+                    half peak = max(light.r, max(light.g, light.b));
+                    half amount = min(peak, _Bounce) * saturate(dot(ink.rgb, half3(1,1,1)) * 3);
+                    half3 hue = light / max(.001, peak);
+                    color = lerp(color, hue, amount) + hue * amount * .28;
+                #endif
+                if (_Flash > .5) color = lerp(ink.rgb, half3(1, .98, .94), .82);
+                // IMGUI presents the sampled RenderTexture directly to the display.
+                #ifndef UNITY_COLORSPACE_GAMMA
+                    color = LinearToSRGB(saturate(color));
+                #endif
+                return half4(color, ink.a * i.opacity);
+            }
+            ENDHLSL
+        }
+
+        // Only Graphics.Blit may run these passes. Untagged passes also draw on sprites.
+        // The transparent camera accumulates premultiplied RGB. IMGUI applies alpha itself.
+        Pass
+        {
+            Name "StraightAlpha"
+            Tags { "LightMode"="HyunjaStraightAlpha" }
+            ZTest Always
+            CGPROGRAM
+            #pragma vertex vert_img
+            #pragma fragment StraightAlpha
+            #include "UnityCG.cginc"
+            sampler2D _MainTex;
+            half4 StraightAlpha(v2f_img i) : SV_Target
+            {
+                half4 c = tex2D(_MainTex, i.uv);
+                return half4(c.rgb / max(c.a, .001), c.a);
+            }
+            ENDCG
+        }
+
+        // Cache this small soft footprint once, then draw it below the warning markers.
+        Pass
+        {
+            Name "Footprint"
+            Tags { "LightMode"="HyunjaFootprint" }
+            ZTest Always
+            CGPROGRAM
+            #pragma vertex vert_img
+            #pragma fragment Footprint
+            #include "UnityCG.cginc"
+            float4 _Cast;
+            half4 Footprint(v2f_img i) : SV_Target
+            {
+                float2 p = (i.uv - .5) * float2(1.25, .48);
+                float2 heel = p / float2(.28, .076);
+                float2 cast = (p - _Cast.xy) / float2(.36, .115);
+                float contact = 1 - smoothstep(.05, 1, dot(heel,heel));
+                float penumbra = 1 - smoothstep(0, 1, dot(cast,cast));
+                return half4(.026, .047, .095, _Cast.z * (.77 * contact + .52 * penumbra));
+            }
+            ENDCG
+        }
+    }
+}

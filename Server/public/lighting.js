@@ -1,0 +1,243 @@
+'use strict';
+
+// Values are relative to the displayed 32 px cell, not the camera zoom.
+const daylight = {
+  shade: 0.17, contact: 0.33, cast: 0.19, length: 0.12, reflection: 0.62,
+  colours: [[255,135,61], [255,207,88], [95,229,187]]
+};
+const fire = 0, gold = 1, mint = 2;
+const directions = 8, levels = 6, columns = 5, cell = 32, strip = 6 * cell;
+const tau = Math.PI * 2;
+// Compact phone snapshots carry a cue's start but omit its end. Use the
+// server's durations in ticks, and always respect an earlier removal.
+const cueTicks = {HU1:8,HU2:24,HU3:12,SU1:60,SU2:120,SU3:60,TU1:24,TU2:60,TU3:12};
+const cueEnd = cue => cue.until ?? cue.start + cueTicks[cue.kind];
+
+function surface(width, height) {
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  return canvas;
+}
+
+function footShadow() {
+  const canvas = surface(96, 32);
+  const ctx = canvas.getContext('2d');
+  function ellipse(x, y, rx, ry, alpha) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(rx, ry);
+    const ramp = ctx.createRadialGradient(0,0,0,0,0,1);
+    ramp.addColorStop(0, '#283951');
+    ramp.addColorStop(0.45, '#344660c0');
+    ramp.addColorStop(1, '#34466000');
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = ramp;
+    ctx.fillRect(-1,-1,2,2);
+    ctx.restore();
+  }
+  ellipse(48 + 96*daylight.length, 18, 31, 8, daylight.cast);
+  ellipse(48, 16, 24, 6, daylight.contact);
+  return canvas;
+}
+
+// Composite the approved body and optional hair once. Quantized light directions
+// and strengths keep each fighter to one draw, including while translucent.
+function lightSheet(body, hair) {
+  const variants = 1 + daylight.colours.length * directions * levels;
+  const source = surface(strip,cell).getContext('2d',{willReadFrequently:true});
+  source.drawImage(body,0,0);
+  if (hair) source.drawImage(hair,0,0);
+  const pixels = source.getImageData(0,0,strip,cell).data;
+  const canvas = surface(columns * strip, Math.ceil(variants/columns) * cell);
+  const ctx = canvas.getContext('2d');
+  const atlas = ctx.createImageData(canvas.width,canvas.height);
+  const out = atlas.data;
+  const vectors = Array.from({length:directions}, (_,i) => [Math.cos(i*tau/directions), Math.sin(i*tau/directions)]);
+  for (let i = 0; i < pixels.length; i += 4) {
+    if (!pixels[i+3]) continue;
+    const x = (i/4) % strip, y = Math.floor(i/4/strip);
+    const nx = (x % cell - 16.5)/9, ny = (y - 16)/13;
+    // Upper left skylight, slightly cooler on the shaded side. Keep the eyes black.
+    const shade = Math.max(0, Math.min(1, 0.39 + nx*0.48 + ny*0.4)) * daylight.shade;
+    const r = pixels[i]   * (1.03 - shade*1.30);
+    const g = pixels[i+1] * (1.02 - shade*1.06);
+    const b = pixels[i+2] * (1.01 - shade*0.57);
+    const base = 4*(y*canvas.width+x);
+    out[base] = r;
+    out[base+1] = g;
+    out[base+2] = b;
+    out[base+3] = pixels[i+3];
+    const weight = daylight.reflection * Math.min(1, (r+g+b)/340);
+    for (let d = 0; d < directions; d++) {
+      const [vx,vy] = vectors[d];
+      const facing = Math.min(1, Math.max(0, 0.42 + nx*vx*0.73 + ny*vy*0.65));
+      for (let c = 0; c < daylight.colours.length; c++) {
+        const rgb = daylight.colours[c];
+        for (let level = 1; level <= levels; level++) {
+          const n = (c*directions+d)*levels+level;
+          const k = base + 4*((n%columns)*strip + Math.floor(n/columns)*cell*canvas.width);
+          const t = weight*facing*level/levels;
+          out[k] = r + (rgb[0]*1.17-r)*t;
+          out[k+1] = g + (rgb[1]*1.17-g)*t;
+          out[k+2] = b + (rgb[2]*1.17-b)*t;
+          out[k+3] = pixels[i+3];
+        }
+      }
+    }
+  }
+  ctx.putImageData(atlas,0,0);
+  return canvas;
+}
+
+class ArenaLighting {
+  constructor() {
+    this.shadow = footShadow();
+    this.sheets = new Map();
+    this.frames = new Set();
+    this.lights = [];
+    this.sprays = new Map();
+    this.finish = [];
+  }
+
+  reset() {
+    this.sprays.clear();
+    this.finish.length = this.lights.length = 0;
+  }
+
+  snapshot(previous, state) {
+    if (state.phase !== 'battle') {
+      this.reset();
+      return;
+    }
+    // Keep only visible casters. A spray spans four ticks, so receiving its
+    // second snapshot must not relight it or outlive the current phone view.
+    const visible = new Map();
+    for (const p of state.players) {
+      if (p.spraying && p.hp) visible.set(p.id,this.sprays.get(p.id) ?? state.tick);
+    }
+    this.sprays = visible;
+    if (!previous || previous.phase !== 'battle' || previous.tick >= state.tick ||
+        previous.watching !== state.watching || previous.selfId !== state.selfId) return;
+    this.finish = this.finish.filter(c => state.tick < c.until+3);
+    // HU1 and TU3 resolve on the tick when their warning disappears. Remember
+    // the last warning position, never the new position of a hidden caster.
+    for (const cue of previous.cues || []) {
+      if (cue.kind !== 'HU1' && cue.kind !== 'TU3') continue;
+      const until = cueEnd(cue);
+      if (previous.tick >= until || state.tick < until || state.tick >= until+3) continue;
+      const owner = cue.kind === 'TU3' && previous.players.find(p => p.id === cue.owner);
+      this.finish.push({...cue,until,x:owner ? owner.x : cue.x,y:owner ? owner.y : cue.y});
+    }
+  }
+
+  ground(ctx, players, positions, r) {
+    ctx.save();
+    for (const p of players) {
+      const {x,y} = positions.get(p.id);
+      ctx.globalAlpha = (p.hidden ?? (p.mode === 'evade')) ? 0.45 : 1;
+      ctx.drawImage(this.shadow, x-r+r/16, y+r*(0.875-1/3), r*2, r*2/3);
+    }
+    ctx.restore();
+  }
+
+  // Lights use arena units. Keep the strongest contribution per sprite so a
+  // pile-up cannot turn the fighters white or imitate a hit flash.
+  add(colour,x,y,radius,power) {
+    if (power > 0.05 && radius > 0)
+      this.lights.push({colour,x,y,inv:1/(radius*radius),power});
+  }
+
+  ultimate(cue, world, tick, finished = false) {
+    const {kind,start} = cue;
+    const until = cueEnd(cue);
+    const t = (tick-start)/(until-start);
+    if (t < 0) return;
+    const {x,y} = (!finished && world.get(cue.owner)) || cue;
+    if (kind === 'HU1' || kind === 'TU3') {
+      const peak = tick - until;
+      if (peak >= 3) return;
+      const power = peak < 0 ? 0.12 + 0.25*t : 1 - peak/3;
+      if (kind === 'TU3') {
+        this.add(mint,x,y,144,power);
+      } else {
+        const a = cue.angle*Math.PI/180;
+        const length = peak < 0 ? t*162 : 162;
+        for (let k=0; k<=3; k++) {
+          const d=length*k/3;
+          this.add(fire,cue.x+Math.cos(a)*d,cue.y+Math.sin(a)*d,52,power);
+        }
+      }
+      return;
+    }
+    if (t >= 1) return;
+    const glow = (0.44 + 0.56*(1-t)**6)*Math.min(1,(until-tick)/3);
+    switch (kind) {
+      case 'HU2': {
+        const target = world.get(cue.target);
+        if (target) this.add(fire,target.x+18*Math.cos(t*tau*3),target.y+18*Math.sin(t*tau*3),61,0.92);
+        break;
+      }
+      case 'HU3': this.add(fire,x,y,108,0.96*(1-t*t)); break;
+      case 'SU1': this.add(gold,x,y,48,glow); break;
+      case 'SU2': this.add(gold,x,y,44,glow*(0.86+0.14*Math.cos(t*tau*3))); break;
+      case 'TU1': this.add(mint,x,y,144-90*t,0.85*(1-t**4)); break;
+      case 'TU2': this.add(mint,x,y,172.8,glow*0.86); break;
+      // SU3 follows its actual wall, which may disappear before the cue ends.
+    }
+  }
+
+  prepare(state,world,tick) {
+    this.lights.length = 0;
+    if (state.phase !== 'battle') return;
+    for (const c of state.cues || []) this.ultimate(c,world,tick);
+    for (const c of this.finish) this.ultimate(c,world,tick,true);
+    for (const w of state.walls || []) {
+      // A compact wall has only its position and is removed by the next snapshot.
+      const remaining = w.until == null ? 3 : w.until - tick;
+      if (remaining <= 0) continue;
+      for (let i=0; i<8; i++) {
+        const a = tau*i/8;
+        this.add(gold,w.x+Math.cos(a)*72,w.y+Math.sin(a)*72,50,0.74*Math.min(1,remaining/3));
+      }
+    }
+  }
+
+  // Do this in the lobby when possible. A late join can draw immediately
+  // through the same cache, even before the browser runs its idle callbacks.
+  warm(body,hair) {
+    if (this.sheets.has(hair || body)) return;
+    const build = () => this.sheet(body,hair);
+    if (window.requestIdleCallback) window.requestIdleCallback(build,{timeout:1200});
+    else setTimeout(build,0);
+  }
+
+  sheet(body,hair) {
+    const key = hair || body;
+    let sheet = this.sheets.get(key);
+    if (!sheet) {
+      sheet = lightSheet(body,hair);
+      this.sheets.set(key,sheet);
+      this.frames.add(sheet);
+    }
+    return sheet;
+  }
+
+  sprite(ctx,body,hair,pose,at,x,y,size,hit) {
+    const sheet = this.sheet(body,hair);
+    let strength = 0, best;
+    if (!hit) for (const light of this.lights) {
+      const dx = light.x - at.x, dy = light.y - at.y;
+      const power = light.power * (1-(dx*dx+dy*dy)*light.inv);
+      if (power > strength) { strength = power; best = light; }
+    }
+    const level = Math.round(strength*levels);
+    let n = 0;
+    if (level) {
+      const angle = Math.atan2(best.y-at.y,best.x-at.x);
+      const d = (directions+Math.round(angle*directions/tau))%directions;
+      n = (best.colour*directions+d)*levels+level;
+    }
+    ctx.drawImage(sheet,(n%columns)*strip+pose*cell,Math.floor(n/columns)*cell,cell,cell,x,y,size,size);
+  }
+}

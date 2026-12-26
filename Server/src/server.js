@@ -20,6 +20,7 @@ const pages = new Map([
   ['/thrust.png', ['thrust.png', 'image/png']],
   ['/attack.png', ['attack.png', 'image/png']],
   ['/app.js', ['app.js', 'text/javascript']],
+  ['/lighting.js', ['lighting.js', 'text/javascript']],
   ['/frame.js', ['frame.js', 'text/javascript']],
   ['/style.css', ['style.css', 'text/css']]
 ].map(([route, [file, mime]]) => {
@@ -93,7 +94,7 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
     const entry = req.url === (screen ? '/' : path);
     let asset;
     if (entry) asset = pages.get(screen ? '/wall' : '/phone');
-    else if (req.url === '/style.css' || req.url === '/app.js' || req.url === '/frame.js' ||
+    else if (req.url === '/style.css' || req.url === '/app.js' || req.url === '/frame.js' || req.url === '/lighting.js' ||
              req.url === '/Abata_run_sorim_1.png' || req.url === '/Hair_run_sorim_2_2.png' ||
              req.url === '/sage.png' || req.url === '/attack.png' || req.url === '/foot-dust.png' ||
              req.url === '/thrust.png' || req.url === '/BG.webp') asset = pages.get(req.url);

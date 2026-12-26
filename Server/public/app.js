@@ -6,14 +6,24 @@ const names = {attack:'공격', guard:'수비', evade:'회피'};
 const colors = {attack:'#ff9776', guard:'#59e3ba', evade:'#95c7ff'};
 const canvas = $('map');
 const ctx = canvas.getContext('2d');
+const lighting = new ArenaLighting();
 const background = new Image();
 background.onload = draw;
 background.src = '/BG.webp';
 const sage = new Image();
-sage.onload = draw;
+sage.onload = () => {
+  lighting.warm(sage);
+  draw();
+};
 sage.src = '/sage.png';
 const sorim = new Image(), hair2 = new Image();
-sorim.onload = hair2.onload = draw;
+sorim.onload = hair2.onload = () => {
+  if (sorim.complete && sorim.naturalWidth) {
+    lighting.warm(sorim);
+    if (hair2.complete && hair2.naturalWidth) lighting.warm(sorim,hair2);
+  }
+  draw();
+};
 sorim.src = '/Abata_run_sorim_1.png';
 hair2.src = '/Hair_run_sorim_2_2.png';
 
@@ -266,6 +276,7 @@ function shakeStrength(damage) {
 }
 
 function resetEffects() {
+  lighting.reset();
   slashes.length = 0;
   impacts.clear();
   shake = null;
@@ -340,6 +351,17 @@ function drawThrust(s, ox, oy, scale, now, crowded) {
   const length = fist.reach * scale * Math.min(1, age / fist.travel);
   const height = fist.width * scale * 128 / 90;
   const index = Math.max(0, Math.floor((age - fist.travel) * 16 / fist.fade));
+  if (frame.phase === 'battle') {
+    const angle = s.angle*Math.PI/180;
+    const power = 0.86*Math.min(1,(fist.travel+fist.fade-age)/fist.fade);
+    const radius = fist.width/2 + 22;
+    const distance = length/scale;
+    const samples = Math.max(1,Math.ceil(distance/radius));
+    for (let i=1; i<=samples; i++) {
+      const d = distance*i/samples;
+      lighting.add(gold,s.x+Math.cos(angle)*d,s.y+Math.sin(angle)*d,radius,power);
+    }
+  }
   ctx.save();
   ctx.translate(ox + s.x * scale, oy + s.y * scale);
   ctx.rotate((s.angle + 180) * Math.PI / 180);
@@ -386,6 +408,13 @@ function drawSwings(ox, oy, scale, now, crowded) {
     }
     if (!cell) continue;
     const index = Math.floor(progress * (attack.naturalWidth / cell));
+    if (frame.phase === 'battle') {
+      // The first frames sweep from the lower right towards the top of the arc.
+      const reach = slash.reach || rules.reach;
+      const angle = slash.angle + 0.93 - Math.min(1,progress*4)*1.42;
+      lighting.add(fire,slash.x+Math.cos(angle)*reach*0.68,slash.y+Math.sin(angle)*reach*0.68,
+        reach*1.07,0.9*Math.min(1,(1-progress)*1.6));
+    }
     ctx.save();
     ctx.translate(ox + slash.x * scale, oy + slash.y * scale);
     ctx.rotate(slash.angle);
@@ -602,12 +631,20 @@ function draw() {
     ctx.fillStyle = '#0b152733';
     ctx.fillRect(ox, y, width, height);
   }
+  const positions = new Map([...world].map(([id, p]) => [id, {x:ox + p.x*scale, y:oy + p.y*scale}]));
+  const living = frame.players.filter(p => p.hp);
+  // In a close fight the two extra lines below each fighter cover other zones.
+  const crowded = living.length > (wall ? 16 : 6) || (frame.hazards.length>0 &&
+    living.some((p,i)=>living.some((q,j)=>i<j && Math.abs(p.x-q.x)*scale<86 && Math.abs(p.y-q.y)*scale<58)));
+  const r = crowded ? 10 : wall ? Math.min(20,Math.max(12,scale * 23)) : Math.min(18, Math.max(10, scale * 18));
+  const tick = frame.tick + (now-tickArrived)/rules.tickMs;
+  lighting.ground(ctx,living,positions,r);
+  lighting.prepare(frame,world,tick);
   for(const group of [frame.walls,frame.images])for(const v of group||[]){
     ctx.beginPath();
     ctx.arc(ox+v.x*scale,oy+v.y*scale,(group===frame.walls?72:12)*scale,0,2*Math.PI);
     ctx.strokeStyle=group===frame.walls?'#ffd380':'#ff86ab';ctx.lineWidth=3;ctx.stroke();
   }
-  const positions = new Map([...world].map(([id, p]) => [id, {x:ox + p.x*scale, y:oy + p.y*scale}]));
   for(const cue of frame.cues||[]){
     ctx.save();
     const center=positions.get(cue.owner)||{x:ox+cue.x*scale,y:oy+cue.y*scale};
@@ -629,11 +666,6 @@ function draw() {
     }
     ctx.restore();
   }
-  const living = frame.players.filter(p => p.hp);
-  // In a close fight the two extra lines below each fighter cover other zones.
-  const crowded = living.length > (wall ? 16 : 6) || (frame.hazards.length>0 &&
-    living.some((p,i)=>living.some((q,j)=>i<j && Math.abs(p.x-q.x)*scale<86 && Math.abs(p.y-q.y)*scale<58)));
-  const r = crowded ? 10 : wall ? Math.min(20,Math.max(12,scale * 23)) : Math.min(18, Math.max(10, scale * 18));
   for (const p of frame.players) {
     if (!p.hp || (p.aim < 0 && !p.spraying)) continue;
     const option = p.reach?p:augments.get(p.augment);
@@ -648,6 +680,11 @@ function draw() {
       ctx.fillStyle = '#a43e0e';
       ctx.fillRect(0,-1,option.reach*scale,2);
     } else {
+      if (frame.phase === 'battle' && p.spraying) {
+        const at = world.get(p.id);
+        const age = tick-lighting.sprays.get(p.id);
+        lighting.add(mint,at.x,at.y,option.reach,0.83*(1-age/4));
+      }
       ctx.beginPath();
       ctx.arc(0,0,option.reach*scale,0,2*Math.PI);
       ctx.strokeStyle = crowded ? '#0575478c' : '#057547';
@@ -696,16 +733,14 @@ function draw() {
     }
     ctx.save();
     if (!impact && (p.hidden??(p.mode === 'evade'))) ctx.globalAlpha = 0.45;
-    const body = p.augment === 'shaolin' && sorim.naturalWidth ? sorim : sage;
-    if (body.naturalWidth) {
+    const body = p.augment === 'shaolin' && sorim.complete && sorim.naturalWidth ? sorim : sage;
+    if (body.complete && body.naturalWidth) {
       ctx.imageSmoothingEnabled = false;
       const size = Math.round(r * 2);
       if (impact) ctx.filter = 'brightness(3) saturate(0.4)';
-      const sx = (impact?.pose ?? p.walkFrame ?? 0) * 32;
-      const dx = Math.round(x-r), dy = Math.round(y-r);
-      ctx.drawImage(body, sx, 0, 32, 32, dx, dy, size, size);
-      if (body === sorim && p.hair === 2 && hair2.naturalWidth)
-        ctx.drawImage(hair2, sx, 0, 32, 32, dx, dy, size, size);
+      const hair = body === sorim && p.hair === 2 && hair2.complete && hair2.naturalWidth ? hair2 : null;
+      lighting.sprite(ctx, body, hair, impact?.pose ?? p.walkFrame ?? 0, world.get(p.id),
+        Math.round(x-r), Math.round(y-r), size, impact);
       if (impact) ctx.filter = 'none';
     } else {
       ctx.beginPath(); ctx.arc(x,y,r,0,2*Math.PI); ctx.fillStyle = impact ? '#fff' : color; ctx.fill();
@@ -807,7 +842,7 @@ function draw() {
   }
   const moving = frame.players.some(p => world.get(p.id).x !== p.x || world.get(p.id).y !== p.y);
   const effects = frame.hazards.length && performance.now()-arrived<100;
-  if ((moving || dust.length || swingWarning || effects || slashes.length || impacts.size || shake) && !animation) {
+  if ((moving || dust.length || swingWarning || effects || slashes.length || impacts.size || shake || lighting.lights.length) && !animation) {
     animation = requestAnimationFrame(() => {
       animation = 0;
       draw();
@@ -980,6 +1015,7 @@ function update(state) {
   // A finished round can keep broadcasting the same tick. Never restart its tail.
   if (previous?.tick !== state.tick) tickArrived = arrived;
   updateEffects(state, arrived);
+  lighting.snapshot(previous,state);
   frame = state;
   const lobby = state.phase === 'waiting' || state.phase === 'countdown';
   if (credits.open && state.phase !== 'waiting') credits.close();

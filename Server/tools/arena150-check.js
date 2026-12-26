@@ -131,10 +131,12 @@ async function run(game,browser) {
   assert.equal((await extra.send({type:'choose',mode:'guard',seq:1})).status,'invalid');
   console.log('150 registered, 151st spectating, countdown',countdownMs,'ms');
 
-  const started = await wall.until(m=>m.phase==='battle',82000);
+  const setupMs = (rules.selectionRounds * rules.selectionSeconds + rules.customSeconds) * 1000;
+  const started = await wall.until(m=>m.phase==='battle',setupMs+12000);
   const battleStart = elapsed();
   const selectionMs = battleStart-selectionStart;
-  assert.ok(selectionMs>=69800 && selectionMs<71500);
+  assert.ok(selectionMs>=setupMs-200 && selectionMs<setupMs+1500,
+    'selection and appearance: '+selectionMs+'ms, expected '+setupMs+'ms');
   assert.ok(started.players.every(p=>p.augment));
   async function touch(p) {
     const times=[];

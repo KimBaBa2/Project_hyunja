@@ -105,6 +105,9 @@ namespace Hyunja
         static readonly Color Dim = new Color32(164, 184, 207, 255);
 
         ArenaFeed feed;
+        ArenaLighting lighting;
+        bool compact;
+        double nextPoseChange;
         Welcome room;
         BattleState state;
         Texture2D qr, sage, sorim, hair2, attack, dustSheet, thrust, background;
@@ -119,7 +122,8 @@ namespace Hyunja
         readonly Dictionary<int, (Fighter pose, double until)> impacts = new();
         readonly List<Rect> occupied = new();
         double receivedAt;
-        GUIStyle text;
+        GUIStyle text, numberStyle;
+        readonly Dictionary<int,(GUIContent label, float width)> numbers = new();
         Font font;
         bool connected;
         bool previousRunInBackground;
@@ -156,6 +160,7 @@ namespace Hyunja
             sage = LoadSheet("Sage.png");
             sorim = LoadSheet("Abata_run_sorim_1.png");
             hair2 = LoadSheet("Hair_run_sorim_2_2.png");
+            lighting = new ArenaLighting(transform, sage, sorim, hair2);
             attack = LoadSheet("Attack.png");
             dustSheet = LoadSheet("FootDust.png");
             thrust = LoadSheet("Thrust.png");
@@ -167,6 +172,8 @@ namespace Hyunja
         {
             feed?.Dispose();
             feed = null;
+            lighting?.Dispose();
+            lighting = null;
             if (background) Destroy(background);
             if (sage) Destroy(sage);
             if (sorim) Destroy(sorim);
@@ -181,6 +188,8 @@ namespace Hyunja
             if (qr) Destroy(qr);
             if (font) Destroy(font);
             text = null;
+            numberStyle = null;
+            numbers.Clear();
             state = null;
             room = null;
             connected = false;
@@ -198,9 +207,15 @@ namespace Hyunja
                 if (now - dust[i].start >= DustSeconds) dust.RemoveAt(i);
 
             connected = feed.Read(out string greeting, out string frame);
-            if (!connected) return;
+            if (!connected)
+            {
+                lighting.Reset();
+                return;
+            }
             if (greeting != null)
             {
+                lighting.Reset();
+                numbers.Clear();
                 state = null;
                 dust.Clear();
                 slashes.Clear();
@@ -216,10 +231,39 @@ namespace Hyunja
             {
                 var next = JsonUtility.FromJson<BattleState>(frame);
                 UpdateDust(next, now);
+                lighting.Snapshot(state, next, fighters);
                 UpdateEffects(next, now);
                 state = next;
                 arrived = now;
+                compact = CompactLabels();
             }
+            if (state == null || room == null || state.phase == "waiting" || state.phase == "countdown")
+                return;
+            // Populate the camera before URP renders. IMGUI draws its texture later in this frame.
+            // Poses change on snapshots and when a hit stop ends. Lights still animate between ticks.
+            bool updateBodies = frame != null || now >= nextPoseChange;
+            lighting.Begin(updateBodies);
+            if (updateBodies)
+            {
+                nextPoseChange = double.PositiveInfinity;
+                foreach (var p in state.players)
+                {
+                    bool hit = impacts.TryGetValue(p.id, out var impact) && now < impact.until;
+                    if (hit) nextPoseChange = Math.Min(nextPoseChange, impact.until);
+                    if (p.hp <= 0 && !hit) continue;
+                    var pose = hit ? impact.pose : p;
+                    lighting.Body(p, pose, Position(pose), compact ? 10 : 19, hit);
+                }
+            }
+            if (state.phase == "battle")
+            {
+                float tick = state.tick + (float)((now - receivedAt) * 1000 / room.rules.tickMs);
+                lighting.Combat(state, fighters, fist, tick);
+                foreach (var slash in slashes)
+                    lighting.Blade(slash.center, slash.angle, slash.reach > 0 ? slash.reach : room.rules.reach,
+                        (float)((now - slash.start) / SlashSeconds));
+            }
+            lighting.HideUnused();
         }
 
         void UpdateDust(BattleState next, double now)
@@ -357,9 +401,9 @@ namespace Hyunja
 
         static void Box(float x, float y, float w, float h, Color color)
         {
-            GUI.color = color;
-            GUI.DrawTexture(new Rect(x, y, w, h), Texture2D.whiteTexture);
-            GUI.color = Color.white;
+            // Avoid changing global GUI state twice per bar in the crowded view.
+            GUI.DrawTexture(new Rect(x, y, w, h), Texture2D.whiteTexture,
+                ScaleMode.StretchToFill, true, 0, color, 0, 0);
         }
 
         void Label(float x, float y, float width, string value, int size, Color color,
@@ -590,6 +634,24 @@ namespace Hyunja
             GUI.matrix = matrix;
         }
 
+        // The 150-player view uses the same short tags for the whole round.
+        void DrawNumber(int id, float center, float y)
+        {
+            if (numberStyle == null)
+            {
+                numberStyle = new GUIStyle(text) { fontSize = 10, alignment = TextAnchor.MiddleCenter };
+                numberStyle.normal.textColor = Color.white;
+            }
+            if (!numbers.TryGetValue(id, out var tag))
+            {
+                var label = new GUIContent($"#{id}");
+                tag = (label, Mathf.Min(60, numberStyle.CalcSize(label).x + 6));
+                numbers.Add(id, tag);
+            }
+            Box(center - tag.width/2, y+5, tag.width, 14, new Color32(8, 19, 36, 220));
+            numberStyle.Draw(new Rect(center-30, y, 60, 24), tag.label, false, false, false, false);
+        }
+
         void BattleText(float x, float y, float width, string value, int size, Color color)
         {
             text.fontSize = size;
@@ -698,7 +760,8 @@ namespace Hyunja
             GUI.DrawTexture(new Rect(68, 215, 960, 600), background, ScaleMode.ScaleToFit);
             GUI.color = Color.white;
 
-            bool crowded = CompactLabels();
+            bool crowded = compact;
+            lighting.DrawShadows();
             if (state.alive <= 16 && state.hazards != null)
             {
                 foreach (var hazard in state.hazards)
@@ -749,6 +812,7 @@ namespace Hyunja
             DrawHazards();
             DrawDust(crowded ? 10 : 19);
             DrawSwings(crowded);
+            lighting.DrawBodies();
             occupied.Clear();
             if (!crowded)
             {
@@ -774,15 +838,7 @@ namespace Hyunja
                 {
                     GUI.DrawTexture(new Rect(x-r-3, y-r-3, 2*r+6, 2*r+6), Texture2D.whiteTexture,
                         ScaleMode.StretchToFill, true, 0, Color.white, 2, 4);
-                    GUI.color = new Color(2.8f, 2.5f, 2.2f, 1f);
                 }
-                if (!struck && p.hidden) GUI.color = new Color(1f, 1f, 1f, .45f);
-                var bounds = new Rect(x-r, y-r, 2*r, 2*r);
-                var uv = new Rect(pose.walkFrame / 6f, 0, 1f / 6f, 1);
-                bool isSorim = p.augment == "shaolin";
-                GUI.DrawTextureWithTexCoords(bounds, isSorim ? sorim : sage, uv);
-                if (isSorim && p.hair == 2) GUI.DrawTextureWithTexCoords(bounds, hair2, uv);
-                GUI.color = Color.white;
                 if (p.hp <= 0) continue;
                 if (p.stunUntil > state.tick)
                 {
@@ -796,7 +852,7 @@ namespace Hyunja
                 Box(x-r-5, y-r-11, 2*r+10, 7, Navy);
                 Box(x-r-4, y-r-10, (2*r+8)*p.hp / (float)room.rules.maxHp, 5, color);
                 if (crowded)
-                    BattleText(x-30, y-r-33, 60, $"#{p.id}", 10, Color.white);
+                    DrawNumber(p.id, x, y-r-33);
                 else
                     FighterLabel(p, x, y, mode, color);
             }

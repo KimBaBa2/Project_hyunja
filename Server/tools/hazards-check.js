@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {mkdir} from 'node:fs/promises';
 import {chromium} from 'playwright-core';
 import {serve} from '../src/server.js';
-import {Match} from '../src/match.js';
+import {Match,RULES} from '../src/match.js';
 import {peer,ticket} from './peer.js';
 
 const dir='../Logs/hazards/';
@@ -47,7 +47,9 @@ try {
     Object.assign(p,{x:[400,460,860][i],y:300});
   }
   assert.equal(match.choose(c,{type:'choose',mode:'guard',seq:1}),'applied');
-  await wall.waitForFunction(()=>frame?.tick>0,undefined,{timeout:82000});
+  const setup=RULES.selectionRounds*RULES.selectionSeconds+RULES.customSeconds;
+  await wall.waitForFunction(()=>frame?.tick>0,undefined,{timeout:(setup+5)*1000});
+  assert.ok([a,b].every(p=>p.augment==='tang' && p.cards.length>0));
   for (const p of [a,b]) assert.equal(match.choose(p,{type:'choose',mode:'guard',seq:1}),'applied');
   await see(()=>frame.hazards.length===2);
   const pair=await same(()=>frame.hazards);
@@ -60,7 +62,9 @@ try {
   await capture(left,'in-flight');
   await see(()=>frame.hits.filter(h=>h.kind==='sword').length===2);
   const strikes=await same(()=>frame.hits.filter(h=>h.kind==='sword'));
-  assert.deepEqual(strikes.map(h=>h.damage),[6,6]);
+  // Equipped Tang guards reduce the first 15-point hit by 15%, carrying fractions.
+  const guardedSword=Math.floor(15*.85);
+  assert.deepEqual(strikes.map(h=>h.damage),[guardedSword,guardedSword]);
   assert.deepEqual(strikes.map(h=>h.to),[a.id,b.id]);
   console.log('Two guards, two simultaneous swords, reload and first impacts',strikes.map(h=>h.tick));
 
@@ -91,7 +95,7 @@ try {
   assert.equal(await left.locator('[data-mode=evade]').isDisabled(),true);
   await see(()=>frame.players.every(p=>!p.stunUntil));
   assert.equal(await left.locator('[data-mode=evade]').isEnabled(),true);
-  assert.equal(match.players.reduce((sum,p)=>sum+p.environment,0),72);
+  assert.equal(match.players.reduce((sum,p)=>sum+p.environment,0),2*guardedSword+3*20);
   assert.deepEqual(errors,[]);
   console.log('Three overlapping zones, reconnect, single hits and stun recovery',hits.map(h=>h.tick));
 } finally {
