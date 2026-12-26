@@ -10,6 +10,7 @@ const pages = new Map([
   ['/phone', ['index.html', 'text/html']],
   ['/wall', ['screen.html', 'text/html']],
   ['/sage.png', ['sage.png', 'image/png']],
+  ['/attack.png', ['attack.png', 'image/png']],
   ['/app.js', ['app.js', 'text/javascript']],
   ['/style.css', ['style.css', 'text/css']]
 ].map(([route, [file, mime]]) => [route, [readFileSync(new URL('../public/' + file, import.meta.url)), mime]]));
@@ -72,7 +73,8 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
     const entry = req.url === (screen ? '/' : path);
     let asset;
     if (entry) asset = pages.get(screen ? '/wall' : '/phone');
-    else if (req.url === '/style.css' || req.url === '/app.js' || req.url === '/sage.png') asset = pages.get(req.url);
+    else if (req.url === '/style.css' || req.url === '/app.js' ||
+             req.url === '/sage.png' || req.url === '/attack.png') asset = pages.get(req.url);
     if (!qr || req.method !== 'GET' || !asset || req.headers.host !== expectedHost) {
       res.writeHead(404).end('This match is unavailable.');
       return;

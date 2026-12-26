@@ -9,6 +9,12 @@ const ctx = canvas.getContext('2d');
 const sage = new Image();
 sage.onload = draw;
 sage.src = '/sage.png';
+const attack = new Image();
+attack.onload = draw;
+attack.src = '/attack.png';
+const slashMs = 300;
+const slashes = [];
+let animation = 0;
 const pending = new Map();
 const augments = new Map();
 let choosing = false;
@@ -133,8 +139,59 @@ if (wall) {
   });
 }
 
+// A snapshot repeats recent hits. The first view after joining or switching
+// spectators establishes a baseline, and only subsequent hits start a swing.
+function updateSlashes(state) {
+  if (!frame || state.watching !== frame.watching || state.phase !== 'battle') {
+    slashes.length = 0;
+    return;
+  }
+  const now = performance.now();
+  const previousId = frame.hits.at(-1)?.id ?? 0;
+  let fighters;
+  for (const hit of state.hits) {
+    if (!hit.from || hit.id <= previousId || hit.tick <= frame.tick) continue;
+    const age = (state.tick - hit.tick) * rules.tickMs;
+    if (age >= slashMs) continue;
+    fighters ??= new Map(state.players.map(p => [p.id,p]));
+    const from = fighters.get(hit.from), to = fighters.get(hit.to);
+    if (!from || !to) continue;
+    const dx = to.x - from.x, dy = to.y - from.y;
+    const angle = dx || dy ? Math.atan2(dy,dx) : from.id < to.id ? 0 : Math.PI;
+    slashes.push({x:(from.x + to.x)/2, y:(from.y + to.y)/2, angle, start:now-age});
+  }
+}
+
+function drawSlashes(ox, oy, scale, radius) {
+  const now = performance.now();
+  const cell = attack.naturalHeight;
+  const size = radius * 3;
+  for (let i = slashes.length - 1; i >= 0; i--) {
+    const slash = slashes[i];
+    const progress = (now - slash.start) / slashMs;
+    if (progress >= 1) {
+      slashes.splice(i,1);
+      continue;
+    }
+    if (!cell) continue;
+    const index = Math.floor(progress * (attack.naturalWidth / cell));
+    ctx.save();
+    ctx.translate(ox + slash.x * scale, oy + slash.y * scale);
+    ctx.rotate(slash.angle);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(attack, index*cell, 0, cell, cell, -size/2, -size/2, size, size);
+    ctx.restore();
+  }
+  if (slashes.length && !animation) {
+    animation = requestAnimationFrame(() => {
+      animation = 0;
+      draw();
+    });
+  }
+}
+
 function draw() {
-  if (!frame || frame.result) return;
+  if (!frame) return;
   const w = canvas.clientWidth, h = canvas.clientHeight;
   const focusId = frame.watching || me;
   const focus = wall ? null : frame.players.find(p => p.id === focusId);
@@ -194,13 +251,7 @@ function draw() {
     ctx.strokeStyle = '#476783'; ctx.stroke();
     ctx.setLineDash([]);
   }
-  for (const hit of frame.hits) {
-    const from = positions.get(hit.from), to = positions.get(hit.to);
-    if (!from || !to || frame.tick - hit.tick > 6) continue;
-    ctx.strokeStyle = '#ffd380';
-    ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.moveTo(from.x,from.y); ctx.lineTo(to.x,to.y); ctx.stroke();
-  }
+  drawSlashes(ox, oy, scale, r);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   for (const p of frame.players) {
@@ -306,6 +357,7 @@ function showRecord(state, previous) {
 }
 
 function update(state) {
+  updateSlashes(state);
   const previous = frame;
   frame = state;
   const id = state.watching || me;

@@ -56,6 +56,14 @@ try {
   assert.ok(lines[0].includes('체력 ' + (await b.locator('#hp').textContent()).split(' ')[0]));
   console.log('QR decoded, hit on all 3:', lines[1]);
   await Promise.all([capture(wall,'wall'),capture(a,'phone-a'),capture(b,'phone-b')]);
+  // The two hits in the log are an attack and a guard counter in opposite directions.
+  await Promise.all([wall,a,b].map(async page => {
+    await page.waitForFunction(() => attack.naturalWidth === 12 * attack.naturalHeight &&
+      attack.naturalHeight > 0 && slashes.length === 2 &&
+      slashes[0].angle === 0 && slashes[1].angle === Math.PI);
+    await page.waitForFunction(() => !slashes.length && !animation && frame.hits.length > 0);
+  }));
+  console.log('Attack and counter played once and expired while hit history remained');
   // Lose just the socket, then let the phone's own retry logic reconnect.
   await a.evaluate(() => ws.close());
   await see(a,'connection','다시 연결 중');

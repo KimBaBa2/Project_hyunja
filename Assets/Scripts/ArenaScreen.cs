@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
@@ -78,7 +79,10 @@ namespace Hyunja
         ArenaFeed feed;
         Welcome room;
         BattleState state;
-        Texture2D qr, sage;
+        Texture2D qr, sage, attack;
+        const float SlashSeconds = 0.3f;
+        readonly List<(Vector2 center, float angle, double start)> slashes = new();
+        readonly Dictionary<int, Vector2> fighters = new();
         GUIStyle text;
         Font font;
         bool connected;
@@ -99,13 +103,20 @@ namespace Hyunja
             root.AddComponent<ArenaScreen>();
         }
 
+        static Texture2D LoadSheet(string name)
+        {
+            var sheet = Resources.Load<TextAsset>(name);
+            var texture = new Texture2D(2, 2, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point };
+            ImageConversion.LoadImage(texture, sheet.bytes, true);
+            return texture;
+        }
+
         void OnEnable()
         {
             previousRunInBackground = Application.runInBackground;
             Application.runInBackground = true;
-            var sheet = Resources.Load<TextAsset>("Sage.png");
-            sage = new Texture2D(2, 2, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point };
-            ImageConversion.LoadImage(sage, sheet.bytes, true);
+            sage = LoadSheet("Sage.png");
+            attack = LoadSheet("Attack.png");
             feed = new ArenaFeed(new Uri("ws://127.0.0.1:8788/screen"));
             font = Font.CreateDynamicFontFromOSFont(new[] {"Malgun Gothic", "Apple SD Gothic Neo", "Arial"}, 20);
         }
@@ -115,6 +126,8 @@ namespace Hyunja
             feed?.Dispose();
             feed = null;
             if (sage) Destroy(sage);
+            if (attack) Destroy(attack);
+            slashes.Clear();
             if (qr) Destroy(qr);
             if (font) Destroy(font);
             text = null;
@@ -126,17 +139,74 @@ namespace Hyunja
 
         void Update()
         {
+            // A hidden Game view can stop repainting while snapshots keep arriving.
+            double now = Time.unscaledTimeAsDouble;
+            for (int i = slashes.Count - 1; i >= 0; i--)
+                if (now - slashes[i].start >= SlashSeconds) slashes.RemoveAt(i);
+
             connected = feed.Read(out string greeting, out string frame);
             if (!connected) return;
             if (greeting != null)
             {
                 state = null;
+                slashes.Clear();
                 room = JsonUtility.FromJson<Welcome>(greeting);
                 if (qr) Destroy(qr);
                 qr = new Texture2D(2, 2, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point };
                 ImageConversion.LoadImage(qr, Convert.FromBase64String(room.qr), true);
             }
-            if (frame != null) state = JsonUtility.FromJson<BattleState>(frame);
+            if (frame != null)
+            {
+                var next = JsonUtility.FromJson<BattleState>(frame);
+                UpdateSlashes(next);
+                state = next;
+            }
+        }
+
+        void UpdateSlashes(BattleState next)
+        {
+            // The first snapshot after a welcome includes history from before we connected.
+            if (state == null || next.phase != "battle")
+            {
+                slashes.Clear();
+                return;
+            }
+            int previousId = state.hits.Length == 0 ? 0 : state.hits[^1].id;
+            if (next.hits.Length == 0 || next.hits[^1].id <= previousId) return;
+            fighters.Clear();
+            foreach (var p in next.players)
+                fighters[p.id] = new Vector2(960f * p.x / room.rules.width, 600f * p.y / room.rules.height);
+
+            double now = Time.unscaledTimeAsDouble;
+            foreach (var hit in next.hits)
+            {
+                if (hit.from == 0 || hit.id <= previousId || hit.tick <= state.tick) continue;
+                float age = (next.tick - hit.tick) * room.rules.tickMs / 1000f;
+                if (age >= SlashSeconds || !fighters.TryGetValue(hit.from, out var from) ||
+                    !fighters.TryGetValue(hit.to, out var to)) continue;
+                Vector2 delta = to - from;
+                float angle = delta == Vector2.zero ? (hit.from < hit.to ? 0 : 180) :
+                    Mathf.Atan2(delta.y, delta.x) * Mathf.Rad2Deg;
+                slashes.Add(((from + to) * 0.5f, angle, now - age));
+            }
+        }
+
+        void DrawSlashes(float size)
+        {
+            if (slashes.Count == 0) return;
+            double now = Time.unscaledTimeAsDouble;
+            int frames = attack.width / attack.height;
+            var rect = new Rect(-size / 2, -size / 2, size, size);
+            var matrix = GUI.matrix;
+            for (int i = slashes.Count - 1; i >= 0; i--)
+            {
+                var slash = slashes[i];
+                int index = (int)((now - slash.start) * frames / SlashSeconds);
+                var position = new Vector3(68 + slash.center.x, 215 + slash.center.y, 0);
+                GUI.matrix = matrix * Matrix4x4.TRS(position, Quaternion.Euler(0, 0, slash.angle), Vector3.one);
+                GUI.DrawTextureWithTexCoords(rect, attack, new Rect(index / (float)frames, 0, 1f / frames, 1));
+            }
+            GUI.matrix = matrix;
         }
 
         static void Box(float x, float y, float w, float h, Color color)
@@ -237,6 +307,7 @@ namespace Hyunja
             for (int y = 0; y <= 600; y += 60) Box(68, 215 + y, 960, 1, Grid);
 
             bool crowded = state.alive > 16;
+            DrawSlashes(crowded ? 30 : 57);
             int augmented = 0;
             foreach (var p in state.players)
             {
@@ -252,7 +323,7 @@ namespace Hyunja
                 {
                     foreach (var hit in state.hits)
                     {
-                        if (hit.to != p.id || state.tick - hit.tick > 6) continue;
+                        if (hit.from != 0 || hit.to != p.id || state.tick - hit.tick > 6) continue;
                         GUI.DrawTexture(new Rect(x-r-3, y-r-3, r*2+6, r*2+6), Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0, Gold, 2, 4);
                         break;
                     }
