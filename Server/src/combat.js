@@ -1,4 +1,6 @@
 // Server owns targeting and timing. The clients only draw the resolved pose and hits.
+import { constrain } from './arena.js';
+
 const unit = 36;
 export const tickMs = 50;
 const ticks = ms => ms / tickMs;
@@ -14,7 +16,6 @@ const orbitRadius = 1.8 * unit;
 const expiry = ticks(1500);
 const epsilon = 1e-8;
 export const distance2 = (a,b) => (a.x-b.x)**2 + (a.y-b.y)**2;
-const clamp = (v,max) => Math.min(max-18,Math.max(18,v));
 
 export function assignSects(players) {
   const counts = augments.map(({id})=>players.filter(p=>p.augment===id).length);
@@ -65,7 +66,8 @@ export function planMove(p,alive,rules) {
     const reach = p.augment===sword.id ? sword.reach : p.augment===fist.id ? fist.reach : fan.reach;
     if (distance<=reach) return;
   }
-  return [p,clamp(p.x+x*forward-y*sideways,rules.width),clamp(p.y+y*forward+x*sideways,rules.height)];
+  const [nextX,nextY] = constrain(p.x+x*forward-y*sideways,p.y+y*forward+x*sideways);
+  return [p,nextX,nextY];
 }
 
 const arcCos = Math.cos(sword.halfArc * Math.PI / 180);
@@ -176,12 +178,11 @@ export function resolveAttack(p,alive,tick,attacks,pushes,threshold) {
   }
 }
 
-export function applyPushes(pushes,rules) {
+export function applyPushes(pushes) {
   for (const [p,{x,y}] of pushes) {
     if (!p.hp) continue;
     const scale = unit/Math.max(1,Math.hypot(x,y));
-    p.x = clamp(p.x+x*scale,rules.width);
-    p.y = clamp(p.y+y*scale,rules.height);
+    [p.x,p.y] = constrain(p.x+x*scale,p.y+y*scale);
   }
 }
 

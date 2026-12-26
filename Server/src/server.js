@@ -11,6 +11,7 @@ import '../public/frame.js';
 const pages = new Map([
   ['/phone', ['index.html', 'text/html']],
   ['/wall', ['screen.html', 'text/html']],
+  ['/BG.webp', ['BG.webp', 'image/webp']],
   ['/sage.png', ['sage.png', 'image/png']],
   ['/foot-dust.png', ['foot-dust.png', 'image/png']],
   ['/thrust.png', ['thrust.png', 'image/png']],
@@ -88,7 +89,7 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
     if (entry) asset = pages.get(screen ? '/wall' : '/phone');
     else if (req.url === '/style.css' || req.url === '/app.js' || req.url === '/frame.js' ||
              req.url === '/sage.png' || req.url === '/attack.png' || req.url === '/foot-dust.png' ||
-             req.url === '/thrust.png') asset = pages.get(req.url);
+             req.url === '/thrust.png' || req.url === '/BG.webp') asset = pages.get(req.url);
     if (!qr || req.method !== 'GET' || !asset || req.headers.host !== expectedHost) {
       res.writeHead(404).end('This match is unavailable.');
       return;

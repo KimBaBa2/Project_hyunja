@@ -84,7 +84,6 @@ namespace Hyunja
     {
         static readonly Color Navy = new Color32(11, 21, 39, 255);
         static readonly Color Panel = new Color32(21, 39, 65, 255);
-        static readonly Color Grid = new Color32(34, 57, 83, 255);
         static readonly Color Mint = new Color32(89, 227, 186, 255);
         static readonly Color Gold = new Color32(255, 211, 128, 255);
         static readonly Color Red = new Color32(255, 151, 118, 255);
@@ -94,7 +93,7 @@ namespace Hyunja
         ArenaFeed feed;
         Welcome room;
         BattleState state;
-        Texture2D qr, sage, attack, dustSheet, thrust;
+        Texture2D qr, sage, attack, dustSheet, thrust, background;
         const float DustSeconds = 0.3f;
         readonly List<(Vector2 center, double start)> dust = new();
         AugmentOption fist;
@@ -137,6 +136,8 @@ namespace Hyunja
         {
             previousRunInBackground = Application.runInBackground;
             Application.runInBackground = true;
+            background = LoadSheet("BG.png");
+            background.filterMode = FilterMode.Bilinear;
             sage = LoadSheet("Sage.png");
             attack = LoadSheet("Attack.png");
             dustSheet = LoadSheet("FootDust.png");
@@ -149,6 +150,7 @@ namespace Hyunja
         {
             feed?.Dispose();
             feed = null;
+            if (background) Destroy(background);
             if (sage) Destroy(sage);
             if (attack) Destroy(attack);
             if (dustSheet) Destroy(dustSheet);
@@ -502,10 +504,10 @@ namespace Hyunja
             {
                 occupied.Add(top);
                 occupied.Add(bottom);
-                Label(top.x, y-54, width, tag, 15, Color.white, TextAnchor.MiddleCenter);
-                Label(x-40, y-71, 80, p.hp.ToString(), 14, color, TextAnchor.MiddleCenter);
-                Label(x-50, y+19, 100, mode, 15, color, TextAnchor.MiddleCenter);
-                if (augment.Length > 0) Label(x-38, y+41, 76, augment, 15, Gold, TextAnchor.MiddleCenter);
+                BattleText(top.x, y-54, width, tag, 15, Color.white);
+                BattleText(x-40, y-71, 80, p.hp.ToString(), 14, color);
+                BattleText(x-50, y+19, 100, mode, 15, color);
+                if (augment.Length > 0) BattleText(x-38, y+41, 76, augment, 15, Gold);
                 return;
             }
 
@@ -550,21 +552,29 @@ namespace Hyunja
                     {
                         GUIUtility.RotateAroundPivot(p.aim, center);
                         float width = option.width * scale;
-                        Box(center.x, center.y - width/2, reach, width, new Color(1f,.57f,.22f,crowded ? .10f : .22f));
-                        Box(center.x, center.y - 1, reach, 2, Gold);
+                        Box(center.x, center.y - width/2, reach, width, new Color(.85f,.32f,.05f,crowded ? .20f : .36f));
+                        Box(center.x, center.y - 1, reach, 2, new Color32(164, 62, 14, 255));
                         GUI.matrix = groupMatrix;
                     }
                     if (p.augment == "tang" && p.spraying)
                     {
                         var bounds = new Rect(center.x - reach, center.y - reach, reach*2, reach*2);
                         GUI.DrawTexture(bounds, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0,
-                            new Color(.47f,1f,.54f,crowded ? .36f : .85f), 2, reach);
+                            new Color(.02f,.46f,.28f,crowded ? .55f : .95f), 2, reach);
                     }
                     break;
                 }
             }
             GUI.EndGroup();
             GUI.matrix = matrix;
+        }
+
+        void BattleText(float x, float y, float width, string value, int size, Color color)
+        {
+            text.fontSize = size;
+            float w = Mathf.Min(width, text.CalcSize(new GUIContent(value)).x + 6);
+            Box(x + (width - w)/2, y + 5, w, size + 4, new Color32(8, 19, 36, 220));
+            Label(x, y, width, value, size, color, TextAnchor.MiddleCenter);
         }
 
         void DrawBattle()
@@ -577,9 +587,10 @@ namespace Hyunja
             Label(824, 162, 70, "공격", 17, Red);
             Label(900, 162, 70, "수비", 17, Mint);
             Label(976, 162, 70, "회피", 17, Blue);
-            Box(68, 215, 960, 600, Panel);
-            for (int x = 0; x <= 960; x += 80) Box(68 + x, 215, 1, 600, Grid);
-            for (int y = 0; y <= 600; y += 60) Box(68, 215 + y, 960, 1, Grid);
+            Box(68, 215, 960, 600, Navy);
+            GUI.color = new Color(1f, 1f, 1f, .8f);
+            GUI.DrawTexture(new Rect(68, 215, 960, 600), background, ScaleMode.ScaleToFit);
+            GUI.color = Color.white;
 
             bool crowded = state.alive > 16;
             DrawAttackAreas(crowded);
@@ -619,10 +630,10 @@ namespace Hyunja
                 if (p.hp <= 0) continue;
                 if (crowded && hasAugment)
                     Box(x+r-4, y-r, 5, 5, p.augment == "hwasan" ? Red : p.augment == "shaolin" ? Gold : Mint);
-                Box(x-r-4, y-r-10, 2*r+8, 5, Navy);
+                Box(x-r-5, y-r-11, 2*r+10, 7, Navy);
                 Box(x-r-4, y-r-10, (2*r+8)*p.hp / (float)room.rules.maxHp, 5, color);
                 if (crowded)
-                    Label(x-30, y-r-33, 60, $"#{p.id}", 10, Color.white, TextAnchor.MiddleCenter);
+                    BattleText(x-30, y-r-33, 60, $"#{p.id}", 10, Color.white);
                 else
                     FighterLabel(p, x, y, mode, color);
             }
