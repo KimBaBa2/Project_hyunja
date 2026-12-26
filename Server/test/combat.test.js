@@ -51,12 +51,12 @@ test('fixed punch ignores the original target leaving and hits the closed rectan
   step(m);
   assert.equal(m.snapshot().players[0].aim,0);
   b.y=325;
-  step(m,5);
+  step(m,3);
   assert.equal(m.hits.length,0);
   step(m,4);
-  assert.deepEqual(m.hits.map(h=>[h.to,h.tick]),[[f.id,9],[c.id,10]]);
+  assert.deepEqual(m.hits.map(h=>[h.to,h.tick]),[[f.id,7],[c.id,8]]);
   assert.deepEqual([c.x,f.x,d.x,e.x],[546,506,480,510.01]);
-  assert.equal(a.ready,25);
+  assert.equal(a.ready,21);
   assert.equal(a.punch,null);
 });
 
@@ -64,15 +64,15 @@ test('thrust hits each band once, never retargets or damages the trail',()=>{
   const m=new Match(), a=fighter(m,'shaolin');
   const targets=[30,60,100].map(x=>fighter(m,'hwasan',400+x,300,'guard'));
   const late=fighter(m,'hwasan',420,340,'guard');
-  step(m,7);
+  step(m,5);
   assert.equal(m.hits.length,0);
-  assert.deepEqual(m.snapshot().swings,[{from:a.id,tick:7,x:400,y:300,angle:0,thrust:true}]);
+  assert.deepEqual(m.snapshot().swings,[{from:a.id,tick:5,x:400,y:300,angle:0,thrust:true}]);
   step(m);
   late.y=300;
   a.y=350;
   choose(m,a,'guard');
   step(m,6);
-  assert.deepEqual(m.hits.map(h=>[h.to,h.tick]),targets.map((p,i)=>[p.id,8+i]));
+  assert.deepEqual(m.hits.map(h=>[h.to,h.tick]),targets.map((p,i)=>[p.id,6+i]));
   assert.equal(late.hp,300);
   assert.equal(m.snapshot().swings.length,1);
   step(m);
@@ -83,12 +83,12 @@ test('a moving target cannot skip the advancing tip between ticks',()=>{
   const m=new Match(), a=fighter(m,'shaolin');
   const b=fighter(m,'tang',438,300,'guard');
   b.ready=100;
-  step(m,8);
+  step(m,6);
   assert.equal(b.hp,300);
   choose(m,b,'attack');
   a.x=300; // The attacker moved away. The released thrust stays at x=400.
   step(m);
-  assert.equal(b.hp,276);
+  assert.equal(b.hp,273);
   assert.equal(b.x,469);
 });
 
@@ -98,7 +98,7 @@ test('evade takes full damage until manually switched to guard',()=>{
   choose(m,b,'evade');
   a.punch.due = m.tick+1;
   step(m,3);
-  assert.equal(b.hp,276);
+  assert.equal(b.hp,273);
   assert.equal(b.mode,'evade');
   choose(m,b,'guard');
   assert.equal(b.mode,'guard');
@@ -113,7 +113,7 @@ for(const mode of ['guard','evade']) {
     assert.equal(a.punch,null);
     choose(m,a,'attack');
     step(m,5);
-    assert.equal(a.ready,25);
+    assert.equal(a.ready,21);
     assert.equal(b.hp,300);
     assert.deepEqual(m.snapshot().swings,[]);
   });
@@ -127,7 +127,7 @@ test('stealth drops the lock but does not prevent a prepared punch or a poison s
   choose(m,b,'evade');
   step(m,9);
   assert.notEqual(a.target,b);
-  assert.equal(b.hp,276);
+  assert.equal(b.hp,273);
   assert.equal(c.poison.get(b).count,1);
   assert.equal(m.snapshot().players[2].spraying,true);
 });
@@ -136,13 +136,13 @@ test('same-tick poison and punch both land before push, even if one dies',()=>{
   for(const reverse of [false,true]) {
     const m=new Match(), a=fighter(m,'shaolin'), b=fighter(m,'tang',480);
     if(reverse) m.players.reverse();
-    a.ready=16;
+    a.ready=18;
     step(m,24);
-    if(reverse) b.hp=24;
+    if(reverse) b.hp=27;
     step(m);
     assert.equal(a.hp,reverse ? a.maxHp : 264);
     assert.equal(a.received,36);
-    assert.equal(b.hp,reverse ? 0 : 276);
+    assert.equal(b.hp,reverse ? 0 : 273);
     assert.equal(b.x,reverse ? 480 : 516);
     assert.equal(b.poison.size,0);
     assert.deepEqual(m.hits.map(h=>h.tick),[25,25]);
@@ -161,7 +161,7 @@ test('two fists add their vectors with a single cap and can cancel one another',
     step(m,9);
     assert.equal(b.x,opposite ? 460 : 496);
     assert.equal(b.y,300);
-    assert.equal(b.hp,281);
+    assert.equal(b.hp,279);
   }
 });
 
@@ -248,13 +248,13 @@ test('a missed punch costs the full period even when its target disappears',()=>
   const m=new Match(), a=fighter(m,'shaolin'), b=fighter(m,'hwasan',450,300,'guard');
   step(m);
   b.y=360;
-  step(m,6);
+  step(m,4);
   assert.equal(m.hits.length,0);
   assert.equal(m.snapshot().swings[0].thrust,true);
-  step(m,17);
+  step(m,15);
   assert.equal(a.punch,null);
   step(m);
-  assert.equal(a.punch.due,31);
+  assert.equal(a.punch.due,25);
 });
 
 test('dense poison ticks count all damage while bounding the display history',()=>{

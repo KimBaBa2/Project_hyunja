@@ -30,7 +30,7 @@ function otherSect(augment) {
   Object.assign(m.join(), {x:480,y:300,augment});
   Object.assign(m.join(), {x:540,y:300,ready:100,
     augment:augment==='shaolin'?'tang':'hwasan',mode:augment==='shaolin'?'attack':'guard'});
-  const release = augment === 'shaolin' ? 9 : 25;
+  const release = augment === 'shaolin' ? 7 : 25;
   while (m.tick < release-1) m.step();
   const setup = m.snapshot();
   assert.equal(setup.hits.length,0);
@@ -50,8 +50,8 @@ function cardAttack(augment) {
   m.step();
   states.push(m.snapshot());
   if (augment==='shaolin') {
-    while (m.tick<7) m.step();
-    assert.equal(m.tickHits[0].damage,24);
+    while (m.tick<5) m.step();
+    assert.equal(m.tickHits[0].damage,27);
     states.push(m.snapshot());
   }
   return states;
@@ -325,7 +325,7 @@ try {
     });
   },movingView);
   assert.deepEqual(positions,[535,535,541,547]);
-  // Shaolin deals 24, guarded Tang deals 14. Neither should create a sword blade.
+  // Shaolin deals 27, guarded Tang deals 14. Neither should create a sword blade.
   assert.deepEqual(await inspect(phone,view(otherSect('shaolin'),2)),[0,1,2]);
   assert.deepEqual(await inspect(phone,view(otherSect('tang'),2)),[0,1,1.7]);
   const punch = cardAttack('shaolin');

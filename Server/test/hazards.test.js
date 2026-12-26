@@ -398,7 +398,7 @@ test('one piercing wave joins fighters on successive ticks without multiplying a
   const g=m.hazards.membership.get(a);
   assert.equal(g.members.size,4);
   assert.equal(g.count,1);
-  assert.deepEqual([b.hp,c.hp,d.hp],[291,291,291]);
+  assert.deepEqual([b.hp,c.hp,d.hp],[290,290,290]);
 });
 
 test('rock cancels a pending slash and punch but a released wave keeps travelling',()=>{

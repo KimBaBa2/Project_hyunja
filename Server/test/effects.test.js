@@ -143,6 +143,15 @@ test('05 taunt keeps guard and evade unchanged',()=>{
   m.choose(p,{type:'choose',mode:'guard',seq:1});m.step();
   assert.equal(a.target,p);assert.equal(b.mode,'guard');assert.equal(c.mode,'evade');
 });
+test('a card-equipped Shaolin aims for four ticks and starts a 27-damage punch every 20 ticks',()=>{
+  const [m,p,q]=setup('shaolin','tang');
+  p.cards[0]='S02';p.ready=0;
+  m.step();
+  assert.equal(p.punch.due,m.tick+4);
+  assert.equal(p.ready,m.tick+20);
+  advance(m,4);
+  assert.equal(q.hp,273);
+});
 test('06 width grows to 2 then resets after missing',()=>{
   const [m,p,q]=setup('shaolin','tang');
   function fire(){p.punch={x:1,y:0};fx.punch(p,m.players,[]);}
@@ -172,6 +181,19 @@ test('09 poison belongs to its attacker and expires separately',()=>{
   assert.equal(p.poison.get(v).count,2);assert.equal(q.poison.get(v).count,1);
   p.now++;fx.spray(p,m.players,hits);
   assert.equal(hits.length,1);assert.equal(q.poison.get(v).count,1);
+  assert.equal(hits[0][2],26);assert.equal(p.poison.get(v).count,1);
+});
+test('T07 sprays immediately and returns to the guard interval after one second',()=>{
+  const [m,p]=setup('tang','shaolin');
+  p.cards[0]='T02';
+  m.choose(p,{type:'choose',mode:'guard',seq:1});
+  m.step();
+  assert.equal(p.sprayed,m.tick);
+  assert.equal(p.fast,m.tick+20);
+  assert.equal(p.ready,m.tick+12);
+  advance(m,24);
+  assert.equal(p.sprayed,m.tick);
+  assert.equal(p.ready,m.tick+20);
 });
 test('10 five poison explosions cap healing at nine and transfer once',()=>{
   const [m,p,...rest]=setup('tang',...Array(5).fill('shaolin'));
