@@ -15,6 +15,10 @@ const pages = new Map([
   ['/BG.webp', ['BG.webp', 'image/webp']],
   ['/Abata_run_sorim_1.png', ['Abata_run_sorim_1.png', 'image/png']],
   ['/Hair_run_sorim_2_2.png', ['Hair_run_sorim_2_2.png', 'image/png']],
+  ['/Abata_run_hwassan_2.png', ['Abata_run_hwassan_2.png', 'image/png']],
+  ['/Hair_run_hwassan_1_1.png', ['Hair_run_hwassan_1_1.png', 'image/png']],
+  ['/Hair_run_hwassan_2_3.png', ['Hair_run_hwassan_2_3.png', 'image/png']],
+  ['/Hair_run_hwassan_3_1.png', ['Hair_run_hwassan_3_1.png', 'image/png']],
   ['/sage.png', ['sage.png', 'image/png']],
   ['/foot-dust.png', ['foot-dust.png', 'image/png']],
   ['/thrust.png', ['thrust.png', 'image/png']],
@@ -93,10 +97,7 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
     const entry = req.url === (screen ? '/' : path);
     let asset;
     if (entry) asset = pages.get(screen ? '/wall' : '/phone');
-    else if (req.url === '/style.css' || req.url === '/app.js' || req.url === '/frame.js' ||
-             req.url === '/Abata_run_sorim_1.png' || req.url === '/Hair_run_sorim_2_2.png' ||
-             req.url === '/sage.png' || req.url === '/attack.png' || req.url === '/foot-dust.png' ||
-             req.url === '/thrust.png' || req.url === '/BG.webp') asset = pages.get(req.url);
+    else if (req.url !== '/phone' && req.url !== '/wall') asset = pages.get(req.url);
     if (!qr || req.method !== 'GET' || !asset || req.headers.host !== expectedHost) {
       res.writeHead(404).end('This match is unavailable.');
       return;

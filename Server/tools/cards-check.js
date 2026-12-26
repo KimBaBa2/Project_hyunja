@@ -17,7 +17,8 @@ try{
   await phone.fill('#nickname','테스트');
   await wall.until(m=>m.count===2);
   const started=wall.start();
-  const picks=['shaolin','S02','S06','S08','S11','S14','SU1'];
+  const hwasan = process.argv.includes('--hwasan');
+  const picks=hwasan ? ['hwasan','H02','H06','H08','H11','H14','HU1'] : ['shaolin','S02','S06','S08','S11','S14','SU1'];
   for(const [round,id] of picks.entries()){
     const button=phone.locator('[data-choice="'+id+'"]');
     await button.waitFor({state:'visible',timeout:18000});
@@ -28,9 +29,10 @@ try{
   }
   const hair = n => phone.locator('[data-hair="'+n+'"]');
   await hair(2).waitFor({state:'visible',timeout:15000});
-  for (const n of [0,2]) {
+  assert.equal(await phone.locator('[data-hair]:visible').count(), hwasan ? 4 : 2);
+  for (const n of hwasan ? [0,1,3,2] : [0,2]) {
     await hair(n).tap();
-    await wall.until(m=>m.phase==='custom' && m.players.some(p=>p.augment==='shaolin' && p.hair===n));
+    await wall.until(m=>m.phase==='custom' && m.players.some(p=>p.augment===picks[0] && p.hair===n));
   }
   await phone.reload();
   await phone.locator('[data-hair="2"][aria-pressed="true"]').waitFor({timeout:6000});

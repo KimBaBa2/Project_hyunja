@@ -170,3 +170,14 @@ test('unchanged details are not resent, and a slow phone skips to the newest sta
   const newest = await a.until(m=>m.type==='state');
   assert.ok(Math.abs(newest.tick-match.tick) <= 2);
 });
+
+test('외형 0~3과 소림 2번은 이동 프레임, 문파와 함께 16바이트에 들어간다', () => {
+  const players = [0,1,2,3,2].map((hair,i)=>({
+    id:i+1, hair, augment:i===4?'shaolin':'hwasan', walkFrame:5-i, mode:'evade', online:true
+  }));
+  const data = encodeFrame({tick:1,alive:5,players,hits:[],swings:[]},players[0],RULES);
+  assert.equal(data.byteLength,19+16*players.length);
+  const result = decodeFrame(data,RULES,{},{}).players;
+  for (const [i,p] of players.entries())
+    for (const key of Object.keys(p)) assert.equal(result[i][key],p[key]);
+});
