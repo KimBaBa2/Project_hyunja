@@ -1,0 +1,170 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {randomBytes} from 'node:crypto';
+import jsQR from 'jsqr';
+import {PNG} from 'pngjs';
+import {serve} from '../src/server.js';
+import {Match} from '../src/match.js';
+import {request} from 'node:http';
+import {createPortal,portalUrl,hostGrant} from '../src/portal.js';
+import {peer,ticket} from '../tools/peer.js';
+
+const secret = () => randomBytes(32).toString('hex');
+function decode(qr) {
+  const {data,width,height}=PNG.sync.read(Buffer.from(qr,'base64'));
+  return jsQR(new Uint8ClampedArray(data),width,height)?.data;
+}
+async function fixture(t) {
+  const adminCode=secret();
+  const game=await serve({port:0,screenPort:0,adminCode,standby:true,multi:true});
+  t.after(game.close);
+  function manager(key=secret()) {
+    return async (action='status',round,fields={},status=200)=>{
+      const result=await fetch(game.local+'/host',{method:'POST',headers:{
+        'Content-Type':'application/json',Authorization:'Bearer '+hostGrant(adminCode),
+        'X-Arena-Room-Key':key},body:JSON.stringify({action,round,...fields})});
+      assert.equal(result.status,status,action);
+      if (result.ok) return result.json();
+    };
+  }
+  return {manager,game};
+}
+async function join(url,code,nickname,wrong) {
+  const cookie=await ticket(url);
+  const admit=code=>fetch(url,{method:'POST',headers:{
+    Cookie:cookie,Origin:new URL(url).origin,'Content-Type':'application/json'
+  },body:JSON.stringify({code})});
+  if (wrong) assert.notEqual((await admit(wrong)).status,204);
+  assert.equal((await admit(code)).status,204);
+  const phone=peer(url,cookie);
+  await phone.ready;
+  assert.equal(await phone.profile(nickname),'saved');
+  return {phone,cookie};
+}
+const target=async url=>(await fetch(url,{redirect:'manual'})).headers.get('location');
+
+test('independent hosts, QR, entry, wall, reconnect, commands and room shutdown',async t=>{
+  const {manager,game}=await fixture(t);
+  const a=manager(), b=manager();
+  const [one,two]=await Promise.all([a(),b()]);
+  await a('open',two.round,{required:2},409);
+  const [x,y]=await Promise.all([a('open',one.round,{required:2}),b('open',two.round,{required:3})]);
+  await a('open',one.round,{required:2},409);
+  assert.notEqual(x.roomNumber,y.roomNumber);
+  assert.notEqual(x.entryCode,y.entryCode);
+  assert.notEqual(x.roomUrl,y.roomUrl);
+  const urls=[];
+  for(const s of [x,y]) {
+    assert.equal(decode(s.qr),s.roomUrl);
+    const path=await target(s.roomUrl);
+    assert.ok(path.startsWith('/join/'));
+    assert.equal(await target(game.local+'/room/'+s.roomNumber),path);
+    const wall=peer(game.screen+'/'+s.roomNumber);
+    assert.equal((await wall.ready).qr,s.qr);
+    assert.equal((await wall.until(m=>m.entryCode)).entryCode,s.entryCode);
+    urls.push(game.local+path);
+  }
+  const [first,second]=urls;
+  const {phone,cookie}=await join(first,x.entryCode,'하나',y.entryCode);
+  await join(first,x.entryCode,'둘');
+  await join(second,y.entryCode,'하나',x.entryCode);
+  await phone.close();
+  const restored=peer(first,cookie);
+  assert.equal((await restored.ready).nickname,'하나');
+  assert.equal((await a()).count,2);
+  assert.equal((await b()).count,1);
+  await b('kick',x.round,{playerId:1},409);
+  await b('close',x.round,{},409);
+  assert.equal((await a('start',x.round)).phase,'countdown');
+  assert.equal((await b()).phase,'waiting');
+  const reset=await b('close',y.round);
+  assert.equal((await fetch(y.roomUrl)).status,404);
+  assert.equal((await fetch(second)).status,404);
+  assert.equal((await a()).phase,'countdown');
+  const reopened=await b('open',reset.round,{required:2});
+  assert.notEqual(reopened.roomUrl,y.roomUrl);
+  assert.equal((await fetch(y.roomUrl)).status,404);
+});
+
+test('next round retains the room QR and rotates only its own link and code',async t=>{
+  const {manager}=await fixture(t);
+  const a=manager(),b=manager();
+  const original=Match.prototype.snapshot;
+  let simulation;
+  t.mock.method(Match.prototype,'snapshot',function(){
+    if (this.required===7) simulation=this;
+    return original.call(this);
+  });
+  const x=await a('open',(await a()).round,{required:7});
+  const y=await b('open',(await b()).round,{required:2});
+  const old=await target(x.roomUrl), other=await target(y.roomUrl);
+  simulation.result={winner:0,reason:'draw',finalists:[]};
+  const next=await a('next',x.round,{required:3});
+  assert.equal(next.qr,x.qr);
+  assert.notEqual(next.entryCode,x.entryCode);
+  assert.notEqual(await target(x.roomUrl),old);
+  assert.equal(await target(y.roomUrl),other);
+  assert.equal((await b()).entryCode,y.entryCode);
+});
+
+test('both simulations reach selection independently and a kick stays in its room',async t=>{
+  const {manager}=await fixture(t);
+  const hosts=[manager(),manager()];
+  const games=await Promise.all(hosts.map(async (admin,i)=>{
+    const state=await admin('open',(await admin()).round,{required:2});
+    const url=new URL(await target(state.roomUrl),state.roomUrl).href;
+    const {phone}=await join(url,state.entryCode,'현자'+i);
+    await join(url,state.entryCode,'검객'+i);
+    return {state,phone,admin};
+  }));
+  await Promise.all(games.map(({admin,state})=>admin('start',state.round)));
+  await Promise.all(games.map(({phone})=>phone.until(m=>m.phase==='selection',8500)));
+  const removed=await hosts[0]('kick',games[0].state.round,{playerId:1});
+  assert.ok(removed.roster[0].kicked);
+  const other=await hosts[1]();
+  assert.equal(other.roster[0].online,true);
+  assert.equal(other.roster[0].nickname,'현자1');
+});
+
+test('one signed rooms announcement routes both QR codes after a tunnel change',async t=>{
+  const adminCode=secret(), updates=[];
+  const portal=await createPortal(async()=> 'a'.repeat(128),async (_,options)=>{
+    updates.push(JSON.parse(options.body));
+    return {status:204};
+  },adminCode);
+  let host='old.trycloudflare.com';
+  const game=await serve({port:0,screenPort:0,standby:true,multi:true,portal,adminCode,
+    openTunnel:async()=>'https://'+host});
+  t.after(game.close);
+  function call(route,key,command) {
+    const headers={Host:host};
+    if (command) Object.assign(headers,{'Content-Type':'application/json',
+      Authorization:'Bearer '+hostGrant(adminCode),'X-Arena-Room-Key':key});
+    return new Promise((resolve,reject)=>{
+      const req=request(game.local+route,{method:command?'POST':'GET',headers},res=>{
+        let text='';
+        res.on('data',part=>text+=part);
+        res.on('end',()=>resolve(command?JSON.parse(text):res.headers.location));
+      });
+      req.on('error',reject);
+      req.end(JSON.stringify(command));
+    });
+  }
+  const invites=await Promise.all([secret(),secret()].map(async key=>{
+    const {round}=await call('/host',key,{action:'status'});
+    const state=await call('/host',key,{action:'open',round,required:2});
+    assert.equal(decode(state.qr),state.roomUrl);
+    assert.equal(new URL(state.roomUrl).origin,portalUrl);
+    const route=new URL(state.roomUrl).pathname;
+    return {route,path:await call(route),key,state};
+  }));
+  assert.notEqual(invites[0].path,invites[1].path);
+  host='new.trycloudflare.com';
+  game.reconnectTunnel('https://'+host);
+  for (const {route,path,key,state} of invites) {
+    assert.equal(await call(route),path);
+    assert.equal((await call('/host',key,{action:'status'})).qr,state.qr);
+  }
+  assert.deepEqual(updates.map(u=>u.mode),['rooms','rooms']);
+  assert.equal(new URL(updates[1].url).host,host);
+});

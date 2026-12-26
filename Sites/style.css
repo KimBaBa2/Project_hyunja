@@ -36,6 +36,8 @@ em{font-style:normal;color:var(--red)}
 [data-sect=shaolin] .sprite{transform:scaleX(-1)}
 .sects strong{font:700 1rem/1.1 var(--serif);letter-spacing:.06em;background:var(--color);color:white;min-width:94px;padding:7px 10px;margin-top:7px;clip-path:polygon(5% 0,95% 0,100% 50%,95% 100%,5% 100%,0 50%)}
 .sects button:hover strong{background:var(--ink)}
+#roomField{font-weight:700;background:var(--paper);border:1px solid #b79e74;border-radius:6px;padding:4px 6px 4px 18px}
+#roomNumber{font:700 1.2rem monospace;letter-spacing:.12em;text-align:center;width:10em;padding:10px;color:var(--ink);background:white;border:1px solid #948978;border-radius:4px;margin-left:10px}
 .entry{display:grid;justify-items:center;gap:17px;padding-top:12px}
 #join{position:relative;min-height:76px;color:#fff7db;width:min(390px,83vw);font:900 1.65rem var(--serif);letter-spacing:.045em;text-shadow:0 2px #631c1d;background:linear-gradient(#c14435,#962321);box-shadow:inset 0 0 0 2px #642525;clip-path:polygon(13px 0,calc(100% - 13px) 0,100% 13px,100% calc(100% - 13px),calc(100% - 13px) 100%,13px 100%,0 calc(100% - 13px),0 13px)}
 #join:before{content:"";position:absolute;inset:5px;border:1px solid #f4c481;border-radius:9px}

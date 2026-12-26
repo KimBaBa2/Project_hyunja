@@ -1,7 +1,10 @@
 const $ = selector => document.querySelector(selector);
 const join = $('#join');
 const statusText = $('#status');
+const number = $('#roomNumber');
+const closed = new URLSearchParams(location.search).has('closed');
 const messages = {
+  rooms:['내 방 입장하기',closed ? '닫혔거나 없는 방입니다. 방 번호를 다시 확인하세요.' : '방 번호를 입력한 뒤 참가번호 6자리를 준비하세요.'],
   join:['경기 참가하기','행사장 참가번호 6자리를 입력하고 닉네임을 저장하세요.'],
   full:['기존 접속자 복귀','관전자 포함 150석이 모두 찼습니다. 참가를 확정한 브라우저에서 복귀하세요.'],
   watch:['경기 관전하기','처음 관전하려면 참가번호가 필요해요. 복귀할 때는 같은 브라우저를 쓰세요.'],
@@ -32,6 +35,7 @@ async function refresh(clicked = false) {
     busy = false;
     return;
   }
+  $('#roomField').hidden = mode !== 'rooms';
   const [label,hint] = messages[mode] || messages.error;
   join.textContent = label;
   join.disabled = false;
@@ -40,7 +44,11 @@ async function refresh(clicked = false) {
   busy = false;
   refreshTimer = setTimeout(() => { if (!document.hidden) refresh(); },5000);
 }
-join.onclick = () => refresh(true);
+join.onclick = () => {
+  if ($('#roomField').hidden) return refresh(true);
+  if (number.reportValidity()) location.assign('/room/'+number.value);
+};
+number.onkeydown = e => { if (e.key === 'Enter') join.click(); };
 window.addEventListener('pageshow',() => refresh());
 document.addEventListener('visibilitychange',() => { if (!document.hidden) refresh(); });
 

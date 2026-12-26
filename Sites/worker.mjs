@@ -1,4 +1,4 @@
-// One short-lived match announcement for the whole event. No participant data.
+// One signed PC announcement. In rooms mode the PC resolves all room links. No participant data.
 const key = 'current-match.json';
 const ttl = 30_000;
 const headers = {'cache-control':'no-store', 'referrer-policy':'no-referrer',
@@ -33,9 +33,9 @@ async function update(request, env) {
   const now = Date.now();
   if (![start,seq,signedAt].every(Number.isSafeInteger) || start <= 0 || start > signedAt ||
       seq < 1 || Math.abs(now-signedAt) > ttl ||
-      !['join','watch','full','result','offline','standby'].includes(mode) ||
+      !['join','watch','full','result','offline','standby','rooms'].includes(mode) ||
       (data.protected !== undefined && typeof data.protected !== 'boolean') ||
-      (mode === 'standby' && data.admin !== true) ||
+      (['standby','rooms'].includes(mode) && data.admin !== true) ||
       (data.admin && mode !== 'offline' && !/^[a-f0-9]{64}$/.test(data.grant || '')) || !allowed(url,env.ARENA_ORIGIN)) return empty(400);
   // A delayed heartbeat or shutdown must never replace a newer session.
   for (let attempt = 0; attempt < 3; attempt++) {
@@ -45,9 +45,9 @@ async function update(request, env) {
     // Probe the signed public URL from the Site, independently of the host PC's DNS.
     if (mode !== 'offline' && (!prev || prev.url !== url || prev.expires <= now ||
         !!prev.protected !== gated ||
-        (prev.mode === 'standby') !== (mode === 'standby'))) {
+        (['rooms','standby'].includes(prev.mode) !== ['rooms','standby'].includes(mode)))) {
       try {
-        const standby = mode === 'standby';
+        const standby = mode === 'standby' || mode === 'rooms';
         const page = await fetch(standby ? new URL('/host-ready',url).href : url,{redirect:'error',signal:AbortSignal.timeout(3000)});
         const body = await page.text();
         const marker = gated ? 'id="entryCode"' : 'id="nickname"';
@@ -123,6 +123,9 @@ async function manage(request,env) {
     // Delegate traffic always goes to a separate authenticated endpoint. Never
     // forward browser-supplied destinations, identity or relay credentials.
     const extra={};
+    const roomKey = request.headers.get('x-arena-room-key');
+    if (roomKey !== null && !/^[a-f0-9]{64}$/.test(roomKey)) return empty(400);
+    if (roomKey && !login && !logout && !change) extra['X-Arena-Room-Key']=roomKey;
     if (token) extra['X-Arena-Session']=token;
     if (login) extra['X-Arena-Source']=request.headers.get('cf-connecting-ip') || 'unknown';
     const upstream = await fetch(new URL(delegated?'/host-session':'/host',match.url).href,{
@@ -152,10 +155,15 @@ export async function handle(request,env,assets) {
   if (path === '/api/admin') return manage(request,env);
   if (path === '/api/match' && request.method === 'PUT') return update(request,env);
   if (request.method !== 'GET' && request.method !== 'HEAD') return empty(405);
-  if (path === '/api/match' || path === '/join') {
+  const room = /^\/room\/(?:[1-9]\d{7}|[a-f0-9]{24})$/.test(path);
+  if (room || path === '/api/match' || path === '/join') {
     const item = await env.BUCKET.get(key);
     const match = item && await item.json();
     const live = match && match.mode !== 'standby' && match.expires > Date.now() && allowed(match.url,env.ARENA_ORIGIN);
+    if (room || (path === '/join' && live && match.mode === 'rooms')) {
+      const location = room && live && match.mode === 'rooms' ? new URL(path,match.url).href : '/?closed';
+      return new Response(null,{status:302,headers:{...headers,location}});
+    }
     if (path === '/join') {
       return new Response(null,{status:302,headers:{...headers,location:live ? match.url : '/?closed'}});
     }
@@ -172,7 +180,7 @@ export async function handle(request,env,assets) {
     });
   }
   return new Response(request.method === 'HEAD' ? null : binary ? imageBytes(asset) : body, {
-    headers:{...headers,...(path === '/admin' ? {'content-security-policy':"default-src 'self'; script-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"} : {}),
+    headers:{...headers,...(path === '/admin' ? {'content-security-policy':"default-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"} : {}),
       'content-type':type,'cache-control':path === '/admin' ? 'no-store' : binary ? 'public,max-age=3600' : 'no-cache'}
   });
 }

@@ -31,6 +31,9 @@
       <button data-sect="tang" aria-label="사천당가 무공 도감"><span class="sprite"></span><strong>사천당가</strong></button>
     </div>
     <section class="entry" aria-label="경기 입장">
+      <label id="roomField" hidden>방 번호
+        <input id="roomNumber" type="text" inputmode="numeric" autocomplete="off" maxlength="8" pattern="[1-9][0-9]{7}" placeholder="8자리" required>
+      </label>
       <button id="join" disabled>경기 확인 중</button>
       <p id="status" role="status">현재 경기 정보를 불러오고 있습니다.</p>
       <noscript><a href="/join">현재 경기로 이동</a></noscript>
@@ -40,7 +43,7 @@
     <div class="top"><h2 id="guideTitle">게임 방법</h2><button class="close" aria-label="닫기">×</button></div>
     <div class="scroll">
       <ol>
-        <li><h3>경기 입장하기</h3>QR을 스캔하고 참가하기를 누르세요. 행사장 화면의 참가번호 6자리를 입력한 뒤 닉네임을 저장하세요. 닉네임과 우승자의 승리 대사가 공개되므로 실명과 연락처는 쓰지 마세요.</li>
+        <li><h3>경기 입장하기</h3>방 전용 QR을 스캔하거나 홈페이지에서 방 번호 8자리를 입력하세요. 행사장 화면의 참가번호 6자리를 입력한 뒤 닉네임을 저장하세요. 닉네임과 우승자의 승리 대사가 공개되므로 실명과 연락처는 쓰지 마세요.</li>
         <li><h3>문파 고르기</h3>소림, 화산파, 사천당가 중 하나를 고르세요. 시작 전 5초가 끝날 때까지 변경할 수 있어요.</li>
         <li><h3>무공 익히기</h3>세 장 중 한 장씩, 10초 안에 고르세요. 증강 다섯 장과 필살기 한 장으로 나만의 조합을 만듭니다.</li>
         <li><h3>시작 구역 정하기</h3>지도에 표시된 여섯 구역의 혼잡도를 보고 10초 안에 출발할 곳을 선택하세요.</li>
@@ -61,10 +64,10 @@
     </div>
   </dialog>
   <dialog id="share" aria-labelledby="shareTitle">
-    <div class="top"><h2 id="shareTitle">참가 QR</h2><button class="close" aria-label="닫기">×</button></div>
+    <div class="top"><h2 id="shareTitle">홈페이지 QR</h2><button class="close" aria-label="닫기">×</button></div>
     <div class="scroll">
       <img src="/hyunja-qr.png" alt="현자 배틀로얄 홈페이지 QR 코드">
-      <p>휴대폰 카메라로 스캔하세요.<br>QR은 같고 참가번호는 경기마다 바뀝니다.</p>
+      <p>휴대폰 카메라로 스캔하세요.<br>홈페이지에서 방 번호를 입력하세요. 방 전용 QR은 진행자가 공유합니다.</p>
       <button id="copy" class="secondary">참가 링크 복사</button>
       <a href="/hyunja-qr.png" download="hyunja-qr.png">QR 이미지 저장</a>
     </div>

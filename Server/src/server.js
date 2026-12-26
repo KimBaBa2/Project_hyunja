@@ -7,6 +7,7 @@ import QRCode from 'qrcode';
 import { Match, RULES } from './match.js';
 import {ultimate} from './effects.js';
 import { cards } from './cards.js';
+import { createDirectory } from './directory.js';
 import { Room } from './room.js';
 import { createHostHandler, hostStatus } from './admin.js';
 import { createAdmission } from './admission.js';
@@ -91,20 +92,18 @@ async function listen(server, port) {
   return server.address().port;
 }
 
-export async function serve({port = 8787, screenPort = 8788, publicOrigin, openTunnel, portal,
-    adminCode, operators, standby = false, fullRoster = standby, match = new Match({fullRoster})} = {}) {
-  if ((standby || adminCode !== undefined) && (typeof adminCode !== 'string' || !/^[0-9a-f]{64}$/.test(adminCode)))
-    throw new Error('서버 인증 키가 필요합니다.');
-  const allowBots = match.fullRoster && !adminCode && !publicOrigin && !openTunnel;
+// Each arena owns its simulation, cookies, round links and socket set. Only
+// the two HTTP listeners, public origin and signed relay are shared.
+async function createArena({display, origin, openTunnel, portal, adminCode, standby,
+    match, allowBots, host, multi, roomNumber, codeInUse}) {
   // Only previously issued links can lead to a fresh session. Never forward old sockets.
   const retired = new Set();
-  const host = adminCode && createHostHandler(adminCode,manage,operators);
   let lobbyId = randomBytes(12).toString('hex');
   let key, path, adminRound, rotating = false;
   let admission, previousCode;
   function beginAdmission() {
     if (!adminCode) return;
-    admission = createAdmission(previousCode);
+    admission = createAdmission(previousCode,codeInUse);
     previousCode = admission.code;
   }
   if (!standby) beginAdmission();
@@ -124,21 +123,26 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
   }
   function announce(state) {
     // Occupancy is only needed for the portal, never in the per-phone frame.
-    return portal?.update(origin + path, {...state,full:seats().used >= phoneLimit}, !!adminCode);
+    if (roomNumber) return;
+    return portal?.update(origin + path, {...state,multi,full:seats().used >= phoneLimit}, !!adminCode);
   }
   let screens = 0;
   const sockets = new WebSocketServer({noServer: true, maxPayload: 512, perMessageDeflate: false});
-  let origin, qr, timer, heartbeat;
+  let qr, timer, heartbeat, disposed = false;
+  const roomUrl = roomNumber && (portal ? portalUrl : origin) + '/room/' + lobbyId;
 
   async function invite() {
     const nextKey = randomBytes(12).toString('hex');
     const nextPath = '/join/' + nextKey;
-    const image = await QRCode.toBuffer(portal ? portalUrl : origin + nextPath, {margin:4, scale:6, errorCorrectionLevel:'M'});
+    if (!roomUrl || !qr) {
+      const image = await QRCode.toBuffer(roomUrl || (portal ? portalUrl : origin + nextPath),
+        {margin:4, scale:6, errorCorrectionLevel:'M'});
+      qr = image.toString('base64');
+    }
     if (path) retired.add(path);
     key = nextKey;
     adminRound = randomBytes(12).toString('hex');
     path = nextPath;
-    qr = image.toString('base64');
   }
 
   function snapshot() {
@@ -159,6 +163,7 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
     rotating = true;
     try {
       await invite();
+      if (disposed) return false;
       if (closing) {
         standby = true;
         admission = undefined;
@@ -210,7 +215,8 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
     } else if (action === 'next' || action === 'close') {
       if (!await nextRound(key,required,action === 'close')) return null;
     }
-    return {...hostStatus(adminRound,snapshot(),admission),seats:seats()};
+    return {...hostStatus(adminRound,snapshot(),admission),seats:seats(),
+      ...(roomNumber && !standby ? {roomNumber,roomUrl,qr} : {})};
   }
 
   function handleRequest(screen, req, res) {
@@ -229,7 +235,7 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
         return res.writeHead(200,{'Content-Type':'text/plain'}).end('ready');
       if (req.url === '/host' || req.url === '/host-session')
         return host(req,res).catch(() => res.writeHead(500).end());
-      if (standby) return res.writeHead(404).end('Waiting for the host.');
+      if (standby && !(multi && pages.has(req.url))) return res.writeHead(404).end('Waiting for the host.');
       if (req.url === path && req.method === 'POST') {
         const active = admission;
         return active.verify(req,res,session(req),origin,
@@ -255,7 +261,8 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
       const action = admission ? admission.entry(token,res,path,origin.startsWith('https:'),!hasSeat(token)) : 'full';
       if (action !== 'member') {
         const page = fromSite ? siteEntry : pages.get('/entry')[0];
-        const body = action === 'prompt' ? page : page.toString('utf8').replace('<body>','<body data-'+action+'>');
+        const html = roomNumber ? page.toString('utf8').replace('>경기 입장</h1>','>방 '+roomNumber+' 입장</h1>') : page;
+        const body = action === 'prompt' ? html : html.toString('utf8').replace('<body>','<body data-'+action+'>');
         return res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}).end(body);
       }
       if (fromSite) return res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}).end(sitePhone);
@@ -279,11 +286,7 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
     }
     res.writeHead(200, {'Content-Type': asset[1].startsWith('text/') ? asset[1] + '; charset=utf-8' : asset[1]}).end(asset[0]);
   }
-  // A separate loopback-only listener keeps Unity and the browser wall out of the tunnel.
-  const phones = http.createServer((req, res) => handleRequest(false, req, res));
-  const display = http.createServer((req, res) => handleRequest(true, req, res));
-  function upgrade(server, screen) {
-    server.on('upgrade', (req, socket, head) => {
+  function upgrade(screen, req, socket, head) {
       const token = session(req);
       const allowed = screen
         ? req.url === '/screen' && req.headers.host === display.host &&
@@ -316,7 +319,7 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
         if (screen) {
           screens++;
           ws.once('close', () => { screens--; });
-          send(ws, {type:'welcome', key:adminCode ? undefined : key, qr, url:origin + path, rules:RULES, allowBots,
+          send(ws, {type:'welcome', key:adminCode ? undefined : key, qr, url:origin + path, roomNumber, rules:RULES, allowBots,
             botCards:allowBots ? cards.map(({id,name,sect,round}) => ({id,name,sect,round})) : undefined});
           send(ws, wallState(snapshot()));
           if (adminCode) return; // Display sockets never accept commands in hosted games.
@@ -400,10 +403,7 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
           nickname:member.nickname, victoryLine:member.victoryLine});
         sendView(ws, room.snapshot(performance.now()));
       });
-    });
   }
-  upgrade(phones, false);
-  upgrade(display, true);
 
   // Positions change every frame and travel as binary. Names are fixed for a round and sent once.
   // Everything else is resent only when it differs.
@@ -447,7 +447,7 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
       throw new Error('유효한 Quick Tunnel 주소가 필요합니다.');
     origin = nextOrigin;
     if (portal) {
-      portal.resume?.();
+      if (!roomNumber) portal.resume?.();
       announce(snapshot());
     } else {
       return QRCode.toBuffer(origin + path,{margin:4,scale:6,errorCorrectionLevel:'M'}).then(image=>{
@@ -469,20 +469,9 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
     clearInterval(heartbeat);
     for (const ws of sockets.clients) ws.terminate();
     sockets.close();
-    for (const server of [phones, display]) {
-      server.close();
-      server.closeAllConnections();
-    }
-    return portal?.close();
+    disposed = true;
   }
   try {
-    const local = 'http://127.0.0.1:' + await listen(phones, port);
-    display.host = '127.0.0.1:' + await listen(display, screenPort);
-    origin = openTunnel ? await openTunnel(local) : publicOrigin || local;
-    if (origin !== local && (new URL(origin).protocol !== 'https:' || new URL(origin).origin !== origin)) {
-      throw new Error('PUBLIC_URL must be an HTTPS origin without a trailing slash or path.');
-    }
-    if (origin === local) portal = undefined;
     await invite();
     announce(snapshot());
     let pulse = 0;
@@ -506,7 +495,7 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
         if (++pulse % 2 === 0) shouldBroadcast = true;
       }
       timer = setTimeout(advance, Math.max(1, Math.ceil(due - performance.now())));
-      if (shouldBroadcast && (sockets.clients.size || portal)) broadcast();
+      if (shouldBroadcast && (sockets.clients.size || (portal && !roomNumber))) broadcast();
     }
     timer = setTimeout(advance, RULES.tickMs);
     heartbeat = setInterval(() => {
@@ -516,8 +505,93 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
         ws.ping();
       }
     }, 5000);
-    return {get url() { return origin + path; }, local, screen:'ws://' + display.host + '/screen',
+    return {handleRequest,upgrade,manage,refreshDisplays,
+      get url() { return origin + path; },
+      get lobbyId() { return lobbyId; },
+      get idle() { return !connections.size && (room.waiting || !!match.result); },
+      accepts(route) { return path === route || retired.has(route); },
       restart:() => nextRound(key), reconnectTunnel, close};
+  } catch (error) {
+    close();
+    throw error;
+  }
+}
+
+export async function serve({port = 8787, screenPort = 8788, publicOrigin, openTunnel, portal,
+    adminCode, operators, standby = false, multi = false, fullRoster = standby, match = new Match({fullRoster})} = {}) {
+  if ((standby || adminCode !== undefined) && (typeof adminCode !== 'string' || !/^[0-9a-f]{64}$/.test(adminCode)))
+    throw new Error('서버 인증 키가 필요합니다.');
+  if (multi && !standby) throw new Error('다중 방은 관리 모드에서만 사용할 수 있습니다.');
+  const allowBots = match.fullRoster && !adminCode && !publicOrigin && !openTunnel;
+  let base, directory, origin;
+  const host = adminCode && createHostHandler(adminCode,(command,owner) =>
+    directory ? directory.manage(command,owner) : base.manage(command),operators);
+
+  function request(screen, req, res) {
+    if (!base) return res.writeHead(503).end();
+    if (directory && !screen && req.url.startsWith('/room/')) {
+      const id = req.url.slice(6);
+      if (req.method !== 'GET' || req.headers.host !== new URL(origin).host)
+        return res.writeHead(404).end();
+      const arena = directory.find(id);
+      const headers = {'Cache-Control':'no-store','Referrer-Policy':'no-referrer'};
+      if (!arena && !portal) return res.writeHead(404,headers).end('Room closed');
+      return res.writeHead(302,{...headers,Location:arena ? new URL(arena.url).pathname : portalUrl+'/?closed'}).end();
+    }
+    if (directory && screen && req.url.startsWith('/?room=')) {
+      if (!/^\/\?room=\d{8}$/.test(req.url) || !directory.find(req.url.slice(7))) return res.writeHead(404).end('Room closed');
+      req.url = '/';
+    }
+    const arena = !screen && directory?.forRoute(req.url);
+    (arena || base).handleRequest(screen,req,res);
+  }
+  const phones = http.createServer((req,res)=>request(false,req,res));
+  // A separate loopback-only listener keeps Unity and the browser wall out of the tunnel.
+  const display = http.createServer((req,res)=>request(true,req,res));
+  for (const server of [phones,display]) {
+    server.on('upgrade',(req,socket,head)=>{
+      const screen = server === display;
+      let arena = base;
+      if (directory && screen && req.url.startsWith('/screen/')) {
+        arena = directory.find(req.url.slice(8));
+        req.url = '/screen';
+      } else if (directory && screen) arena = directory.first() || base;
+      else if (directory) arena = directory.forRoute(req.url.replace(/\/play$/,''));
+      if (!arena) return socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+      arena.upgrade(screen,req,socket,head);
+    });
+  }
+  function close() {
+    directory?.close();
+    base?.close();
+    for (const server of [phones, display]) {
+      server.close();
+      server.closeAllConnections();
+    }
+    return portal?.close();
+  }
+  try {
+    const local = 'http://127.0.0.1:' + await listen(phones, port);
+    display.host = '127.0.0.1:' + await listen(display, screenPort);
+    origin = openTunnel ? await openTunnel(local) : publicOrigin || local;
+    if (origin !== local && (new URL(origin).protocol !== 'https:' || new URL(origin).origin !== origin))
+      throw new Error('PUBLIC_URL must be an HTTPS origin without a trailing slash or path.');
+    if (origin === local) portal = undefined;
+    const options = {display,openTunnel,portal,adminCode,host,multi};
+    base = await createArena({...options,origin,standby,match,allowBots});
+    if (multi) directory = createDirectory(base,(roomNumber,required,codeInUse)=>{
+      const simulation = new Match({fullRoster:required === RULES.capacity});
+      simulation.required = required;
+      return createArena({...options,origin,match:simulation,roomNumber,codeInUse});
+    });
+    function reconnectTunnel(nextOrigin) {
+      const result = base.reconnectTunnel(nextOrigin);
+      origin = nextOrigin;
+      directory?.reconnect(nextOrigin);
+      return result;
+    }
+    return {get url() { return (directory?.first() || base).url; }, local, screen:'ws://' + display.host + '/screen',
+      restart:base.restart, reconnectTunnel, close};
   } catch (error) {
     close();
     throw error;

@@ -199,13 +199,59 @@ async function exercise(browser,site,game,match,setRole) {
   console.log('room closed and session expiry OK');
 }
 
-async function local() {
+async function concurrentHosts(browser,site,game) {
+  const jsQR=createRequire(new URL('../Server/package.json',import.meta.url))('jsqr');
+  const {PNG}=createRequire(new URL('../Server/package.json',import.meta.url))('pngjs');
+  const pages=await Promise.all([390,1280].map(width=>browser.newPage({viewport:{width,height:844}})));
+  const rooms=await Promise.all(pages.map(async (page,i)=>{
+    page.setDefaultTimeout(8000);
+    await page.goto(site+'/admin');
+    await page.fill('#password',testPassword);
+    await page.click('#unlock');
+    await page.fill('#required',String(i+2));
+    await page.click('#command');
+    await page.waitForSelector('#roomQR:visible');
+    const png=PNG.sync.read(await page.locator('#roomQR').screenshot());
+    const url=jsQR(new Uint8ClampedArray(png.data),png.width,png.height)?.data;
+    assert.ok(url?.startsWith(game.local+'/room/'));
+    const number=(await page.textContent('#inviteTitle')).slice(2);
+    assert.match(number,/^\d{8}$/);
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    const code=await page.textContent('#entryCode');
+    const wall=await browser.newPage();
+    await wall.goto(game.screen.replace('ws:','http:').replace('/screen','/?room='+number));
+    await wall.waitForSelector('#roomCode:visible');
+    assert.equal(await wall.textContent('#roomCode'),code);
+    await wall.close();
+    return {url,number,code};
+  }));
+  for(const field of ['url','number','code']) assert.notEqual(rooms[0][field],rooms[1][field]);
+  const phone=await browser.newPage({viewport:{width:320,height:568}});
+  await phone.goto(rooms[0].url);
+  assert.ok((await phone.textContent('#entryTitle')).includes(rooms[0].number));
+  await phone.goto(site);
+  await phone.fill('#roomNumber',rooms[1].number);
+  assert.ok(await phone.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await phone.click('#join');
+  assert.ok((await phone.textContent('#entryTitle')).includes(rooms[1].number));
+  await pages[0].click('#endRoom');
+  await pages[0].click('#confirm');
+  await pages[0].waitForSelector('#invite',{state:'hidden'});
+  await pages[1].reload();
+  await pages[1].fill('#password',testPassword);
+  await pages[1].click('#unlock');
+  await pages[1].waitForSelector('#roomQR:visible');
+  assert.equal(await pages[1].textContent('#entryCode'),rooms[1].code);
+  console.log('parallel host logins, rendered QR, numbered entry, wall and reauthentication OK');
+}
+
+async function local(multi) {
   const adminCode=randomBytes(32).toString('hex');
   const match = new Match({fullRoster:true});
   const dir=mkdtempSync(join(tmpdir(),'arena-browser-'));
-  const game=await serve({port:0,screenPort:0,standby:true,adminCode,match,operators:operators(await verifier(testPassword),Date.now,join(dir,'sample.json'))});
+  const game=await serve({port:0,screenPort:0,standby:true,multi,adminCode,match,operators:operators(await verifier(testPassword),Date.now,join(dir,'sample.json'))});
   let role;
-  const env = {ARENA_OWNER_EMAIL:'owner@example.test',BUCKET:{get:async()=>({json:async()=>({url:'https://admin.trycloudflare.com/join/'+'0'.repeat(24),start:10,expires:Date.now()+30000,mode:'standby',grant:hostGrant(adminCode)})})}};
+  const env = {ARENA_OWNER_EMAIL:'owner@example.test',BUCKET:{get:async()=>({json:async()=>({url:'https://admin.trycloudflare.com/join/'+'0'.repeat(24),start:10,expires:Date.now()+30000,mode:multi?'rooms':'standby',grant:hostGrant(adminCode)})})}};
   const realFetch=globalThis.fetch;
   globalThis.fetch=(url,opts)=>realFetch(url.replace('https://admin.trycloudflare.com/',game.local+'/'),opts);
   const server=createServer(async(req,res)=>{
@@ -217,6 +263,8 @@ async function local() {
     }
     const request = new Request('http://'+req.headers.host+req.url,{method:req.method,headers:req.headers,body:body.length?Buffer.concat(body):undefined});
     const response=await worker.fetch(request,env);
+    if (response.status===302 && response.headers.get('location').startsWith('https://admin.trycloudflare.com/room/'))
+      return res.writeHead(302,{location:game.local+new URL(response.headers.get('location')).pathname}).end();
     res.writeHead(response.status,Object.fromEntries(response.headers));
     res.end(Buffer.from(await response.arrayBuffer()));
   });
@@ -225,7 +273,8 @@ async function local() {
   let browser;
   try {
     browser = await chromium.launch({channel:'chrome'});
-    await exercise(browser,'http://127.0.0.1:'+server.address().port,game,match,value=>{role=value;});
+    if (multi) await concurrentHosts(browser,'http://127.0.0.1:'+server.address().port,game);
+    else await exercise(browser,'http://127.0.0.1:'+server.address().port,game,match,value=>{role=value;});
   } finally {
     await browser?.close();
     server.close();
@@ -234,4 +283,7 @@ async function local() {
     rmSync(dir,{recursive:true,force:true});
   }
 }
-if (process.argv[1]?.endsWith('admin-check.mjs')) await local();
+if (process.argv[1]?.endsWith('admin-check.mjs')) {
+  await local(true);
+  await local(false);
+}

@@ -6,6 +6,17 @@ import {hostGrant, portalUrl} from './portal.js';
 // and the browser session cookie convey no rights here.
 export function createHostHandler(code, execute, operators) {
   let reset = 0, failures = 0;
+  // A group of hosts can sign in together. Keep Argon2 work serialized and
+  // recheck the normal attempt limits when each request reaches the front.
+  let pending = 0, tail = Promise.resolve();
+  async function login(password,source) {
+    if (pending >= 16) return {status:429};
+    pending++;
+    const work = tail.then(()=>operators.login(password,source));
+    tail = work.catch(()=>{});
+    try { return await work; }
+    finally { pending--; }
+  }
   return async (req,res) => {
     if (req.method !== 'POST') return res.writeHead(405).end();
     const auth = /^Bearer ([0-9a-f]{64})$/.exec(req.headers.authorization || '');
@@ -22,11 +33,11 @@ export function createHostHandler(code, execute, operators) {
       }
       return res.writeHead(401).end();
     }
-    return handleHost(req,res,execute,operators);
+    return handleHost(req,res,execute,operators,login);
   };
 }
 
-async function handleHost(req, res, execute, operators) {
+async function handleHost(req, res, execute, operators, login) {
   const fail = status => res.writeHead(status).end();
   if (req.headers.origin !== undefined && req.headers.origin !== portalUrl) return fail(403);
   if (req.headers['content-type']?.split(';')[0].trim().toLowerCase() !== 'application/json') return fail(415);
@@ -67,9 +78,9 @@ async function handleHost(req, res, execute, operators) {
   if (delegate && !operators) return fail(503);
   if (delegate && command?.action==='login') {
     if (Object.keys(command).length!==2) return fail(400);
-    const login=await operators.login(command.password,req.headers['x-arena-source']);
-    if(login.status!==200) return fail(login.status);
-    return res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({token:login.token}));
+    const result=await login(command.password,req.headers['x-arena-source']);
+    if(result.status!==200) return fail(result.status);
+    return res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({token:result.token}));
   }
   if (delegate && command?.action==='logout') return fail(operators.authorize(req.headers['x-arena-session'],'logout'));
   if (!['status','open','start','next','close','kick'].includes(command?.action)) return fail(400);
@@ -84,8 +95,9 @@ async function handleHost(req, res, execute, operators) {
     const status=operators.authorize(req.headers['x-arena-session'],command.action);
     if(status!==200)return fail(status);
   }
-  const state = await execute(command);
+  const state = await execute(command,req.headers['x-arena-room-key']);
   if (!state) return fail(409);
+  if (state.limited) return fail(429);
   res.writeHead(200,{'Content-Type':'application/json; charset=utf-8'}).end(JSON.stringify(state));
 }
 

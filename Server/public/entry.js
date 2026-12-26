@@ -7,7 +7,7 @@ function finish(blocked) {
   document.body.setAttribute(blocked ? 'data-blocked' : 'data-closed','');
   document.getElementById('entryTitle').textContent = blocked ? '입장 제한' : '경기 종료';
   message.textContent = blocked ? '진행자가 퇴장 처리했습니다. 이번 경기에는 다시 입장할 수 없습니다.' :
-    '이번 경기의 참가번호는 만료됐습니다. 다음 경기가 열리면 고정 QR로 다시 입장하세요.';
+    '이번 경기의 참가번호는 만료됐습니다. 다음 경기가 열리면 같은 방의 QR로 다시 입장하세요.';
 }
 
 function ready() {

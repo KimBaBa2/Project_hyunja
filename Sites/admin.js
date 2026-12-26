@@ -1,4 +1,20 @@
 const $ = id => document.getElementById(id);
+// This random room capability survives reauthentication in this tab. It never
+// replaces the operator login and is not part of a participant link.
+function roomKey() {
+  const key = 'hyunja.roomKey';
+  const fresh = () => Array.from(crypto.getRandomValues(new Uint8Array(32)),
+    byte=>byte.toString(16).padStart(2,'0')).join('');
+  try {
+    let value = sessionStorage.getItem(key);
+    if (!/^[a-f0-9]{64}$/.test(value || '')) {
+      value = fresh();
+      sessionStorage.setItem(key,value);
+    }
+    return value;
+  } catch { return fresh(); }
+}
+const manager = roomKey();
 const dialog = document.querySelector('dialog');
 const phases = {
   standby:'개설 대기', waiting:'참가 접수 중', countdown:'시작 준비',
@@ -141,6 +157,9 @@ function message(text, error=false) {
 }
 function reset(signedIn=false) {
   state = null;
+  $('roomQR').removeAttribute('src');
+  $('saveQR').removeAttribute('href');
+  $('wallLink').removeAttribute('href');
   clearSecurity();
   dialog.close();
   pending = target = queued = null;
@@ -186,6 +205,34 @@ function kick(p) {
   $('confirm').textContent = labels.kick;
   dialog.showModal();
 }
+$('copyRoom').onclick = async () => {
+  const url = state?.roomUrl || location.origin;
+  try {
+    await navigator.clipboard.writeText(url);
+    $('copyRoom').textContent = '복사했습니다';
+    setTimeout(()=>{ $('copyRoom').textContent = '참가 링크 복사'; },1800);
+  } catch { window.prompt('참가 링크를 복사하세요.',url); }
+};
+function invitation(s) {
+  const numbered = /^\d{8}$/.test(s.roomNumber || '');
+  $('invite').hidden = s.phase === 'standby';
+  $('wallLink').hidden = !numbered;
+  if (s.phase === 'standby') {
+    $('roomQR').removeAttribute('src');
+    $('saveQR').removeAttribute('href');
+    $('wallLink').removeAttribute('href');
+    return;
+  }
+  const image = numbered ? 'data:image/png;base64,'+s.qr : '/hyunja-qr.png';
+  if ($('roomQR').getAttribute('src') !== image) $('roomQR').src = image;
+  $('saveQR').href = image;
+  $('saveQR').download = 'hyunja-'+(s.roomNumber || 'qr')+'.png';
+  $('inviteTitle').textContent = numbered ? '방 '+s.roomNumber : '참가 QR';
+  $('roomHint').textContent = numbered ?
+    'QR을 스캔하거나 홈페이지에 방 번호 8자리를 입력하세요. 참가번호 6자리는 매 경기 바뀝니다.' :
+    '다음 경기에도 같은 QR을 사용합니다.';
+  if (numbered) $('wallLink').href = 'http://127.0.0.1:8788/?room='+s.roomNumber;
+}
 function display(s) {
   if (!state || state.round !== s.round || state.phase !== s.phase) {
     $('required').value = s.required;
@@ -202,7 +249,8 @@ function display(s) {
   $('login').hidden = true;
   $('lock').hidden = !session;
   $('logout').hidden = !!session;
-  $('panel').hidden = $('invite').hidden = false;
+  $('panel').hidden = false;
+  invitation(s);
   $('phase').textContent = phases[s.phase];
   $('settings').hidden = !['standby','finished'].includes(s.phase);
   $('stats').hidden = $('attendees').hidden = s.phase === 'standby';
@@ -217,7 +265,7 @@ function display(s) {
   const action = commands[s.phase];
   const missing = Math.max(0,s.required - s.count);
   const hints = {
-    standby:'방을 열면 6자리 참가번호가 자동으로 발급됩니다.',
+    standby:'방을 열면 전용 QR과 참가번호가 발급됩니다. 방을 닫을 때까지 이 관리 탭을 유지하세요.',
     waiting:missing ? missing+'명이 더 참가하면 시작할 수 있습니다.' : '시작하면 참가 접수가 마감되고 5초 카운트다운이 시작됩니다.',
     countdown:'시작까지 '+s.remaining+'초',
     selection:'이번 선택 마감까지 '+s.remaining+'초',
@@ -275,7 +323,7 @@ async function request(input,person) {
   let retry = true;
   try {
     const result = await fetch('/api/admin',{
-      method:'POST',headers:{'Content-Type':'application/json',...(session?{'X-Arena-Session':session}:{})},body:JSON.stringify(input),
+      method:'POST',headers:{'Content-Type':'application/json','X-Arena-Room-Key':manager,...(session?{'X-Arena-Session':session}:{})},body:JSON.stringify(input),
       signal:AbortSignal.timeout(7500),redirect:'error',cache:'no-store'
     });
     if(current!==epoch)return;
@@ -306,6 +354,10 @@ async function request(input,person) {
       message(expired ? '관리 시간이 만료되었습니다. 다시 로그인하세요.' :
         denied ? '소유자 관리 권한이 없는 계정입니다. 관리자 비밀번호로 로그인하세요.' :
         '진행자는 관리자 비밀번호로 로그인하세요.',denied);
+      return;
+    }
+    if (result.status === 429) {
+      message('동시 개설 또는 요청 한도에 도달했습니다. 잠시 뒤 다시 시도하세요.',true);
       return;
     }
     if (result.status === 409) {

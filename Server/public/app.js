@@ -1687,18 +1687,18 @@ function showOutcome(result) {
 }
 
 let revision = 0, lastProfile = '', lobbyId, registered = false;
-const nameKey = 'hyunja.lastNickname';
+const nameKey = () => 'hyunja.lastNickname.' + lobbyId;
 
 function rememberName(nickname) {
   try {
-    if (nickname) localStorage.setItem(nameKey, JSON.stringify({lobbyId,nickname}));
-    else localStorage.removeItem(nameKey);
+    if (nickname) localStorage.setItem(nameKey(), JSON.stringify({lobbyId,nickname}));
+    else localStorage.removeItem(nameKey());
   } catch { /* Storage may be disabled. Manual entry still works. */ }
 }
 
 function restoreName() {
   let profile;
-  try { profile = JSON.parse(localStorage.getItem(nameKey)); } catch { return; }
+  try { profile = JSON.parse(localStorage.getItem(nameKey())); } catch { return; }
   if (!lobbyId || profile?.lobbyId !== lobbyId || typeof profile.nickname !== 'string') return;
   $('nickname').value = profile.nickname;
   saveProfile();
@@ -2027,7 +2027,9 @@ function update(state) {
 function connect() {
   if (stopped) return;
   clearTimeout(reconnect);
-  const endpoint = new URL(wall ? '/screen' : location.pathname + '/play', location.href);
+  const roomNumber = new URLSearchParams(location.search).get('room');
+  const screenPath = roomNumber && /^\d{8}$/.test(roomNumber) ? '/screen/'+roomNumber : '/screen';
+  const endpoint = new URL(wall ? screenPath : location.pathname + '/play', location.href);
   endpoint.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
   const socket = ws = new WebSocket(endpoint);
   socket.binaryType = 'arraybuffer';
@@ -2058,7 +2060,7 @@ function connect() {
         $('qr').src = 'data:image/png;base64,' + msg.qr;
         $('qr').hidden = false;
         $('link').href = msg.url;
-        label('link', msg.url);
+        label('link', msg.roomNumber ? '방 '+msg.roomNumber+' · '+msg.url : msg.url);
       } else {
         lobbyId = msg.lobbyId;
         registered = !!msg.nickname;

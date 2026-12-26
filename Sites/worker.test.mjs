@@ -43,7 +43,7 @@ function setup() {
         ...(email ? {'oai-authenticated-user-id':'local-test-user','oai-authenticated-user-email':email} : {}),
         'content-type':'application/json','content-length':String(body.length)}});
     },
-    raw:()=>JSON.parse(state),
+    call,raw:()=>JSON.parse(state),
     publicInfo:()=>call('/api/match'),
     async mode() { return (await (await call('/api/match')).json()).mode; },
     async target() { return (await call('/join?url=https://bad.invalid')).headers.get('location'); },
@@ -323,4 +323,26 @@ test('only the public arena files allow anonymous cross-origin reads',async()=>{
     assert.equal((await read(path)).headers.get('access-control-allow-origin'),null);
   assert.equal((await read('/arena/index.html')).status,404);
   assert.equal((await read('/arena/app.js','POST')).status,405);
+});
+
+test('multi-room invitations resolve only on the signed PC and never expose host credentials', async t=>{
+  const site=setup(), grant='a'.repeat(64), key='b'.repeat(64);
+  const rooms={mode:'rooms',admin:true,protected:true,grant};
+  assert.equal(await site.put({mode:'rooms'}),400);
+  t.mock.method(globalThis,'fetch',async (url,opts)=>{
+    if(url.endsWith('/host-ready')) return new Response('ready');
+    assert.equal(opts.headers['X-Arena-Room-Key'],key);
+    return Response.json({round:'x',phase:'waiting',roster:[]});
+  });
+  assert.equal(await site.put(rooms),204);
+  assert.deepEqual(await (await site.publicInfo()).json(),{mode:'rooms'});
+  for(const id of ['12345678','ab'.repeat(12)]) {
+    const result=await site.call('/room/'+id+'?url=https://wrong.invalid');
+    assert.equal(result.headers.get('location'),'https://match.trycloudflare.com/room/'+id);
+    assert.equal(result.headers.get('cache-control'),'no-store');
+  }
+  assert.equal((await site.call('/room/123')).status,404);
+  assert.equal((await site.host({action:'status'},undefined,undefined,{'x-arena-room-key':key})).status,200);
+  site.expire();
+  assert.equal((await site.call('/room/12345678')).headers.get('location'),'/?closed');
 });

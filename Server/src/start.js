@@ -47,7 +47,7 @@ try {
   const adminCode = portal ? secret : undefined;
   if (internet && !portal) console.warn('홈페이지 등록 키가 없어 경기별 직통 QR을 사용합니다.');
   const options = {
-    portal, adminCode, standby, fullRoster, operators:background ? loadOperators() : undefined,
+    portal, adminCode, standby, multi:standby, fullRoster, operators:background ? loadOperators() : undefined,
     publicOrigin: internet ? process.env.PUBLIC_URL : undefined,
     openTunnel: internet && !process.env.PUBLIC_URL ? tunnel.open : null
   };

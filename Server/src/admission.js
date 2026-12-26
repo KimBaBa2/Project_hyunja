@@ -3,9 +3,9 @@ import {isIP} from 'node:net';
 
 // One round, including its spectators. A browser must present a ticket issued here
 // and prove knowledge of the room code before any game socket can open.
-export function createAdmission(previousCode) {
+export function createAdmission(previousCode,codeInUse) {
   let code;
-  do { code = String(randomInt(1_000_000)).padStart(6,'0'); } while (code === previousCode);
+  do { code = String(randomInt(1_000_000)).padStart(6,'0'); } while (code === previousCode || codeInUse?.(code));
   const pending = new Map(), admitted = new Map(), blocked = new Set();
   const kicked = new Set(), sources = new Map();
   let reset = 0, failures = 0;
