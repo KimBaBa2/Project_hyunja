@@ -326,7 +326,12 @@ export class Match {
       cues.push({...c,x:p.x,y:p.y,angle});
     }
     const feedback=[];
-    for(const p of this.players)feedback.push(...p.previousFeedback,...p.recentFeedback);
+    for(const p of this.players){
+      // The two layers share a one-second (20 tick) timeline, independent of hit feedback.
+      if(p.hp && p.whirlStart && this.tick-p.whirlStart<20)
+        cues.push({kind:'H14',owner:p.id,start:p.whirlStart});
+      feedback.push(...p.previousFeedback,...p.recentFeedback);
+    }
     return {type:'state', tick:this.tick, count:players.length, swings, cues, feedback, walls:this.walls, images:this.images,
       required:this.required, bots:this.bots,
       phase:this.result ? 'finished' : players.length < this.required ? 'waiting' : 'battle',
@@ -376,7 +381,7 @@ export function nearby(state, self) {
   const cues = state.cues.filter(c => {
     if(c.kind==='HU2')return visible.has(c.target);
     if(c.kind==='SU3')return false;
-    if(c.kind==='SU2'||c.kind==='H07'||c.kind==='H07Parry'||c.kind==='H12'||c.kind==='H12Hit')return visible.has(c.owner);
+    if(c.kind==='SU2'||c.kind==='H07'||c.kind==='H07Parry'||c.kind==='H12'||c.kind==='H12Hit'||c.kind==='H14')return visible.has(c.owner);
     const radius=effectRadius[c.kind];
     return radius===undefined || (focus && distance2(c,focus)<=(RULES.sight+radius)**2);
   });

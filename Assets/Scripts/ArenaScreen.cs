@@ -129,7 +129,7 @@ namespace Hyunja
         Texture2D skillFist, skillGold, skillMint, skillWall, skillFan, skillRain, skillInk, skillPlum, skillPlumBlink;
         Texture2D qiGuard, qiGuardHit;
         readonly HashSet<int> qiLabels = new();
-        Texture2D veilBack, veilFront, parry, forceStack, forceCombo;
+        Texture2D veilBack, veilFront, parry, forceStack, forceCombo, whirlBack, whirlFront;
         const int ForceFrames = 33;
         readonly Dictionary<int, double[]> forceMarks = new();
         readonly List<(Swing blade, double start)> forceCombos = new();
@@ -314,6 +314,8 @@ namespace Hyunja
             skillPlumBlink = LoadSheet("SkillPlumBlink.png");
             qiGuard = LoadSheet("SkillQiGuard.png");
             qiGuardHit = LoadSheet("SkillQiGuardHit.png");
+            whirlBack = LoadSheet("SkillWhirlBack.png");
+            whirlFront = LoadSheet("SkillWhirlFront.png");
             veilBack = LoadSheet("SkillVeilBack.png");
             veilFront = LoadSheet("SkillVeilFront.png");
             parry = LoadSheet("SkillParry.png");
@@ -347,6 +349,8 @@ namespace Hyunja
             if (skillPlumBlink) Destroy(skillPlumBlink);
             if (qiGuard) Destroy(qiGuard);
             if (qiGuardHit) Destroy(qiGuardHit);
+            if (whirlBack) Destroy(whirlBack);
+            if (whirlFront) Destroy(whirlFront);
             if (veilBack) Destroy(veilBack);
             if (veilFront) Destroy(veilFront);
             if (parry) Destroy(parry);
@@ -637,14 +641,12 @@ namespace Hyunja
         void AddAccent(CombatFeedback cue, BattleState next, double now)
         {
             if (cue.kind is "T13" or "T07" or "T15") sprayOrigins[cue.owner] = cue;
-            // target=0 is an aggregate for phones, except the actual H14 sweep.
-            if (cue.target == 0 && cue.kind != "H14") return;
+            if (cue.target == 0) return;
             var accent = cue.kind switch
             {
                 "kill" => Accent.Kill,
                 "HU1" or "HU2" or "HU3" => Accent.Ultimate,
                 "poison" or "T04" or "T05" or "TU3" => Accent.Burst,
-                "H14" when cue.target == 0 => Accent.Wave,
                 "H01" or "H03" or "H04" or "H09" or "H10" or "H13" or "H14" => Accent.Cut,
                 "S04" or "S05" or "S11" or "SU1" => Accent.Punch,
                 "S07" or "S09" or "S15" or "guard" or "charge" or "T09" or "T14" or "evade" => Accent.Ward,
@@ -750,7 +752,7 @@ namespace Hyunja
                         Disc(center, 21 - t*6, color, 2);
                         break;
                     case Accent.Wave:
-                        float range = cue.kind == "H14" ? cue.value : cue.kind == "S13" ? 64.8f : 86.4f;
+                        float range = cue.kind == "S13" ? 64.8f : 86.4f;
                         float reach = range * ArenaScale * (dense ? crowdZoom : 1);
                         Disc(at, Mathf.Lerp(10, reach, 1 - (1-t)*(1-t)), color, 2);
                         break;
@@ -834,14 +836,14 @@ namespace Hyunja
             return 0;
         }
 
-        void DrawGuards(bool dense, bool front)
+        void DrawBodyEffects(bool dense, bool front)
         {
             if (front) qiLabels.Clear();
             float elapsed = (float)(Time.unscaledTimeAsDouble - receivedAt);
             float r = compact ? 16 : 19;
             foreach (var cue in state.cues)
             {
-                if (cue.kind != "H07" && !(front && (cue.kind == "H07Parry" ||
+                if (cue.kind != "H07" && cue.kind != "H14" && !(front && (cue.kind == "H07Parry" ||
                     cue.kind == "H12" || cue.kind == "H12Hit"))) continue;
                 if (!fighters.TryGetValue(cue.owner, out var owner)) continue;
                 if (owner.hp <= 0 && cue.kind != "H12Hit") continue;
@@ -865,6 +867,12 @@ namespace Hyunja
                     qiLabels.Add(cue.owner);
                     SkillFrame(qiGuardHit, 8, 6, cue.guards > 0 ? i : 24+i, center,
                         5.4f*r, .5f, .5f, cue.angle+180, 1);
+                    continue;
+                }
+                if (cue.kind == "H14")
+                {
+                    SkillFrame(front ? whirlFront : whirlBack, 6, 5, i, center, 6*r, .5f, .5f, 0, 1,
+                        facingRight.Contains(cue.owner));
                     continue;
                 }
                 if (cue.kind == "H07Parry")
@@ -1617,9 +1625,9 @@ namespace Hyunja
                 lighting.DrawShadows();
             }
             DrawForceCombos(dense, crowded ? 16 : 19);
-            DrawGuards(dense, false);
+            DrawBodyEffects(dense, false);
             lighting.DrawBodies();
-            DrawGuards(dense, true);
+            DrawBodyEffects(dense, true);
             DrawAccents(dense);
             occupied.Clear();
             if (!crowded)

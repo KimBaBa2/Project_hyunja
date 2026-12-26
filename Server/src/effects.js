@@ -201,7 +201,6 @@ function skill(p,id,list,hits,game){
   }
   // Record the origin before evasive movement changes the caster's position.
   if(['H08','H15','S09','S13','S14','S15'].includes(id))note(p,id);
-  if(id==='H14')note(p,id,null,reach(p)*unit,p);
   switch(id){
     case 'H07':
       p.parry=t+24;p.blocks=3;
@@ -211,7 +210,11 @@ function skill(p,id,list,hits,game){
     case 'H08':p.turn*=-1;if(q)p.flank={q,until:t+8,goal:end(q,(q.facing??(a+Math.PI))+Math.PI,1.8)};break;
     case 'H09':p.charge=t+40;p.charged=t+80;p.stored=0;break;
     case 'H13':shift(p,a+p.turn*Math.PI/2,1.4);p.back=q;p.backUntil=t+20;break;
-    case 'H14':for(const v of near(list,p,reach(p)))contact(hits,p,v,6,'H14');break;
+    case 'H14':
+      // Replace the previous cast without scheduling any follow-up damage.
+      p.whirlStart=t;
+      for(const v of near(list,p,reach(p)))contact(hits,p,v,6,'H14');
+      break;
     case 'H15':
       game.images.push({x:p.x,y:p.y,until:t+16,owner:p.id});
       for(const v of list)if(v.target===p){v.target=null;v.ignore=p;v.ignoreUntil=t+16;}

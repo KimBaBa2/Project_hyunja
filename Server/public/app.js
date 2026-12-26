@@ -656,6 +656,8 @@ const skills = {
   blink:skillSheet('PlumBlink',176,176,6),
   qiGuard:skillSheet('QiGuard',100,100,27),
   qiGuardHit:skillSheet('QiGuardHit',108,108,8),
+  whirlBack:skillSheet('WhirlBack',128,128,6),
+  whirlFront:skillSheet('WhirlFront',128,128,6),
   veilBack:skillSheet('VeilBack',96,96,16),
   veilFront:skillSheet('VeilFront',96,96,16),
   forceStack:skillSheet('ForceStack',110,110,10),
@@ -669,7 +671,7 @@ const skills = {
   rain:skillSheet('Rain',160,160,8)
 };
 const flurries = new Map();
-const veils = new Map(), qiGuards = new Map(), guardHits = new Map();
+const veils = new Map(), qiGuards = new Map(), guardHits = new Map(), whirls = new Map();
 const skillRanges = {TU1:144,TU2:172.8,TU3:144,HU3:108};
 
 function skillFrame(sheet, index, x, y, size, pivotX, pivotY, angle, opacity, mirror=false) {
@@ -720,6 +722,7 @@ function effectGap(p) {
 function drawSkills(positions,ox,oy,scale,r,crowded,now) {
   flurries.clear();
   veils.clear();
+  whirls.clear();
   qiGuards.clear();
   guardHits.clear();
   const tick = frame.tick + (now-tickArrived)/rules.tickMs;
@@ -736,6 +739,10 @@ function drawSkills(positions,ox,oy,scale,r,crowded,now) {
   for (const c of frame.cues || []) {
     const t = (tick-c.start)*rules.tickMs/1000;
     // Draw around the final sprite position, including displaced crowd markers.
+    if (c.kind==='H14') {
+      if (t>=0 && t<1) whirls.set(c.owner,Math.floor(t*30));
+      continue;
+    }
     if (c.kind==='H07') {
       const i = Math.floor(t*30);
       // First 64 frames have no blossoms, then 40 frames per remaining guard count.
@@ -1377,12 +1384,14 @@ function draw() {
     const {x,y} = mark || positions.get(p.id);
     if (!wall && (x < -r || x > w+r || y < top-r || y > h-46+r)) continue;
     const color = p.hp ? colors[p.mode] : '#8898ad';
+    const whirl = whirls.get(p.id);
+    const flip = facingRight.get(p.id);
+    if (whirl!=null) skillFrame(skills.whirlBack,whirl,x,y,6*r,.5,.5,0,1,flip);
     const veil = veils.get(p.id);
     if (veil!=null) skillFrame(skills.veilBack,veil,x,y,4.4*r,.5,.5,0,.95);
     ctx.save();
     const motion = attacks.get(p.id);
     const pose = impact || (motion && attackPose(motion,now));
-    const flip = facingRight.get(p.id);
     if (pose || flip) {
       const foot = y + r*.875;
       ctx.translate(x + (pose?.x ?? 0),foot + (pose?.y ?? 0));
@@ -1404,6 +1413,7 @@ function draw() {
     ctx.restore();
     const ring = qiGuards.get(p.id);
     if (ring!=null) skillFrame(skills.qiGuard,ring,x,y,5*r,.5,.5,0,1);
+    if (whirl!=null) skillFrame(skills.whirlFront,whirl,x,y,6*r,.5,.5,0,1,flip);
     if (veil!=null) skillFrame(skills.veilFront,veil,x,y,4.4*r,.5,.5,0,.95);
     if (p.force) {
       const starts = forceMarks.get(p.id);
