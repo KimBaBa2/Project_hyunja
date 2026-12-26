@@ -9,7 +9,7 @@ const hazardKinds = [null,'rock','sword','club'];
 // A single swing can produce many hits. Recent hit count needs two bytes even
 // in a 16-player room. Each fighter may have both a previous blade and a new warning.
 const headerBytes = 19, playerBytes = 16, hitBytes = 13, swingBytes = 13, cueBytes = 12, spotBytes = 4;
-const cueKinds = ['HU1','HU2','HU3','SU1','SU2','SU3','TU1','TU2','TU3'];
+const cueKinds = ['HU1','HU2','HU3','SU1','SU2','SU3','TU1','TU2','TU3','SU1Finish','TU3Burst'];
 
 // Card effects change reach and width in tenths of a world unit. Both stay below 2048 tenths.
 // Zero means the fighter has no cards and the page falls back to the sect defaults.
@@ -77,9 +77,14 @@ function encodeFrame({tick, alive, players, hits, swings, cues = [], walls = [],
     view.setInt16(at + 10, Math.round(c.angle * 100));
     at += cueBytes;
   }
-  for (const spot of [...walls, ...images]) {
-    view.setUint16(at, Math.round(spot.x));
-    view.setUint16(at + 2, Math.round(spot.y));
+  // A wall fits in four bytes: 13 bits per coordinate (0..8191), 6 for remaining ticks (1..60).
+  for (const w of walls) {
+    view.setUint32(at, (w.until - tick) << 26 | Math.round(w.x) << 13 | Math.round(w.y));
+    at += spotBytes;
+  }
+  for (const image of images) {
+    view.setUint16(at, Math.round(image.x));
+    view.setUint16(at + 2, Math.round(image.y));
     at += spotBytes;
   }
   return view.buffer;
@@ -124,9 +129,12 @@ function decodeFrame(data, rules, info, names) {
       x:view.getUint16(at + 2), y:view.getUint16(at + 4), owner:view.getUint16(at + 6),
       target:view.getUint16(at + 8), angle:view.getInt16(at + 10) / 100});
   }
-  for (const [list, count] of [[walls, view.getUint8(17)], [images, view.getUint8(18)]]) {
-    for (let i = count; i > 0; i--, at += spotBytes) list.push({x:view.getUint16(at), y:view.getUint16(at + 2)});
+  for (let count = view.getUint8(17); count > 0; count--, at += spotBytes) {
+    const packed = view.getUint32(at);
+    walls.push({x:packed >>> 13 & 8191, y:packed & 8191, until:tick + (packed >>> 26)});
   }
+  for (let count = view.getUint8(18); count > 0; count--, at += spotBytes)
+    images.push({x:view.getUint16(at), y:view.getUint16(at + 2)});
   return {...info, type:'state', targetNames:info.targets?.map(id => names[id]),
     tick, alive:view.getUint8(4), players, hits, swings, cues, walls, images};
 }

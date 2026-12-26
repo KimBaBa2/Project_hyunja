@@ -24,7 +24,9 @@ function scenario(points, attackers, action) {
 }
 
 function otherSect(augment) {
-  const m = new Match();
+  // A horizontal weapon can hit the caster on the same tick as the third poison stack.
+  // Keep the weapon vertical to isolate the strike under test.
+  const m = new Match({random:()=>.5});
   Object.assign(m.join(), {x:480,y:300,augment});
   Object.assign(m.join(), {x:540,y:300,ready:100,
     augment:augment==='shaolin'?'tang':'hwasan',mode:augment==='shaolin'?'attack':'guard'});

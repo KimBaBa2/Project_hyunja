@@ -288,7 +288,16 @@ export class Match {
       if (windup && !this.result)
         swings.push({...windup,x:Math.round(windup.x),y:Math.round(windup.y)});
     }
-    return {type:'state', tick:this.tick, count:players.length, swings, cues:this.cues, walls:this.walls, images:this.images,
+    // Use current positions even if the caster falls outside a phone's 12 visible neighbours.
+    const cues=[];
+    for(const c of this.cues){
+      if(!followCaster.has(c.kind)){cues.push(c);continue;}
+      const p=this.players.find(v=>v.id===c.owner);
+      if(!p.hp)continue;
+      const angle=c.kind==='SU1' && p.swing?.thrust && p.swing.tick>=c.start ? p.swing.angle : c.angle;
+      cues.push({...c,x:p.x,y:p.y,angle});
+    }
+    return {type:'state', tick:this.tick, count:players.length, swings, cues, walls:this.walls, images:this.images,
       required:this.required, bots:this.bots,
       phase:this.result ? 'finished' : players.length < this.required ? 'waiting' : 'battle',
       result:this.result, canJoin:this.canJoin,
@@ -297,6 +306,9 @@ export class Match {
       hits:this.hits.filter(hit => this.tick - hit.tick <= 60)};
   }
 }
+
+const followCaster=new Set(['SU1','SU2','TU1','TU2','TU3']);
+const effectRadius={SU1:152,SU1Finish:180,TU1:144,TU2:172.8,TU3:144,TU3Burst:144};
 
 // The server selects the view. Spectating changes only the camera, never the socket owner.
 export function nearby(state, self) {
@@ -330,8 +342,14 @@ export function nearby(state, self) {
   } : null;
   const live = !self.hp && !state.result ? state.players.filter(p => p.hp) : [];
   const hazards = focus ? state.hazards.filter(h=>inSight(h,focus,RULES.sight)) : [];
-  // Phones draw HU2 on its target and SU3 as a wall, so other cues of those kinds are never visible.
-  const cues = state.cues.filter(c => c.kind === 'HU2' ? visible.has(c.target) : c.kind !== 'SU3');
+  // An area can reach the camera even if its owner isn't in the visible player list.
+  const cues = state.cues.filter(c => {
+    if(c.kind==='HU2')return visible.has(c.target);
+    if(c.kind==='SU3')return false;
+    if(c.kind==='SU2')return visible.has(c.owner);
+    const radius=effectRadius[c.kind];
+    return radius===undefined || (focus && distance2(c,focus)<=(RULES.sight+radius)**2);
+  });
   return {...state, cues, evadeReady:self.evadeReady, hazards, players, hits, swings, watching, targets:live.map(p => p.id),
     targetNames:live.map(p => p.nickname), record};
 }

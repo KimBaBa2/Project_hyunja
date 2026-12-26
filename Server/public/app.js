@@ -401,11 +401,94 @@ function drawDust(ox, oy, scale, r) {
   }
 }
 
-// Sample the Unity flipbook directly from server time, including after a skipped frame.
+// Each sheet is the same PNG as the Unity Resources asset. Time comes from
+// the server tick, never from the first snapshot that happened to arrive.
+function skillSheet(name, width, height, columns) {
+  const image = new Image();
+  image.onload = draw;
+  image.src = '/Skill' + name + '.png';
+  return {image, width, height, columns};
+}
+const skills = {
+  fist:skillSheet('Fist',160,100,12),
+  gold:skillSheet('Gold',64,60,12),
+  mint:skillSheet('Mint',64,60,12),
+  wall:skillSheet('Wall',160,134,10),
+  fan:skillSheet('Fan',160,160,8),
+  rain:skillSheet('Rain',160,160,8)
+};
+const flurries = new Map();
+const skillRanges = {TU1:144,TU2:172.8,TU3:144,HU3:108};
+
+function skillFrame(sheet, index, x, y, size, pivotX, pivotY, angle, opacity) {
+  const {image,width,height,columns} = sheet;
+  if (!image.naturalWidth || index < 0 || index >= columns * image.naturalHeight / height) return;
+  ctx.save();
+  ctx.translate(x,y);
+  if (angle) ctx.rotate(angle*Math.PI/180);
+  ctx.globalAlpha = opacity;
+  ctx.imageSmoothingEnabled = false;
+  const h = size * height / width;
+  ctx.drawImage(image,index%columns*width,Math.floor(index/columns)*height,width,height,
+    -size*pivotX,-h*pivotY,size,h);
+  ctx.restore();
+}
+
+function drawSkills(positions,ox,oy,scale,r,crowded,now) {
+  flurries.clear();
+  const tick = frame.tick + (now-tickArrived)/rules.tickMs;
+  const alpha = crowded ? 0.46 : 0.88;
+  for (const w of frame.walls || []) {
+    const index = Math.floor(tick - (w.until-60));
+    if (index < 60) skillFrame(skills.wall,index,ox+w.x*scale,oy+w.y*scale,72*scale/.29,.5,1-32/84,0,alpha);
+  }
+  for (const c of frame.cues || []) {
+    const t = (tick-c.start)*rules.tickMs/1000;
+    const x = ox+c.x*scale, y = oy+c.y*scale;
+    const owner = positions.get(c.owner);
+    const cx = owner?.x ?? x, cy = owner?.y ?? y;
+    switch (c.kind) {
+      case 'SU1':
+        flurries.set(c.owner,c);
+        if (t >= 2.5 && t < 3)
+          skillFrame(skills.fist,Math.min(89,Math.floor(t*30)),cx,cy,240*scale,.25,.5,c.angle,alpha);
+        break;
+      case 'SU1Finish':
+        flurries.set(c.owner,c);
+        if (t < .7) skillFrame(skills.fist,90+Math.floor(t*30),x,y,240*scale,.25,.5,c.angle,alpha);
+        break;
+      case 'SU2':
+      case 'TU2':
+        if (owner && t < (c.kind==='SU2' ? 6 : 3))
+          skillFrame(c.kind==='SU2'?skills.gold:skills.mint,Math.floor(t*16),cx,cy+r,4*r,.5,53/60,0,.95);
+        break;
+      case 'TU1':
+        if (t < 1.2) skillFrame(skills.fan,Math.floor(t*24),cx,cy,360*scale,.5,.68,0,alpha);
+        break;
+      case 'TU3':
+        if (t < .6) skillFrame(skills.rain,Math.floor(t*25),cx,cy,360*scale,.5,.68,0,alpha);
+        break;
+      case 'TU3Burst':
+        if (t < 1.95) skillFrame(skills.rain,15+Math.floor(t*24),x,y,360*scale,.5,.68,0,alpha);
+        break;
+    }
+  }
+}
+
 function drawThrust(s, ox, oy, scale, now, crowded) {
   const fist={...augments.get('shaolin'),...s};
   const age = frame.tick - s.tick + (now - tickArrived) / rules.tickMs;
   if (!fist || age >= fist.travel + fist.fade || age < 0) return false;
+  const flurry = flurries.get(s.from);
+  // A swing can remain in the snapshot for eight ticks after release. Do not
+  // bring its ordinary thrust back when the three-second flurry switches to impact.
+  if (flurry?.kind==='SU1Finish' && s.tick<flurry.start) return false;
+  if (flurry?.kind==='SU1' && s.tick>=flurry.start && skills.fist.image.naturalWidth) {
+    const seconds=(s.tick-flurry.start+age)*rules.tickMs/1000;
+    if (seconds<2.5) skillFrame(skills.fist,Math.floor(seconds*30),ox+s.x*scale,oy+s.y*scale,
+      (s.reach||108)*scale/.44,.25,.5,s.angle,crowded ? .65 : 1);
+    return true;
+  }
   if (!thrust.naturalWidth || !age) return true;
   const length = fist.reach * scale * Math.min(1, age / fist.travel);
   const height = fist.width * scale * 128 / 90;
@@ -699,10 +782,14 @@ function draw() {
   const tick = frame.tick + (now-tickArrived)/rules.tickMs;
   lighting.ground(ctx,living,positions,r);
   lighting.prepare(frame,world,tick);
+  drawSkills(positions,ox,oy,scale,r,crowded,now);
+  // Keep the exact boundaries readable when many ultimates overlap.
+  const denseSkills = crowded && (frame.cues?.length || 0) + (frame.walls?.length || 0) > 8;
   for(const group of [frame.walls,frame.images])for(const v of group||[]){
     ctx.beginPath();
     ctx.arc(ox+v.x*scale,oy+v.y*scale,(group===frame.walls?72:12)*scale,0,2*Math.PI);
-    ctx.strokeStyle=group===frame.walls?'#ffd380':'#ff86ab';ctx.lineWidth=3;ctx.stroke();
+    ctx.strokeStyle=group===frame.walls ? (denseSkills ? '#ffd38059' : '#ffd380') : '#ff86ab';
+    ctx.lineWidth=3;ctx.stroke();
   }
   for(const cue of frame.cues||[]){
     ctx.save();
@@ -719,8 +806,9 @@ function draw() {
         ctx.rotate(Math.floor(frame.tick-cue.start+(now-tickArrived)/rules.tickMs)*2.4);
         ctx.beginPath();ctx.moveTo(-24*scale,0);ctx.lineTo(24*scale,0);ctx.stroke();
       }
-    }else if(cue.kind!=='SU3'){
-      const radius=({TU1:144,TU2:172.8,TU3:144,HU3:108})[cue.kind]||22;
+    }else if(skillRanges[cue.kind]){
+      const radius=skillRanges[cue.kind];
+      if(denseSkills && cue.owner!==focusId && cue.kind!=='HU3')ctx.globalAlpha=.2;
       ctx.beginPath();ctx.arc(center.x,center.y,radius*scale,0,Math.PI*2);ctx.stroke();
     }
     ctx.restore();
@@ -902,7 +990,8 @@ function draw() {
     ctx.fillText(title + '  ' + seconds.toFixed(1) + '초',w/2,43);
   }
   const moving = frame.players.some(p => world.get(p.id).x !== p.x || world.get(p.id).y !== p.y);
-  const effects = frame.hazards.length && performance.now()-arrived<100;
+  const effects = (frame.hazards.length || frame.cues?.length || frame.walls?.length) &&
+    now-tickArrived < (frame.phase==='finished' ? 2000 : 150);
   if ((moving || dust.length || swingWarning || effects || slashes.length || impacts.size || shake || lighting.lights.length) && !animation) {
     animation = requestAnimationFrame(() => {
       animation = 0;

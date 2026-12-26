@@ -154,6 +154,8 @@ function cast(p,c,list,hits,game){
     case 'TU2':p.mist=t+60;break;
     case 'TU3':
       after(p,12,(live,rows)=>{
+        // The burst is locked to the damage origin, even when it hits nobody.
+        game.cues.push({kind:'TU3Burst',owner:p.id,x:p.x,y:p.y,start:p.now,until:p.now+39,target:0,angle:0});
         for(const v of near(live,p,4))rows.push([p,v,18,undefined,undefined,'execute']);
         p.hidden=p.now+24;
       });break;
@@ -205,6 +207,13 @@ function skill(p,id,list,hits,game){
 }
 export function prepare(game,list,hits){
   const t=game.tick;
+  // The finisher is visual only. Unlike a damage job it survives the caster's elimination.
+  for(const cue of game.cues){
+    if(cue.kind!=='SU1'||cue.until!==t)continue;
+    const p=game.players.find(player=>player.id===cue.owner);
+    const angle=p.swing?.thrust && p.swing.tick>=cue.start ? p.swing.angle : cue.angle;
+    game.cues.push({kind:'SU1Finish',owner:p.id,x:p.x,y:p.y,start:t,until:t+14,target:0,angle});
+  }
   game.cues=game.cues.filter(v=>v.until>t);
   game.walls=game.walls.filter(w=>w.until>t&&list.some(p=>p.id===w.owner));
   game.images=game.images.filter(w=>w.until>t);

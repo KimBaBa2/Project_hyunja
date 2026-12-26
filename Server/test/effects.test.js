@@ -114,6 +114,68 @@ test('11 execution threshold and simulated zone bypass',()=>{
   assert.equal(fx.damage([a,p,20],m.players),0);
   assert.equal(fx.damage([null,p,20,null,null,'zone'],m.players),20);
 });
+test('SU1 always ends with one visual at tick 60, even without a target, in guard or after elimination',()=>{
+  for(const mode of ['no-target','guard','last-punch','multi-hit','eliminated']){
+    const [m,p,a,b]=setup('shaolin','hwasan','shaolin');
+    p.cards[5]='SU1';
+    p.mode='guard';
+    if(mode==='no-target')a.hidden=b.hidden=1000;
+    assert.equal(fx.ultimate(p,m.tick,m.players),'applied');
+    const hits=[];
+    const step=()=>{m.tick++;fx.prepare(m,m.players.filter(v=>v.hp),hits);};
+    step();
+    const start=m.tick;
+    assert.equal(p.fury,start+60);
+    if(mode==='eliminated')p.hp=0;
+    for(let i=0;i<59;i++)step();
+    if(mode==='last-punch'){
+      p.punch={x:0,y:-1};
+      fx.punch(p,m.players,hits);
+    }
+    if(mode==='multi-hit'){
+      p.punch={x:1,y:0};
+      fx.punch(p,m.players,hits);
+      assert.equal(hits.length,2);
+    }
+    const before=hits.length;
+    assert.ok(!m.snapshot().cues.some(c=>c.kind==='SU1Finish'));
+    step();
+    const [cue]=m.snapshot().cues;
+    assert.deepEqual(cue,{kind:'SU1Finish',owner:p.id,x:p.x,y:p.y,start:start+60,
+      until:start+74,angle:mode==='last-punch'?-90:0,target:0});
+    for(let i=0;i<14;i++){
+      assert.deepEqual(m.snapshot().cues,[cue]);
+      step();
+    }
+    assert.deepEqual(m.snapshot().cues,[]);
+    assert.equal(hits.length,before);
+  }
+});
+
+test('TU3 burst only follows a resolved cast and stays at the impact position during stealth',()=>{
+  for(const cancelled of [false,true]){
+    const [m,p]=setup('tang','shaolin','hwasan');
+    assert.equal(fx.ultimate(p,m.tick,m.players),'applied');
+    const hits=[];
+    const step=()=>{m.tick++;fx.prepare(m,m.players.filter(v=>v.hp),hits);};
+    for(let i=0;i<12;i++)step();
+    assert.equal(m.snapshot().cues[0].kind,'TU3');
+    if(cancelled)p.hp=0;
+    p.x=415;
+    step();
+    p.x=460;
+    assert.equal(hits.length,cancelled?0:2);
+    if(cancelled)assert.deepEqual(m.snapshot().cues,[]);
+    else {
+      const [burst]=m.snapshot().cues;
+      assert.equal(burst.kind,'TU3Burst');
+      assert.equal(burst.x,415);
+      assert.equal(burst.start,33);
+      assert.ok(fx.hidden(p));
+    }
+  }
+});
+
 test('all builds survive strategy changes, casts and snapshots without invalid numeric state',()=>{
   for(const sect of Object.keys(presets)){
     for(let code=0;code<729;code++){
