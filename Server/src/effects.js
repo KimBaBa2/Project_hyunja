@@ -1,6 +1,7 @@
 import {constrain} from './arena.js';
 import {cards} from './cards.js';
 
+export const punchDamage=27;
 const unit=36;
 const stealthTicks=20, stealthCooldown=200;
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y)/unit;
@@ -85,7 +86,7 @@ function poison(p,q,n,list,hits,chain){
   if(count<threshold){p.poison.set(q,{count,until});return;}
   const residual=has(p,'T05');
   if(residual)p.poison.set(q,{count:1,until});else p.poison.delete(q);
-  hits.push([p,q,residual?28:threshold===5?72:36,undefined,undefined,'poison']);
+  hits.push([p,q,residual?26:threshold===5?72:36,undefined,undefined,'poison']);
   if(has(p,'T12')){
     p.heals=p.heals.filter(t=>p.now-t<20);
     if(p.heals.length<3){p.heals.push(p.now);p.recover+=3;}
@@ -205,7 +206,7 @@ function skill(p,id,list,hits,game){
       for(const v of strip(list,p,p,a+Math.PI,2,1))shift(v,a+Math.PI/2*Math.sign(Math.sin(angle(p,v)-a)||1),.6,true);
       shift(p,a,-2);break;
     case 'S15':p.gold=t+40;break;
-    case 'T07':p.fast=t+40;spray(p,list,hits,true);break;
+    case 'T07':p.fast=t+20;spray(p,list,hits,true);break;
     case 'T08':p.retort=t+40;break;
     case 'T09':p.veil=t+40;break;
     case 'T13':spray(p,list,hits,true);shift(p,a,-1.2);break;
@@ -299,7 +300,7 @@ export function punch(p,list,hits){
   if(!targets.length)p.combo=0;
   for(const q of targets){
     const marked=p.marks.get(q)>t;
-    hits.push([p,q,24+(marked?8:0)]);
+    hits.push([p,q,punchDamage+(marked?8:0)]);
     p.marks.delete(q);
     if(p.first&&has(p,'S04'))p.marks.set(q,t+60);
     if(p.fury>t&&p.furyHits.has(q))continue;

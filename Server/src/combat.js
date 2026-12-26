@@ -7,8 +7,9 @@ export const tickMs = 50;
 const ticks = ms => ms / tickMs;
 export const sword = {id:'hwasan', name:'화산파', reach:2*unit, period:ticks(300), damage:6,
   windup:ticks(100), halfArc:85, effect:'기동력과 연타'};
+const fistWindup = ticks(200);
 // The opaque thrust spans 219 by 90 pixels at full extension (half a world unit per pixel).
-export const fist = {id:'shaolin', name:'소림', reach:110, width:45, travel:ticks(150), fade:ticks(250), period:ticks(1200), damage:24,
+export const fist = {id:'shaolin', name:'소림', reach:110, width:45, travel:ticks(150), fade:ticks(250), period:ticks(1000), damage:fx.punchDamage,
   effect:'넉백과 반격'};
 const fan = {id:'tang', name:'사천당가', reach:2.4*unit, period:ticks(600), damage:36,
   effect:'중독과 은신'};
@@ -167,8 +168,8 @@ export function resolveAttack(p,alive,tick,attacks,pushes,threshold) {
     }
     if(p.augment==='shaolin'&&d<=fx.length(p)){
       const {x,y}=direction(p,q);
-      p.ready=tick+(p.fury>tick?8:24);
-      p.punch={x,y,due:tick+6};
+      p.ready=tick+(p.fury>tick?8:fist.period);
+      p.punch={x,y,due:tick+fistWindup};
       if(p.first&&p.cards?.includes('S01'))return fx.punch(p,alive,attacks);
     }
     return;
@@ -220,7 +221,7 @@ export function resolveAttack(p,alive,tick,attacks,pushes,threshold) {
       p.ready = tick+sword.period;
     } else if (p.augment===fist.id && distance2(p,target)<=fist.reach**2+epsilon) {
       const {x,y} = direction(p,target);
-      p.punch = {x,y,due:tick+ticks(300)};
+      p.punch = {x,y,due:tick+fistWindup};
       p.ready = tick+fist.period;
     }
   }
