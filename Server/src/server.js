@@ -184,6 +184,11 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
           }
           const player = member.player;
           const loadout = player || (member.nickname && !room.started ? member.loadout : null);
+          if (request?.type === 'zone') {
+            const status = room.selectZone(member, request, performance.now());
+            send(ws, {type:'zoneAck', status});
+            return;
+          }
           if (request?.type === 'custom') {
             const status = room.customize(member, request, performance.now());
             send(ws, {type:'customAck', status, hair:player?.hair});
@@ -271,7 +276,14 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
       // Bound catch-up after a suspended laptop, and send only the newest snapshot.
       if (now - due > 4 * RULES.tickMs) due = now;
       while (now >= due) {
+        const placing = room.zoneEnd !== null;
         room.step(due);
+        // Publish the exact starting sites before any catch-up movement.
+        if (placing && room.zoneEnd === null) {
+          broadcast();
+          shouldBroadcast = false;
+          pulse = 0;
+        }
         due += RULES.tickMs;
         if (++pulse % 2 === 0) shouldBroadcast = true;
       }

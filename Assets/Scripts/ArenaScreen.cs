@@ -86,6 +86,7 @@ namespace Hyunja
         public string notice = "";
         public bool canJoin = false;
         public string phase = "";
+        public int[] density = Array.Empty<int>();
         public RoundResult result = null;
         public Fighter[] players = Array.Empty<Fighter>();
         public Hit[] hits = Array.Empty<Hit>();
@@ -389,6 +390,7 @@ namespace Hyunja
                 Label(0, 450, 1440, "개발 PC에서 전투 서버를 실행하세요.", 21, Dim, TextAnchor.MiddleCenter);
             }
             else if (state.phase == "waiting" || state.phase == "countdown") DrawLobby();
+            else if (state.phase == "zone") DrawZones();
             else DrawBattle();
             GUI.color = previousColor;
             GUI.matrix = saved;
@@ -681,6 +683,45 @@ namespace Hyunja
                         return true;
             }
             return false;
+        }
+
+        static readonly string[] ZoneLevels = { "비어 있음", "여유", "보통", "혼잡" };
+        static readonly Color[] ZoneColors = { Blue, Mint, Gold, Red };
+        static readonly Vector2[] ZoneLabels = {
+            new Vector2(480,180), new Vector2(680,241), new Vector2(680,375),
+            new Vector2(480,436), new Vector2(280,375), new Vector2(280,241)
+        };
+
+        void DrawZones()
+        {
+            Label(875, 63, 520, $"구역 선택  ·  {state.remaining}초", 29, Gold, TextAnchor.MiddleRight);
+            Box(44, 150, 1008, 700, Panel);
+            Label(68, 162, 960, "휴대폰에서 시작 구역을 선택하세요", 22, Mint);
+            GUI.color = new Color(.65f, .65f, .65f);
+            GUI.DrawTexture(new Rect(68, 215, 960, 600), background, ScaleMode.ScaleToFit);
+            GUI.color = Color.white;
+            var center = new Vector2(68 + 480, 215 + 308);
+            var matrix = GUI.matrix;
+            Box(center.x - 386, center.y - 1, 769, 2, Gold);
+            float angle = Mathf.Atan(1.1f) * Mathf.Rad2Deg;
+            GUIUtility.RotateAroundPivot(angle, center);
+            Box(center.x - 183, center.y - 1, 366, 2, Gold);
+            GUI.matrix = matrix;
+            GUIUtility.RotateAroundPivot(-angle, center);
+            Box(center.x - 183, center.y - 1, 366, 2, Gold);
+            GUI.matrix = matrix;
+            for (int i = 0; i < ZoneLabels.Length && i < state.density.Length; i++)
+            {
+                var p = ZoneLabels[i] + new Vector2(68, 215);
+                int level = Mathf.Clamp(state.density[i], 0, 3);
+                Box(p.x-66, p.y-36, 132, 72, Navy);
+                Box(p.x-66, p.y-36, 132, 3, ZoneColors[level]);
+                Label(p.x-66, p.y-34, 132, ((char)('A'+i)).ToString(), 23, Color.white, TextAnchor.MiddleCenter);
+                Label(p.x-66, p.y-2, 132, ZoneLevels[level], 19, ZoneColors[level], TextAnchor.MiddleCenter);
+            }
+            DrawInvite();
+            Label(1076, 670, 320, "먼저 고르면 외곽부터 배치됩니다", 17, Mint, TextAnchor.MiddleCenter);
+            Label(1076, 716, 320, "미선택 시 가장 한산한 구역에 배정", 16, Dim, TextAnchor.MiddleCenter);
         }
 
         void DrawBattle()

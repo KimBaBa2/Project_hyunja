@@ -32,6 +32,14 @@ export function constrain(x,y) {
   return [px,py];
 }
 
+// Signed clearance to the closest rail of the convex arena.
+export function clearance(x,y) {
+  let depth = Infinity;
+  for (const e of edges)
+    depth = Math.min(depth, (e.dx*(y-e.y) - e.dy*(x-e.x)) / Math.sqrt(e.length2));
+  return depth;
+}
+
 export function spawn(index,fullRoster,capacity) {
   if (!fullRoster && index < 2) return [390+index*180,300];
   const angle = index * 2.39996;

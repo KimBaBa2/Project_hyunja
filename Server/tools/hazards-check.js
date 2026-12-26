@@ -47,7 +47,7 @@ try {
     Object.assign(p,{x:[400,460,860][i],y:300});
   }
   assert.equal(match.choose(c,{type:'choose',mode:'guard',seq:1}),'applied');
-  await wall.waitForFunction(()=>frame?.tick>0,undefined,{timeout:82000});
+  await wall.waitForFunction(()=>frame?.tick>0,undefined,{timeout:92000});
   for (const p of [a,b]) assert.equal(match.choose(p,{type:'choose',mode:'guard',seq:1}),'applied');
   await see(()=>frame.hazards.length===2);
   const pair=await same(()=>frame.hazards);

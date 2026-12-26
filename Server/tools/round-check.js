@@ -71,7 +71,7 @@ try {
   await capture(wall,'countdown');
   await Promise.all(phones.map(p=>p.locator('[data-choice=hwasan]').tap()));
   await capture(wall,'selection');
-  await a.waitForSelector('[data-mode=evade]:enabled',{timeout:82000});
+  await a.waitForSelector('[data-mode=evade]:enabled',{timeout:92000});
   await Promise.all(phones.map((phone,i) =>
     phone.locator('[data-mode=' + ['guard','attack','attack','attack'][i] + ']').tap()));
   for (const viewer of [empty,late]) {

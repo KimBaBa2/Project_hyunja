@@ -562,7 +562,7 @@ function drawHazards(ox,oy,scale,focus) {
 }
 
 function draw() {
-  if (!frame || frame.phase === 'waiting' || frame.phase === 'countdown') return;
+  if (!frame || frame.phase === 'waiting' || frame.phase === 'countdown' || frame.phase === 'zone') return;
   const now = performance.now();
   if (shake && now - shake.start >= shakeMs) shake = null;
   const w = canvas.clientWidth, h = canvas.clientHeight;
@@ -971,10 +971,71 @@ function showRecord(state, previous) {
     label('watchHint','관전할 현자를 선택하세요');
 }
 
+const zonePanel = document.createElement('section');
+zonePanel.id = 'zones';
+zonePanel.hidden = true;
+zonePanel.setAttribute('aria-labelledby','zoneTitle');
+zonePanel.innerHTML = `
+  <div class="row"><h2 id="zoneTitle">시작 구역 선택</h2><b id="zoneTime" role="timer"></b></div>
+  <progress id="zoneClock" aria-label="구역 선택 남은 시간"></progress>
+  <div id="zoneMap"><svg viewBox="0 0 960 600" aria-hidden="true"></svg></div>
+  <strong id="zoneChoice" role="status"></strong>
+  <p id="zoneHint"></p>`;
+document.querySelector(wall ? '.arena' : '.phone').append(zonePanel);
+
+// Clockwise from north. Each polygon meets the rail where its ray exits
+// the server's arena. The label is also a keyboard-accessible button.
+const levels = ['비어 있음','여유','보통','혼잡'];
+const zoneButtons = [
+  ['A',480,165,'345,160 444,106 544,106 624,150'],
+  ['B',702,225,'624,150 889,298 873,308'],
+  ['C',702,391,'873,308 618,460'],
+  ['D',480,451,'618,460 524,513 444,513 342,460'],
+  ['E',258,391,'342,460 92,327 92,308'],
+  ['F',258,225,'92,308 92,298 345,160']
+].map(([zone,x,y,edge]) => {
+  const region = document.createElementNS('http://www.w3.org/2000/svg','polygon');
+  region.setAttribute('points','480,308 '+edge);
+  $('zoneMap').querySelector('svg').append(region);
+  const button = document.createElement('button');
+  button.dataset.zone = zone;
+  button.style.left = (x/9.6)+'%';
+  button.style.top = (y/6)+'%';
+  const level = document.createElement('small');
+  button.append(zone,level);
+  button.onclick = () => {
+    if (!wall && me && frame?.phase === 'zone' && ws.readyState === WebSocket.OPEN)
+      ws.send(JSON.stringify({type:'zone',zone}));
+  };
+  region.onclick = () => button.click();
+  $('zoneMap').append(button);
+  return {button,region,level,zone};
+});
+
+function showZones(state) {
+  const editable = !wall && !!me;
+  label('zoneTime',state.remaining+'초');
+  $('zoneClock').max = rules.zoneSeconds;
+  $('zoneClock').value = state.remaining;
+  for (const [i,{button,region,level,zone}] of zoneButtons.entries()) {
+    const selected = state.zone === zone;
+    button.disabled = !editable || !state.remaining;
+    button.setAttribute('aria-pressed',String(selected));
+    button.dataset.level = region.dataset.level = state.density[i];
+    region.classList.toggle('selected',selected);
+    const value = levels[state.density[i]];
+    if (level.textContent !== value) level.textContent = value;
+  }
+  label('zoneChoice', !editable ? '휴대폰에서 시작 구역을 선택하세요' :
+    state.zone ? state.zone+' 구역 선택 완료' : '지도에서 구역을 눌러 주세요');
+  label('zoneHint', state.zone ? '다른 구역으로 옮기면 그 구역의 마지막 순번이 됩니다.' :
+    '먼저 선택할수록 외곽에서 시작합니다. 선택하지 않으면 가장 한산한 구역에 배정됩니다.');
+}
+
 function update(state) {
   const previous = frame;
   // A new spectator target is a camera cut, not a movement.
-  glide = new Map(previous && previous.watching === state.watching ? previous.players.map(p => [p.id, {...position(p), walkFrame:p.walkFrame}]) : []);
+  glide = new Map(previous && previous.phase !== 'zone' && previous.watching === state.watching ? previous.players.map(p => [p.id, {...position(p), walkFrame:p.walkFrame}]) : []);
   arrived = performance.now();
   updateDust(state, previous);
   // A finished round can keep broadcasting the same tick. Never restart its tail.
@@ -983,16 +1044,28 @@ function update(state) {
   frame = state;
   const lobby = state.phase === 'waiting' || state.phase === 'countdown';
   if (credits.open && state.phase !== 'waiting') credits.close();
+  const zoning = state.phase === 'zone';
+  zonePanel.hidden = !zoning;
   $('lobby').hidden = !lobby;
   if (wall) {
     showWall(state);
-    document.querySelector('.log').hidden = lobby;
+    document.querySelector('.log').hidden = lobby || zoning;
   } else {
     me = state.selfId;
-    document.querySelector('.arena').hidden = lobby;
-    document.querySelector('.vitals').hidden = lobby;
+    document.querySelector('.arena').hidden = lobby || zoning;
+    document.querySelector('.vitals').hidden = lobby || zoning;
   }
   if (!wall) $('appearance').hidden = true;
+  if (zoning) {
+    if (wall) label('count','참가 '+state.count+'명');
+    else {
+      enable(false);
+      document.querySelector('.controls').hidden = true;
+      document.querySelector('.records').hidden = true;
+    }
+    showZones(state);
+    return;
+  }
   if (lobby) {
     if (!wall && !previous && state.editable && !state.registered && !$('nickname').value) restoreName();
     showLobby(state);
@@ -1036,9 +1109,9 @@ function update(state) {
         document.querySelector('.controls').hidden = true;
         $('appearance').hidden = false;
         $('hairOptions').hidden = !editable;
-        label('appearanceTitle', editable ? '소림 · 머리 선택' : '전투 시작 대기');
+        label('appearanceTitle', editable ? '소림 · 머리 선택' : '구역 선택 대기');
         label('appearanceTime', state.remaining+'초');
-        label('appearanceHint', editable ? '시간이 끝나면 선택한 모습으로 전투를 시작합니다.' : '현재 문파의 외형은 그대로 유지됩니다.');
+        label('appearanceHint', editable ? '시간이 끝나면 시작 구역을 선택합니다.' : '현재 문파의 외형은 그대로 유지됩니다.');
         for (const option of $('hairOptions').children)
           option.setAttribute('aria-pressed', String(Number(option.dataset.hair) === focus?.hair));
         draw();
