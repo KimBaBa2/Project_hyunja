@@ -30,6 +30,8 @@ namespace Hyunja
         public int id = 0, x = 0, y = 0, hp = 0, walkFrame = 0;
         public string mode = "", augment = "", nickname = "";
         public int aim = -1, stunUntil = 0;
+        public float reach = 0, width = 0;
+        public bool hidden = false;
         public bool spraying;
         public bool online = false;
     }
@@ -39,12 +41,14 @@ namespace Hyunja
         public int from = 0, tick = 0, x = 0, y = 0;
         public float angle = 0;
         public bool thrust;
+        public float reach, width;
     }
 
     [Serializable] internal class Hazard
     {
         public int id, batch, start, due;
-        public float x, y, radius, endX, endY, travel;
+        public float x, y, radius, endX, endY, travel, angle;
+        public int owner, target, until;
         public string kind = "";
     }
 
@@ -77,7 +81,7 @@ namespace Hyunja
     {
         public int tick = 0, count = 0, alive = 0;
         public int required = 0, bots = 0;
-        public int remaining = 0, entering = 0, spectators = 0;
+        public int round = 0, picked = 0, remaining = 0, entering = 0, spectators = 0;
         public LobbyMember[] roster = Array.Empty<LobbyMember>();
         public string notice = "";
         public bool canJoin = false;
@@ -86,6 +90,7 @@ namespace Hyunja
         public Fighter[] players = Array.Empty<Fighter>();
         public Hit[] hits = Array.Empty<Hit>();
         public Swing[] swings = Array.Empty<Swing>();
+        public Hazard[] cues = Array.Empty<Hazard>(), walls = Array.Empty<Hazard>(), images = Array.Empty<Hazard>();
         public Hazard[] hazards = Array.Empty<Hazard>();
     }
 
@@ -108,7 +113,7 @@ namespace Hyunja
         AugmentOption fist;
         double arrived;
         const float SlashSeconds = 0.3f;
-        readonly List<(Vector2 center, float angle, double start)> slashes = new();
+        readonly List<(Vector2 center, float angle, double start, float reach)> slashes = new();
         const double HitStopSeconds = 0.05;
         readonly Dictionary<int, Fighter> fighters = new();
         readonly Dictionary<int, (Fighter pose, double until)> impacts = new();
@@ -260,7 +265,7 @@ namespace Hyunja
                     if (swing.thrust || swing.tick <= state.tick || swing.tick > next.tick) continue;
                     float age = (next.tick - swing.tick) * room.rules.tickMs / 1000f;
                     if (age < SlashSeconds)
-                        slashes.Add((Origin(swing), swing.angle, now - age));
+                        slashes.Add((Origin(swing), swing.angle, now - age, swing.reach));
                 }
 
                 // Compare HP rather than iterating the bounded recent-hit log.
@@ -286,8 +291,8 @@ namespace Hyunja
             float progress = Mathf.Min(1f, age / fist.travel);
             int index = Mathf.Max(0, (int)((age - fist.travel) * 16 / fist.fade));
             var origin = Origin(swing);
-            float length = fist.reach * progress * 960f / room.rules.width;
-            float height = fist.width * 128f / 90f * 600f / room.rules.height;
+            float length = (swing.reach > 0 ? swing.reach : fist.reach) * progress * 960f / room.rules.width;
+            float height = (swing.width > 0 ? swing.width : fist.width) * 128f / 90f * 600f / room.rules.height;
             GUIUtility.RotateAroundPivot(swing.angle + 180f, origin);
             GUI.color = new Color(1f, 1f, 1f, crowded ? .75f : 1f);
             var uv = new Rect((index % 4 + 3f / 224f) / 4f, (3 - index / 4) / 4f, 219f / 896f, .25f);
@@ -337,6 +342,7 @@ namespace Hyunja
             {
                 int index = (int)((now - slash.start) * frames / SlashSeconds);
                 if (index >= frames) continue;
+                size = (slash.reach > 0 ? slash.reach : room.rules.reach) * 960f / room.rules.width * 128f / 53f;
                 GUIUtility.RotateAroundPivot(slash.angle, slash.center);
                 GUI.DrawTextureWithTexCoords(Blade(slash.center), attack, new Rect(index / (float)frames, 0, 1f / frames, 1));
                 GUI.matrix = matrix;
@@ -558,11 +564,11 @@ namespace Hyunja
                 foreach (var option in room.rules.augments)
                 {
                     if (option.id != p.augment) continue;
-                    float reach = option.reach * scale;
+                    float reach = (p.reach > 0 ? p.reach : option.reach) * scale;
                     if (p.augment == "shaolin" && p.aim >= 0)
                     {
                         GUIUtility.RotateAroundPivot(p.aim, center);
-                        float width = option.width * scale;
+                        float width = (p.width > 0 ? p.width : option.width) * scale;
                         Box(center.x, center.y - width/2, reach, width, new Color(.85f,.32f,.05f,crowded ? .20f : .36f));
                         Box(center.x, center.y - 1, reach, 2, new Color32(164, 62, 14, 255));
                         GUI.matrix = groupMatrix;
@@ -679,7 +685,7 @@ namespace Hyunja
             string detail = state.bots > 0 ? $"봇 {state.bots}명 포함" : "연결됨";
             Label(875, 63, 520, $"{count}    ·    {detail}", 24, Mint, TextAnchor.MiddleRight);
             Box(44, 150, 1008, 700, Panel);
-            Label(67, 162, 440, state.phase == "selection" ? $"문파 선택 · {state.remaining}초 후 전투 시작" : $"진행 {state.tick * room.rules.tickMs / 1000}초", 17, Dim);
+            Label(67, 162, 440, state.phase == "selection" ? (state.round == 0 ? "문파 선택" : $"카드 선택 {state.round}/6") + $" · {state.remaining}초" : $"진행 {state.tick * room.rules.tickMs / 1000}초", 17, Dim);
             Label(824, 162, 70, "공격", 17, Red);
             Label(900, 162, 70, "수비", 17, Mint);
             Label(976, 162, 70, "회피", 17, Blue);
@@ -703,6 +709,38 @@ namespace Hyunja
                     break;
                 }
             }
+            if (state.cues != null) foreach (var cue in state.cues)
+            {
+                var center = new Vector2(68+cue.x,215+cue.y);
+                var saved = GUI.matrix;
+                if (cue.kind == "HU1")
+                {
+                    GUIUtility.RotateAroundPivot(cue.angle, center);
+                    Box(center.x, center.y-21.6f, 162, 43.2f, new Color(1,.7f,.2f,.4f));
+                }
+                else if (cue.kind == "HU2")
+                {
+                    if (fighters.TryGetValue(cue.target, out var target))
+                    {
+                        center = new Vector2(68+target.x,215+target.y);
+                        float elapsed = state.tick-cue.start+(float)(Time.unscaledTimeAsDouble-receivedAt)*1000/room.rules.tickMs;
+                        GUIUtility.RotateAroundPivot(Mathf.Floor(elapsed)*137.5f,center);
+                        Box(center.x-24, center.y-1,48,2,Gold);
+                    }
+                }
+                else if (cue.kind != "SU3")
+                {
+                    if (fighters.TryGetValue(cue.owner, out var caster))
+                        center = new Vector2(68+caster.x,215+caster.y);
+                    float radius = cue.kind == "TU2" ? 172.8f : cue.kind == "TU1" || cue.kind == "TU3" ? 144 : cue.kind == "HU3" ? 108 : 22;
+                    Disc(center,radius,Gold,2);
+                }
+                GUI.matrix = saved;
+            }
+            if (state.walls != null) foreach (var w in state.walls)
+                Disc(new Vector2(68+w.x,215+w.y),72,Gold,3);
+            if (state.images != null) foreach (var w in state.images)
+                Disc(new Vector2(68+w.x,215+w.y),12,Red,3);
             DrawAttackAreas(crowded);
             DrawHazards();
             DrawDust(crowded ? 10 : 19);
@@ -734,7 +772,7 @@ namespace Hyunja
                         ScaleMode.StretchToFill, true, 0, Color.white, 2, 4);
                     GUI.color = new Color(2.8f, 2.5f, 2.2f, 1f);
                 }
-                if (!struck && p.mode == "evade") GUI.color = new Color(1f, 1f, 1f, .45f);
+                if (!struck && p.hidden) GUI.color = new Color(1f, 1f, 1f, .45f);
                 GUI.DrawTextureWithTexCoords(new Rect(x-r, y-r, 2*r, 2*r), sage,
                     new Rect(pose.walkFrame / 6f, 0, 1f / 6f, 1));
                 GUI.color = Color.white;
@@ -755,7 +793,7 @@ namespace Hyunja
                 else
                     FighterLabel(p, x, y, mode, color);
             }
-            Label(520, 162, 240, state.phase == "selection" ? $"문파 확정 {augmented}명" : $"문파 {augmented}명", 17, Gold);
+            Label(520, 162, 240, state.phase == "selection" ? $"선택 확정 {state.picked}명" : $"문파 {augmented}명", 17, Gold);
             if (state.phase == "finished") DrawResult();
             DrawInvite();
             Box(1076, 652, 320, 198, Panel);

@@ -1,0 +1,37 @@
+import assert from 'node:assert/strict';
+import { chromium } from 'playwright-core';
+import { serve } from '../src/server.js';
+import { peer,ticket } from './peer.js';
+
+const game=await serve({port:0,screenPort:0});
+let browser;
+try{
+  browser=await chromium.launch({channel:process.env.BROWSER||'chrome'});
+  const phone=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+  const errors=[];
+  phone.on('pageerror',e=>errors.push(e.message));
+  const wall=peer(game.screen),other=peer(game.url,await ticket(game.url));
+  await Promise.all([wall.ready,other.ready]);
+  await other.profile('상대');
+  await phone.goto(game.url);
+  await phone.fill('#nickname','테스트');
+  await wall.until(m=>m.count===2);
+  const started=wall.start();
+  const picks=['shaolin','S02','S06','S08','S11','S14','SU1'];
+  for(const [round,id] of picks.entries()){
+    const button=phone.locator('[data-choice="'+id+'"]');
+    await button.waitFor({state:'visible',timeout:18000});
+    if(round===6)await phone.screenshot({path:'../Logs/cards.png'});
+    await button.tap();
+    await wall.until(m=>m.phase==='selection'&&m.round===round&&m.picked===1);
+    if(round===3)await phone.reload();
+  }
+  await started;
+  await phone.locator('#ultimate:enabled').tap();
+  await phone.getByText('사용 완료',{exact:true}).waitFor({timeout:4000});
+  assert.deepEqual(errors,[]);
+  console.log('PASS: 7 choices, reconnect, ultimate',picks);
+}finally{
+  await browser?.close();
+  game.close();
+}

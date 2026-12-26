@@ -1,0 +1,348 @@
+import {constrain} from './arena.js';
+import {cards} from './cards.js';
+
+const unit=36;
+const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y)/unit;
+const has=(p,id)=>p.cards?.includes(id);
+const near=(list,p,r,center=p)=>list.filter(q=>q!==p && q.hp && dist(q,center)<=r+1e-8);
+const nearest=(list,p)=>list.sort((a,b)=>dist(p,a)-dist(p,b)||a.id-b.id)[0];
+const angle=(p,q)=>Math.atan2(q.y-p.y,q.x-p.x);
+const end=(p,a,r)=>({x:p.x+unit*r*Math.cos(a),y:p.y+unit*r*Math.sin(a)});
+const direction=(p,q)=>dist(p,q)>0?angle(p,q):p.id<q.id?0:Math.PI;
+const after=(p,n,run)=>p.jobs.push({due:p.now+n,run});
+const addShield=(p,value,time)=>{p.shield=value;p.shieldEnd=p.now+time;};
+function heal(p,n){if(p.hp)p.hp=Math.min(p.maxHp,p.hp+n);}
+function blocked(p,q,w){
+  const dx=q.x-p.x,dy=q.y-p.y;
+  if(dist(p,w)<2)return dist(q,w)>=2;
+  const f=Math.max(0,Math.min(1,((w.x-p.x)*dx+(w.y-p.y)*dy)/(dx*dx+dy*dy||1)));
+  return dist({x:p.x+dx*f,y:p.y+dy*f},w)<2;
+}
+export function move(p,x,y,force=false){
+  if(force && (p.anchor>p.now || immune(p)))return false;
+  const [nx,ny]=constrain(x,y);
+  if(!p.returning && p.walls?.some(w=>blocked(p,{x:nx,y:ny},w)))return true;
+  p.x=nx;p.y=ny;
+  return Math.hypot(x-nx,y-ny)>1e-6;
+}
+function shift(p,a,r,force=false){const q=end(p,a,r);return move(p,q.x,q.y,force);}
+export const immune=p=>p.hidden>p.now && has(p,'T14');
+export const hidden=p=>p.cards?.length?p.hidden>p.now:p.mode==='evade';
+export const reach=p=>has(p,'H06')?2.4:2;
+export const range=p=>p.mist>p.now||p.casting==='TU2'?4.8:has(p,'T02')&&(p.first||p.wide)?3.2:2.4;
+export const length=p=>p.first&&has(p,'S03')?4.2:3;
+export const width=p=>Math.min(3,(1+(p.combo||0)*0.2)*(p.first&&has(p,'S02')?2:1));
+export function privateState(p){
+  if(!p?.cards?.length)return {};
+  return {ultimate:cards.find(c=>c.id===p.cards[5])?.name,used:!!p.used,
+    attackReady:p.attackReady,guardReady:p.guardReady};
+}
+export function transition(p,mode,t){
+  if(!p.cards.length || p.returning || p.stunUntil>t)return;
+  p.now=t;
+  const id=p.cards[mode==='attack'?0:mode==='guard'?2:4];
+  if(mode!=='attack')p.first=false;
+  if(mode!=='guard'){p.charge=0;p.iron=0;p.parry=0;p.anchor=0;p.retort=0;p.veil=0;p.fast=0;}
+  if(mode!=='evade')p.gold=0;
+  if(mode==='attack'&&p.hidden>t)p.hidden=t+1;
+  if(mode!=='guard' && !(mode==='evade'&&has(p,'S15')))p.counter=0;
+  if(mode!=='evade' && p[mode+'Ready']>t)return;
+  if(id==='S08'&&p.counterReady>t)return;
+  if(mode!=='evade')p[mode+'Ready']=t+(mode==='guard'&&has(p,'H11')?120:160);
+  p.pendingSkills.push(id);
+}
+export function ultimate(p,t,alive){
+  const id=p.cards[5];
+  if(!id||!t||!p.hp||p.used||p.returning||t<p.stunUntil)return 'invalid';
+  const q=nearest(alive.filter(v=>v.hp&&v!==p&&!hidden(v)),p);
+  if(!q&&!['SU1','SU2','TU1','TU2','TU3'].includes(id))return 'invalid';
+  const a=q?direction(p,q):0;
+  if(id==='HU1'){
+    const goal=end(p,a,4.5),[x,y]=constrain(goal.x,goal.y);
+    if(Math.hypot(goal.x-x,goal.y-y)>1e-5||p.walls?.some(w=>blocked(p,goal,w)))return 'invalid';
+  }
+  if((id==='SU3'&&dist(p,q)>4)||(id==='HU3'&&dist(p,q)>3)||(id==='HU2'&&dist(p,q)>reach(p)))return 'invalid';
+  p.used=true;p.cast={id,q,a,x:p.x,y:p.y};
+  return 'applied';
+}
+
+function counter(p,list){
+  if(p.now<p.counterReady)return;
+  p.counter=0;p.counterReady=p.now+40;
+  const victims=near(list,p,2.4);
+  if(has(p,'S12')&&victims.length)addShield(p,5*Math.min(4,victims.length),60);
+  for(const q of victims){
+    if(shift(q,direction(p,q),1.2,true)&&has(p,'S11'))p.extra.push([p,q,24]);
+  }
+}
+function poison(p,q,n,list,hits,chain){
+  if(immune(q))return;
+  const count=(p.poison.get(q)?.count||0)+n;
+  const threshold=has(p,'T04')?5:3;
+  const until=p.now+(has(p,'T10')?44:30);
+  if(count<threshold){p.poison.set(q,{count,until});return;}
+  const residual=has(p,'T05');
+  if(residual)p.poison.set(q,{count:1,until});else p.poison.delete(q);
+  hits.push([p,q,residual?28:threshold===5?72:36,undefined,undefined,'poison']);
+  if(has(p,'T12')){
+    p.heals=p.heals.filter(t=>p.now-t<20);
+    if(p.heals.length<3){p.heals.push(p.now);p.recover+=3;}
+  }
+  if(chain && has(p,'T06')&&!chain.used){
+    const next=nearest(near(list,p,1.5,q).filter(v=>v!==q),q);
+    if(next){chain.used=true;poison(p,next,1,list,hits,null);}
+  }
+}
+export function spray(p,list,hits,instant=false){
+  if(p.sprayed===p.now)return;
+  const targets=near(list,p,instant?2.4:range(p));
+  if(!targets.length&&!instant)return;
+  const first=!instant&&p.first;
+  const extra=first&&has(p,'T01')&&nearest(targets,p);
+  const chain={};
+  for(const q of targets)poison(p,q,q===extra?2:1,list,hits,chain);
+  p.sprayRadius=instant?86.4:range(p)*unit;p.sprayed=p.now;p.sprayUntil=p.now+4;
+  if(!instant){p.first=false;p.wide=targets.length>=2;}
+  if(!instant||p.ready<=p.now||p.fast>p.now){
+    p.ready=p.now+(p.mode==='guard'&&!(p.fast>p.now)?20:has(p,'T01')&&targets.length===1?10:12);
+  }
+  return targets;
+}
+function strip(list,p,start,a,r,w){
+  return near(list,p,Math.hypot(r,w/2),start).filter(q=>{
+    const x=(q.x-start.x)/unit,y=(q.y-start.y)/unit;
+    const along=x*Math.cos(a)+y*Math.sin(a);
+    return along>=0&&along<=r+1e-8&&Math.abs(y*Math.cos(a)-x*Math.sin(a))<=w/2+1e-8;
+  });
+}
+function cast(p,c,list,hits,game){
+  const {id,a,q}=c;
+  const t=p.now;
+  const duration={HU1:8,HU2:24,HU3:12,SU1:60,SU2:120,SU3:60,TU1:24,TU2:60,TU3:12}[id];
+  game.cues.push({kind:id,x:c.x,y:c.y,owner:p.id,start:t,until:t+duration,
+    angle:a*180/Math.PI,target:q?.id??0});
+  switch(id){
+    case 'HU1':
+      p.root=t+8;
+      after(p,8,(live,rows)=>{
+        const victims=strip(live,p,c,a,4.5,1.2).sort((x,y)=>dist(c,y)-dist(c,x));
+        const last=victims[0];
+        for(const v of victims){rows.push([p,v,24]);move(v,last.x,last.y,true);}
+        Object.assign(p,end(c,a,4.5));
+      });break;
+    case 'HU2': {
+      let stopped=false;
+      for(let i=1;i<=6;i++)after(p,i*4,(_,rows)=>{
+        if(!q.hp||hidden(q)||dist(p,q)>reach(p)){
+          stopped=true;
+          game.cues=game.cues.filter(v=>v.owner!==p.id);
+        }
+        if(!stopped)rows.push([p,q,6]);
+      });
+      break;
+    }
+    case 'HU3': {
+      const victims=near(list,p,3).slice(0,4);
+      p.invulnerable=t+12;
+      victims.forEach((v,i)=>after(p,1+3*i,(_,rows)=>{if(v.hp)rows.push([p,v,16]);}));
+      after(p,12,()=>move(p,q.x+9,q.y));break;
+    }
+    case 'SU1':p.fury=t+60;p.furyHits=new Set();p.ready=Math.min(p.ready,t+8);break;
+    case 'SU2':p.regen=t+120;break;
+    case 'SU3':move(p,q.x,q.y);game.walls.push({x:p.x,y:p.y,until:t+60,owner:p.id});break;
+    case 'TU1':p.pull=p.root=t+24;break;
+    case 'TU2':p.mist=t+60;break;
+    case 'TU3':
+      after(p,12,(live,rows)=>{
+        for(const v of near(live,p,4))rows.push([p,v,18,undefined,undefined,'execute']);
+        p.hidden=p.now+24;
+      });break;
+  }
+}
+
+function skill(p,id,list,hits,game){
+  const t=p.now,q=p.target?.hp?p.target:nearest(near(list,p,Infinity),p);
+  const a=q?direction(p,q):0;
+  if(id===p.cards[0]){
+    p.first=true;
+    if(id==='H01'&&q){
+      shift(p,a,dist(p,q)+.8);hits.push([p,q,6]);p.dashTarget=q;p.dashAt=t+10;
+    }
+  }
+  if(id===p.cards[2]){
+    if(has(p,'H12'))addShield(p,8,40);
+    if(has(p,'H10'))p.echo=t+60;
+  }
+  if(id===p.cards[4]&&p.augment==='tang')p.hidden=t+24;
+  switch(id){
+    case 'H07':p.parry=t+24;p.blocks=3;break;
+    case 'H08':p.turn*=-1;if(q)p.flank={q,until:t+8,goal:end(q,(q.facing??(a+Math.PI))+Math.PI,1.8)};break;
+    case 'H09':p.charge=t+40;p.charged=t+80;p.stored=0;break;
+    case 'H13':shift(p,a+p.turn*Math.PI/2,1.4);p.back=q;p.backUntil=t+20;break;
+    case 'H14':for(const v of near(list,p,reach(p)))hits.push([p,v,6]);break;
+    case 'H15':
+      game.images.push({x:p.x,y:p.y,until:t+16,owner:p.id});
+      for(const v of list)if(v.target===p){v.target=null;v.ignore=p;v.ignoreUntil=t+16;}
+      break;
+    case 'S07':p.iron=t+20;break;
+    case 'S08':counter(p,list);break;
+    case 'S09':
+      p.anchor=t+40;
+      for(const v of near(list,p,2.5).sort((x,y)=>dist(x,p)-dist(y,p)).slice(0,3)){
+        v.taunt=p;v.tauntEnd=t+24;
+      }
+      break;
+    case 'S13':for(const v of near(list,p,1.8))shift(v,direction(p,v),.8,true);break;
+    case 'S14':
+      for(const v of strip(list,p,p,a+Math.PI,2,1))shift(v,a+Math.PI/2*Math.sign(Math.sin(angle(p,v)-a)||1),.6,true);
+      shift(p,a,-2);break;
+    case 'S15':p.gold=t+40;break;
+    case 'T07':p.fast=t+40;spray(p,list,hits,true);break;
+    case 'T08':p.retort=t+40;break;
+    case 'T09':p.veil=t+40;break;
+    case 'T13':spray(p,list,hits,true);shift(p,a,-1.2);break;
+  }
+}
+export function prepare(game,list,hits){
+  const t=game.tick;
+  game.cues=game.cues.filter(v=>v.until>t);
+  game.walls=game.walls.filter(w=>w.until>t&&list.some(p=>p.id===w.owner));
+  game.images=game.images.filter(w=>w.until>t);
+  for(const p of list){
+    p.now=t;p.walls=game.walls;
+    if(!p.cards.length)continue;
+    if(t===1)transition(p,p.mode,t);
+    if(p.shieldEnd<=t)p.shield=0;
+    if(p.comboEnd<=t)p.combo=0;
+    if(p.speedEnd<=t)p.speedStacks=0;
+    if(has(p,'T15')&&p.hidden>t)for(const stack of p.poison.values())stack.until++;
+  }
+  for(const p of list){
+    if(!p.cards.length)continue;
+    if(p.returning){p.pendingSkills.length=0;continue;}
+    if(p.cast){cast(p,p.cast,list,hits,game);p.cast=null;}
+    for(const id of p.pendingSkills)skill(p,id,list,hits,game);
+    p.pendingSkills.length=0;
+    if(p.flank?.until>t){
+      const {goal,until}=p.flank;
+      shift(p,angle(p,goal),dist(p,goal)/(until-t));p.root=until;
+    }
+    if(p.dashTarget?.hp&&t>p.dashAt-10)p.dashTarget=null;
+    if(p.dashTarget&&!p.dashTarget.hp&&t>=p.dashAt){
+      const next=nearest(near(list,p,4),p);
+      p.dashTarget=null;
+      if(next){p.target=next;skill(p,'H01',list,hits,game);}
+    }
+    if(p.mode==='attack'&&p.backUntil>t&&p.back?.hp&&dist(p,p.back)<=4){
+      shift(p,angle(p,p.back),dist(p,p.back)-.25);hits.push([p,p.back,6]);p.back=null;
+    }
+    if(p.pull>t)for(const v of near(list,p,4)){
+      shift(v,angle(v,p),Math.max(0,dist(p,v)-1.2)/(p.pull-t),true);
+    }
+    if(has(p,'T15')&&p.hidden===t)spray(p,list,hits,true);
+    const jobs=p.jobs;p.jobs=[];
+    for(const job of jobs)if(job.due<=t)job.run(list,hits);else p.jobs.push(job);
+  }
+}
+export function slash(p,list,hits,q){
+  const t=p.now;
+  if(!q?.hp||hidden(q)||dist(p,q)>reach(p))return [];
+  const triple=p.first&&has(p,'H02');
+  const echo=p.echo>t;
+  if(p.targetId!==q.id)p.speedStacks=0;
+  p.targetId=q.id;
+  if(p.first&&has(p,'H03'))for(const v of near(list,p,1.2,q).filter(v=>v!==q).slice(0,2))hits.push([p,v,5]);
+  const prime=p.first&&has(p,'H04');
+  p.echo=0;p.first=false;
+  for(let i=0;i<(triple?3:1);i++){
+    const strike=(_,rows)=>{
+      if(!q.hp)return;
+      p.count=(p.count+1)%5;
+      rows.push([p,q,6+(has(p,'H04')&&!p.count?7:0)]);
+      if(prime&&i===(triple?2:0))p.count=4;
+      if(echo)rows.push([p,q,3]);
+      if(has(p,'H05'))p.swift=p.now+40;
+      if(has(p,'H02')){p.speedStacks=Math.min(6,p.speedStacks+1);p.speedEnd=p.now+40;}
+    };
+    if(i)after(p,2*i,strike);else strike(list,hits);
+  }
+  if(p.charged>t)for(let i=0;i<p.stored;i++)hits.push([p,q,4]);
+  p.stored=0;
+  return [q];
+}
+export function punch(p,list,hits){
+  const t=p.now,a=Math.atan2(p.punch.y,p.punch.x);
+  const origin={x:p.x,y:p.y},r=length(p),w=width(p);
+  const targets=strip(list,p,origin,a,r,w);
+  p.punchSize={w:w*36,r:r*36};p.swing={...origin,angle:a*180/Math.PI,from:p.id,tick:t,thrust:true};
+  p.punch=null;
+  if(!targets.length)p.combo=0;
+  for(const q of targets){
+    const marked=p.marks.get(q)>t;
+    hits.push([p,q,24+(marked?8:0)]);
+    p.marks.delete(q);
+    if(p.first&&has(p,'S04'))p.marks.set(q,t+60);
+    if(p.fury>t&&p.furyHits.has(q))continue;
+    if(p.fury>t)p.furyHits.add(q);
+    const d=dist(p,q);
+    const amount=has(p,'S03')&&d>=2.4?-1:has(p,'S02')?1+Math.max(0,Math.min(.5,(3-d)/4)):1;
+    if(!(q.knockUntil>t)){
+      q.knockUntil=t+12;
+      p.shoves.push({q,a,amount});
+    }
+  }
+  if(targets.length){
+    if(has(p,'S06')){p.combo=Math.min(5,p.combo+1);p.comboEnd=t+60;}
+    if(p.first&&has(p,'S05'))after(p,3,(live,rows)=>{
+      for(const q of strip(live,p,origin,a,r,w))rows.push([p,q,12]);
+    });
+    if(p.first&&has(p,'S01'))shift(p,a,.8);
+  }
+  p.first=false;
+  return targets;
+}
+export function damage(hit,list){
+  const [source,p,n,kind,,type]=hit,t=p.now;
+  if(kind==='rock'||type==='zone')return n;
+  if(immune(p)||p.invulnerable>t)return 0;
+  const direct=source&&type!=='poison';
+  if(direct&&p.parry>t&&p.blocks>0){p.blocks--;return 0;}
+  let value=n;
+  if(p.mode==='guard'){
+    if(source&&p.charge>t)p.stored=Math.min(3,p.stored+1);
+    if(source&&p.iron>t){p.iron=0;if(t>=p.counterReady)p.counter+=n;value*=.1;hit[6]=true;}
+    else value*=p.augment==='tang'?.85:.6;
+  }
+  if(source&&p.veil>t)value*=1-Math.min(.32,.08*(p.poison.get(source)?.count||0));
+  if(direct&&p.retort>t&&dist(p,source)<=2.4&&!(p.retaliated.get(source)>t)){
+    p.retaliated.set(source,t+12);poison(p,source,1,list,p.extra,null);
+  }
+  const scaled=Math.round(value*100)+p.remainder;
+  p.remainder=scaled%100;
+  value=Math.floor(scaled/100);
+  const absorbed=Math.min(p.shield,value);
+  p.shield-=absorbed;value-=absorbed;
+  return type==='execute'&&p.hp-value<=p.maxHp*.05?p.hp:value;
+}
+export function finish(list){
+  for(const p of list){
+    if(!p.hp||!p.cards.length)continue;
+    if(p.counter>=18)counter(p,list);
+    if(p.regen>p.now||p.now-p.lastCombat>=80){
+      if(++p.regenTicks>=20){heal(p,4);p.regenTicks=0;}
+    }else p.regenTicks=0;
+    heal(p,p.recover);p.recover=0;
+    for(const {q,a,amount} of p.shoves)if(q.hp)shift(q,a,amount,true);
+    p.shoves.length=0;
+  }
+}
+export function record(p,source,n,raw){
+  p.received+=n;
+  if(!source||!n)return;
+  source.lastCombat=p.lastCombat=p.now;
+  if(p.augment!=='shaolin'||!p.cards.length)return;
+  if(p.mode==='guard'){
+    if(!raw&&p.now>=p.counterReady)p.counter+=n;
+    if(has(p,'S10'))for(let i=1;i<=3;i++)after(p,i*20,()=>{p.recover+=Math.floor(n*i/12)-Math.floor(n*(i-1)/12);});
+  }else if(p.gold>p.now)p.counter+=n/2;
+}

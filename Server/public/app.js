@@ -78,6 +78,46 @@ function setupAugments() {
   }));
 }
 
+function cardPicker(state,previous) {
+  const round=state.round;
+  const done=state.cards.length===round;
+  const title=round===6?'필살기':round+'회차 증강';
+  if(previous?.round!==round){
+    choosing=false;
+    $('picker').close();
+    label('pickerTitle',title+' 선택');
+    label('pickerHint','10초 뒤 무작위로 한 장이 확정됩니다.');
+    $('picker').querySelector('.eyebrow').textContent=round+' / 6';
+    $('choices').replaceChildren(...state.options.map(c=>{
+      const button=document.createElement('button');
+      button.dataset.choice=c.id;
+      const desc=document.createElement('small');
+      if(c.opening){
+        const opening=document.createElement('small');
+        opening.textContent='공격 전환 · '+c.opening;
+        button.append(c.name,opening);
+      }
+      desc.textContent=(c.opening?'지속 효과 · '+c.effect.split('. ').slice(1).join('. '):c.effect)+(c.synergy?.length?' · 추천 조합 '+c.synergy.join(', '):'');
+      if(!c.opening)button.append(c.name);
+      button.append(desc);
+      button.onclick=()=>{
+        if(choosing || !canAugment || frame.round!==round || ws.readyState!==1)return;
+        choosing=true;
+        ws.send(JSON.stringify({type:'card',round,choice:c.id}));
+      };
+      return button;
+    }));
+    if(!done) $('picker').showModal();
+  }
+  if(done) $('picker').close();
+  label('current',done?'선택 완료':title+' 선택 중');
+  label('pickerTime',state.remaining+'초');
+  $('pickProgress').value=state.remaining;
+  $('augment').disabled=done;
+  label('augmentName',done?state.options.find(c=>c.id===state.cards.at(-1)).name:title);
+  label('augmentEffect',done?'확정':'선택 열기');
+}
+
 function showAugment(id) {
   const selected = augments.get(id);
   if (selected && $('picker').open) $('picker').close();
@@ -105,6 +145,13 @@ function setMode(player) {
   $('evadeTime').parentElement.disabled = !active || stunned || remaining > 0;
   label('evadeTime', remaining > 0 ? remaining + '초 후 가능' :
     rules.evadeSeconds + '초 · 쿨 ' + rules.evadeCooldownSeconds + '초');
+  for(const button of buttons){
+    if(button.dataset.mode==='evade')continue;
+    const left=Math.ceil(((frame[button.dataset.mode+'Ready']||0)-frame.tick)*rules.tickMs/1000);
+    button.querySelector('small').textContent=left>0?'기술 '+left+'초':'기술 준비';
+  }
+  $('ultimate').disabled=!active||stunned||!frame.ultimate||frame.used;
+  $('ultimate').querySelector('small').textContent=frame.used?'사용 완료':frame.ultimate||'선택 대기';
   const start = pending.get(confirmed);
   if (start === undefined) return;
   const id = confirmed;
@@ -169,6 +216,9 @@ if (wall) {
     }
   });
 } else {
+  $('ultimate').onclick=()=>{
+    if(active&&ws.readyState===1)ws.send(JSON.stringify({type:'ultimate'}));
+  };
   $('augment').addEventListener('click', () => $('picker').showModal());
   $('later').addEventListener('click', () => $('picker').close());
   for (const input of [$('nickname'), $('victoryLine')]) {
@@ -219,7 +269,7 @@ function updateEffects(state, now) {
   for (const s of state.swings) {
     if (s.thrust || s.tick <= frame.tick || s.tick > state.tick) continue;
     const age = (state.tick - s.tick) * rules.tickMs;
-    if (age < slashMs) slashes.push({x:s.x, y:s.y, angle:s.angle * Math.PI / 180, start:now-age});
+    if (age < slashMs) slashes.push({reach:s.reach,x:s.x, y:s.y, angle:s.angle * Math.PI / 180, start:now-age});
   }
 
   // The phone only has three recent hit records in a crowded arena. HP includes all hits.
@@ -270,7 +320,7 @@ function drawDust(ox, oy, scale, r) {
 
 // Sample the Unity flipbook directly from server time, including after a skipped frame.
 function drawThrust(s, ox, oy, scale, now, crowded) {
-  const fist = augments.get('shaolin');
+  const fist={...augments.get('shaolin'),...s};
   const age = frame.tick - s.tick + (now - tickArrived) / rules.tickMs;
   if (!fist || age >= fist.travel + fist.fade || age < 0) return false;
   if (!thrust.naturalWidth || !age) return true;
@@ -312,9 +362,10 @@ function drawSwings(ox, oy, scale, now, crowded) {
   }
   const cell = attack.naturalHeight;
   // The blade is 53 pixels from the centre of a 128 px cell. Scale to world reach.
-  const size = radius * 128 / 53;
+  const baseSize = radius * 128 / 53;
   for (let i = slashes.length - 1; i >= 0; i--) {
     const slash = slashes[i];
+    const size=slash.reach?slash.reach*scale*128/53:baseSize;
     const progress = (now - slash.start) / slashMs;
     if (progress >= 1) {
       slashes.splice(i,1);
@@ -538,7 +589,33 @@ function draw() {
     ctx.fillStyle = '#0b152733';
     ctx.fillRect(ox, y, width, height);
   }
+  for(const group of [frame.walls,frame.images])for(const v of group||[]){
+    ctx.beginPath();
+    ctx.arc(ox+v.x*scale,oy+v.y*scale,(group===frame.walls?72:12)*scale,0,2*Math.PI);
+    ctx.strokeStyle=group===frame.walls?'#ffd380':'#ff86ab';ctx.lineWidth=3;ctx.stroke();
+  }
   const positions = new Map([...world].map(([id, p]) => [id, {x:ox + p.x*scale, y:oy + p.y*scale}]));
+  for(const cue of frame.cues||[]){
+    ctx.save();
+    const center=positions.get(cue.owner)||{x:ox+cue.x*scale,y:oy+cue.y*scale};
+    const x=ox+cue.x*scale,y=oy+cue.y*scale;
+    ctx.strokeStyle='#ffb341';ctx.lineWidth=2;
+    if(cue.kind==='HU1'){
+      ctx.translate(x,y);ctx.rotate(cue.angle*Math.PI/180);
+      ctx.strokeRect(0,-21.6*scale,162*scale,43.2*scale);
+    }else if(cue.kind==='HU2'){
+      const target=positions.get(cue.target);
+      if(target){
+        ctx.translate(target.x,target.y);
+        ctx.rotate(Math.floor(frame.tick-cue.start+(now-tickArrived)/rules.tickMs)*2.4);
+        ctx.beginPath();ctx.moveTo(-24*scale,0);ctx.lineTo(24*scale,0);ctx.stroke();
+      }
+    }else if(cue.kind!=='SU3'){
+      const radius=({TU1:144,TU2:172.8,TU3:144,HU3:108})[cue.kind]||22;
+      ctx.beginPath();ctx.arc(center.x,center.y,radius*scale,0,Math.PI*2);ctx.stroke();
+    }
+    ctx.restore();
+  }
   const living = frame.players.filter(p => p.hp);
   // In a close fight the two extra lines below each fighter cover other zones.
   const crowded = living.length > (wall ? 16 : 6) || (frame.hazards.length>0 &&
@@ -546,7 +623,7 @@ function draw() {
   const r = crowded ? 10 : wall ? Math.min(20,Math.max(12,scale * 23)) : Math.min(18, Math.max(10, scale * 18));
   for (const p of frame.players) {
     if (!p.hp || (p.aim < 0 && !p.spraying)) continue;
-    const option = augments.get(p.augment);
+    const option = p.reach?p:augments.get(p.augment);
     if (!option) continue;
     const {x,y} = positions.get(p.id);
     ctx.save();
@@ -568,7 +645,7 @@ function draw() {
   }
   const self = focus && frame.players.find(p => p.id === focusId);
   const warning = drawHazards(ox,oy,scale,self);
-  const reach = augments.get(self?.augment)?.reach;
+  const reach = self?.reach||augments.get(self?.augment)?.reach;
   if (self?.hp && reach && self.aim < 0) {
     ctx.beginPath();
     ctx.arc(w/2, h/2, reach * scale, 0, 2*Math.PI);
@@ -605,7 +682,7 @@ function draw() {
       ctx.restore();
     }
     ctx.save();
-    if (!impact && p.mode === 'evade') ctx.globalAlpha = 0.45;
+    if (!impact && (p.hidden??(p.mode === 'evade'))) ctx.globalAlpha = 0.45;
     if (sage.naturalWidth) {
       ctx.imageSmoothingEnabled = false;
       const size = Math.round(r * 2);
@@ -909,7 +986,7 @@ function update(state) {
   const focus = wall ? null : state.players.find(p => p.id === id);
   const count = wall ? state.players.filter(p => p.hp && p.augment).length : 0;
   const selecting = state.phase === 'selection';
-  label('tick', selecting ? (wall ? '문파 확정 ' + count + '명' : '전투 준비') + ' · ' + state.remaining + '초' : '진행 ' + Math.floor(state.tick * rules.tickMs / 1000) + '초' +
+  label('tick', selecting ? (state.round ? state.round+'/6회 · 확정 '+state.picked+'명' : wall ? '문파 확정 ' + count + '명' : '전투 준비') + ' · ' + state.remaining + '초' : '진행 ' + Math.floor(state.tick * rules.tickMs / 1000) + '초' +
     (count ? ' · 문파 ' + count + '명' : ''));
   label('count', '생존 ' + state.alive + ' / ' + state.count + '명');
   label('notice', !wall && !state.watching && !state.result ?
@@ -934,6 +1011,12 @@ function update(state) {
       if (active || canAugment) enable(false);
       showRecord(state, previous);
     } else {
+      if(selecting && state.round){
+        enable(false,state.cards.length<state.round);
+        cardPicker(state,previous);
+        draw();
+        return;
+      }
       enable(!selecting, selecting && !selected);
       setMode(focus);
       showAugment(focus.augment);
@@ -1004,6 +1087,8 @@ function connect() {
     } else if (msg.type === 'state') update(msg);
     else if (msg.type === 'info') info = msg;
     else if (msg.type === 'names') nicknames = msg.names;
+    else if(msg.type==='ultimateAck' && msg.status!=='applied')label('current','시전 불가 · 대상과 거리 확인');
+    else if(msg.type==='cardAck') choosing=false;
     else if (msg.type === 'augmentAck' && canAugment) {
       choosing = false;
       showAugment(msg.augment);

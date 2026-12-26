@@ -34,7 +34,16 @@ test('only three sects, one immutable pick; countdown, spectator and expired req
   assert.equal(game.tick,0);
   assert.deepEqual(game.players.map(p=>p.augment),['hwasan','tang','shaolin']);
   assert.equal(room.pick(b,pick('tang'),15001),'invalid');
-  room.step(15050);
+  assert.equal(room.pick(a,{type:'card',round:1,choice:'S01'},15010),'invalid');
+  const card={type:'card',round:1,choice:'H01'};
+  assert.equal(room.pick(a,card,15020),'applied');
+  assert.equal(room.pick(a,card,15030),'duplicate');
+  room.step(25000);
+  assert.equal(room.pick(a,card,25001),'invalid');
+  room.step(75000);
+  assert.equal(a.player.cards[0],'H01');
+  assert.ok(game.players.every(p=>p.cards.length===6));
+  room.step(75050);
   assert.equal(game.tick,1);
 });
 
@@ -49,12 +58,12 @@ test('everyone choosing early still leaves all clocks and players frozen for ten
   for(let now=5050; now<15000; now+=50) room.step(now);
   assert.deepEqual(room.snapshot(14999),{...before,remaining:1});
   assert.equal(before.phase,'selection');
-  room.step(15000);
-  assert.equal(room.snapshot(15000).phase,'battle');
+  room.step(75000);
+  assert.equal(room.snapshot(75000).phase,'battle');
 });
 
 test('wall and phones see one confirmed choice across retries, reconnect and rematch', async t => {
-  const match = new Match();
+  const match = new Match({random:()=>0.45});
   const game = await serve({port:0,screenPort:0,match});
   t.after(game.close);
   const wall = peer(game.screen);

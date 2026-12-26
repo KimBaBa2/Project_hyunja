@@ -41,14 +41,14 @@ test('149 wait, 150 still need the host, then one countdown and distinct spawn p
   assert.equal(m.players.length,0);
   room.step(130000);
   assert.equal(room.snapshot(130000).phase,'selection');
-  room.step(140000);
-  const first = room.snapshot(140000);
+  room.step(200000);
+  const first = room.snapshot(200000);
   for (const option of RULES.augments) assert.equal(first.players.filter(p=>p.augment===option.id).length,50);
   assert.equal(first.phase,'battle');
   assert.equal(m.join(),null);
   assert.equal(new Set(first.players.map(p=>p.x+','+p.y)).size,150);
   assert.ok(first.players.every(p=>p.hp===RULES.maxHp));
-  room.step(140050);
+  room.step(200050);
   assert.equal(m.tick,1);
   assert.ok(m.players.every(p=>p.joined===0));
 });

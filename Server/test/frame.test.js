@@ -100,12 +100,12 @@ test('unchanged details are not resent, and a slow phone skips to the newest sta
   assert.ok(frames >= 8);
   assert.equal(names,1);
   // New and expired warnings change info, flight progress alone must not.
-  const {hazards,...baseline} = initial;
-  let previous = hazards;
-  for (const {hazards:current,...rest} of details) {
-    assert.deepEqual(rest,baseline);
+  let previous=initial;
+  for (const current of details) {
+    assert.deepEqual(current.cards,initial.cards);
+    assert.equal(current.selfId,initial.selfId);
     assert.notDeepEqual(current,previous);
-    previous = current;
+    previous=current;
   }
 
   // Report a backlog on the server's sockets, as a stalled network would.

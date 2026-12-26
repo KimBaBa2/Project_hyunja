@@ -157,7 +157,7 @@ test('four phones, observer reconnect, target loss, result and a clean local-onl
   }
   const [a,b,c,d] = phones;
   await wall.start();
-  for (const p of match.players) p.augment='hwasan';
+  for (const p of match.players) Object.assign(p,{augment:'hwasan',cards:['H02','H05','H08','H11','H15','HU2'],jobs:[]});
   assert.equal(await game.restart(),false);
   const request = async (peer, target) => {
     const reply=peer.until(m=>m.type==='watchAck');

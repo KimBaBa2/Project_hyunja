@@ -70,6 +70,7 @@ function decodeFrame(data, rules, info, names) {
       walkFrame:bits >> 4 & 7, augment:rules.augments[(bits >> 8) - 1]?.id ?? ''};
     // Only the owner needs a confirmed request number.
     if (id === self) player.seq = view.getUint32(7);
+    if(info.sizes)Object.assign(player,info.sizes.find(v=>v.id===id));
     players.push(player);
   }
   for (let i = view.getUint16(12); i > 0; i--, at += hitBytes) {
@@ -84,6 +85,7 @@ function decodeFrame(data, rules, info, names) {
     swings.push({...(x & 0x8000 ? {thrust:true} : {}), from:view.getUint16(at), tick:tick + view.getInt8(at + 2),
       x:x & 0x7fff, y:view.getUint16(at + 5), angle:view.getInt16(at + 7) / 100});
   }
+  if(info.shapes)for(const s of swings)Object.assign(s,info.shapes.find(v=>v.from===s.from));
   return {...info, type:'state', targetNames:info.targets?.map(id => names[id]),
     tick, alive:view.getUint8(4), players, hits, swings};
 }

@@ -83,7 +83,7 @@ try {
   await Promise.all([wall,a,b].map(page => page.waitForFunction(() =>
     dust.length > 0 && dustSheet.naturalHeight > 0 &&
     dustSheet.naturalWidth === 12 * dustSheet.naturalHeight, null, {timeout:15000})));
-  await a.waitForSelector('[data-mode=guard]:enabled',{timeout:12000});
+  await a.waitForSelector('[data-mode=guard]:enabled',{timeout:72000});
   await a.locator('[data-mode=guard]').tap();
   await see(a,'current','수비');
   await see(b,'current','공격');
