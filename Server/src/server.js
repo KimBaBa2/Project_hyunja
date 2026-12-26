@@ -27,14 +27,37 @@ async function listen(server, port) {
   return server.address().port;
 }
 
-export async function serve({port = 8787, screenPort = 8788, publicOrigin, openTunnel} = {}) {
-  const match = new Match();
-  const key = randomBytes(12).toString('hex');
-  const path = '/join/' + key;
+export async function serve({port = 8787, screenPort = 8788, publicOrigin, openTunnel, match = new Match()} = {}) {
+  let key, path, rotating = false;
   const owners = new Map();
   const connections = new Map();
   const sockets = new WebSocketServer({noServer: true, maxPayload: 512, perMessageDeflate: false});
   let origin, qr, timer, heartbeat;
+
+  async function invite() {
+    const nextKey = randomBytes(12).toString('hex');
+    const nextPath = '/join/' + nextKey;
+    const image = await QRCode.toBuffer(origin + nextPath, {margin:4, scale:6, errorCorrectionLevel:'M'});
+    key = nextKey;
+    path = nextPath;
+    qr = image.toString('base64');
+  }
+
+  async function nextRound(expectedKey) {
+    if (rotating || !match.result || expectedKey !== key) return false;
+    rotating = true;
+    try {
+      await invite();
+      match = new Match();
+      connections.clear();
+      owners.clear();
+      // A new socket also renews the Unity welcome/QR. Old inputs lose ownership first.
+      for (const ws of sockets.clients) ws.close(ws.player ? 4003 : 4004, 'New round');
+      return true;
+    } finally {
+      rotating = false;
+    }
+  }
 
   function handleRequest(screen, req, res) {
     res.setHeader('Cache-Control', 'no-store');
@@ -78,10 +101,19 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
         if (screen) {
           send(ws, {type:'welcome', key, qr, url:origin + path, rules:RULES});
           send(ws, match.snapshot());
+          ws.on('message', (data, binary) => {
+            if (binary || ws.readyState !== WebSocket.OPEN) return;
+            let message;
+            try { message = JSON.parse(data.toString()); }
+            catch { return ws.close(1007, 'Bad JSON'); }
+            if (message?.type === 'next') {
+              nextRound(message.key).catch(error => console.error('새 경기 준비 실패', error.message));
+            }
+          });
           return;
         }
         const player = owners.get(token) || match.join();
-        if (!player) return ws.close(4002, 'Full');
+        if (!player) return match.locked ? ws.close(4005, 'Roster closed') : ws.close(4002, 'Full');
         owners.set(token, player);
         const old = connections.get(player);
         connections.set(player, ws);
@@ -104,6 +136,12 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
           let request;
           try { request = JSON.parse(data.toString()); }
           catch { return ws.close(1007, 'Bad JSON'); }
+          if (request?.type === 'watch') {
+            const accepted = match.watch(player, request);
+            send(ws, {type:'watchAck', accepted});
+            send(ws, nearby(match.snapshot(), player));
+            return;
+          }
           const status = match.choose(player, request);
           send(ws, {type:'ack', status, seq:player.seq, mode:player.mode, tick:match.tick});
         });
@@ -133,11 +171,12 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
     if (origin !== local && (new URL(origin).protocol !== 'https:' || new URL(origin).origin !== origin)) {
       throw new Error('PUBLIC_URL must be an HTTPS origin without a trailing slash or path.');
     }
-    const url = origin + path;
-    qr = (await QRCode.toBuffer(url, {margin:4, scale:6, errorCorrectionLevel:'M'})).toString('base64');
+    await invite();
+    let pulse = 0;
     timer = setInterval(() => {
       match.step();
-      if (match.tick % 2 || !sockets.clients.size) return;
+      // Match time stops in the lobby and at the result. Keep sending a heartbeat.
+      if (++pulse % 2 || !sockets.clients.size) return;
       const state = match.snapshot();
       for (const ws of sockets.clients) {
         if (ws.bufferedAmount > 256 * 1024) { ws.terminate(); continue; }
@@ -152,7 +191,8 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
         ws.ping();
       }
     }, 5000);
-    return {url, local, screen:'ws://' + display.host + '/screen', close};
+    return {get url() { return origin + path; }, local, screen:'ws://' + display.host + '/screen',
+      restart:() => nextRound(key), close};
   } catch (error) {
     close();
     throw error;
