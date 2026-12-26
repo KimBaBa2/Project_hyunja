@@ -10,6 +10,7 @@ namespace Hyunja
     {
         public string id = "", name = "";
         public float reach, width;
+        public int travel, fade;
     }
 
     [Serializable] internal class ArenaRules
@@ -37,6 +38,7 @@ namespace Hyunja
     {
         public int from = 0, tick = 0, x = 0, y = 0;
         public float angle = 0;
+        public bool thrust;
     }
 
     [Serializable] internal class Hit
@@ -92,9 +94,10 @@ namespace Hyunja
         ArenaFeed feed;
         Welcome room;
         BattleState state;
-        Texture2D qr, sage, attack, dustSheet;
+        Texture2D qr, sage, attack, dustSheet, thrust;
         const float DustSeconds = 0.3f;
         readonly List<(Vector2 center, double start)> dust = new();
+        AugmentOption fist;
         const float SlashSeconds = 0.3f;
         readonly List<(Vector2 center, float angle, double start)> slashes = new();
         const double HitStopSeconds = 0.05;
@@ -137,6 +140,7 @@ namespace Hyunja
             sage = LoadSheet("Sage.png");
             attack = LoadSheet("Attack.png");
             dustSheet = LoadSheet("FootDust.png");
+            thrust = LoadSheet("Thrust.png");
             feed = new ArenaFeed(new Uri("ws://127.0.0.1:8788/screen"));
             font = Font.CreateDynamicFontFromOSFont(new[] {"Malgun Gothic", "Apple SD Gothic Neo", "Arial"}, 20);
         }
@@ -149,6 +153,7 @@ namespace Hyunja
             if (attack) Destroy(attack);
             if (dustSheet) Destroy(dustSheet);
             dust.Clear();
+            if (thrust) Destroy(thrust);
             slashes.Clear();
             impacts.Clear();
             fighters.Clear();
@@ -181,6 +186,7 @@ namespace Hyunja
                 impacts.Clear();
                 fighters.Clear();
                 room = JsonUtility.FromJson<Welcome>(greeting);
+                fist = Array.Find(room.rules.augments, option => option.id == "shaolin");
                 if (qr) Destroy(qr);
                 qr = new Texture2D(2, 2, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point };
                 ImageConversion.LoadImage(qr, Convert.FromBase64String(room.qr), true);
@@ -238,7 +244,7 @@ namespace Hyunja
                 // A swing can hit any number of players, including zero.
                 foreach (var swing in next.swings)
                 {
-                    if (swing.tick <= state.tick || swing.tick > next.tick) continue;
+                    if (swing.thrust || swing.tick <= state.tick || swing.tick > next.tick) continue;
                     float age = (next.tick - swing.tick) * room.rules.tickMs / 1000f;
                     if (age < SlashSeconds)
                         slashes.Add((Origin(swing), swing.angle, now - age));
@@ -260,6 +266,22 @@ namespace Hyunja
         Vector2 Origin(Swing s) =>
             new Vector2(960f * s.x / room.rules.width, 600f * s.y / room.rules.height);
 
+        // The supplied graph faces left. Cell coordinates are measured from its right edge.
+        void DrawThrust(Swing swing, float age, bool crowded)
+        {
+            if (fist == null || age <= 0 || age >= fist.travel + fist.fade) return;
+            float progress = Mathf.Min(1f, age / fist.travel);
+            int index = Mathf.Max(0, (int)((age - fist.travel) * 16 / fist.fade));
+            var origin = Origin(swing);
+            float length = fist.reach * progress * 960f / room.rules.width;
+            float height = fist.width * 128f / 90f * 600f / room.rules.height;
+            GUIUtility.RotateAroundPivot(swing.angle + 180f, origin);
+            GUI.color = new Color(1f, 1f, 1f, crowded ? .75f : 1f);
+            var uv = new Rect((index % 4 + 3f / 224f) / 4f, (3 - index / 4) / 4f, 219f / 896f, .25f);
+            GUI.DrawTextureWithTexCoords(new Rect(origin.x - length, origin.y - height / 2, length, height), thrust, uv);
+            GUI.color = Color.white;
+        }
+
         void DrawSwings(bool crowded)
         {
             double now = Time.unscaledTimeAsDouble;
@@ -272,6 +294,13 @@ namespace Hyunja
             var matrix = GUI.matrix;
             foreach (var swing in state.swings)
             {
+                if (swing.thrust)
+                {
+                    float age = state.tick - swing.tick + (float)((now - receivedAt) * 1000 / room.rules.tickMs);
+                    DrawThrust(swing, age, crowded);
+                    GUI.matrix = matrix;
+                    continue;
+                }
                 double remaining = (swing.tick - state.tick) * room.rules.tickMs / 1000.0;
                 if (now - receivedAt >= remaining) continue;
                 var origin = Origin(swing);

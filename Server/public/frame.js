@@ -41,7 +41,8 @@ function encodeFrame({tick, alive, players, hits, swings}, self, rules) {
   for (const s of swings) {
     view.setUint16(at, s.from);
     view.setInt8(at + 2, s.tick - tick); // positive during windup
-    view.setUint16(at + 3, s.x);
+    // The arena is 960 units wide. Reserve the high bit for a released thrust.
+    view.setUint16(at + 3, s.x | (s.thrust ? 0x8000 : 0));
     view.setUint16(at + 5, s.y);
     view.setInt16(at + 7, Math.round(s.angle * 100));
     at += swingBytes;
@@ -71,8 +72,9 @@ function decodeFrame(data, rules, info, names) {
       to:view.getUint16(at + 7), damage:view.getUint16(at + 9), hp:view.getUint16(at + 11)});
   }
   for (let i = view.getUint16(14); i > 0; i--, at += swingBytes) {
-    swings.push({from:view.getUint16(at), tick:tick + view.getInt8(at + 2),
-      x:view.getUint16(at + 3), y:view.getUint16(at + 5), angle:view.getInt16(at + 7) / 100});
+    const x = view.getUint16(at + 3);
+    swings.push({...(x & 0x8000 ? {thrust:true} : {}), from:view.getUint16(at), tick:tick + view.getInt8(at + 2),
+      x:x & 0x7fff, y:view.getUint16(at + 5), angle:view.getInt16(at + 7) / 100});
   }
   return {...info, type:'state', targetNames:info.targets?.map(id => names[id]),
     tick, alive:view.getUint8(4), players, hits, swings};
