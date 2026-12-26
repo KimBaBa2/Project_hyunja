@@ -33,6 +33,8 @@ const pages = new Map([
   ['/thrust.png', ['thrust.png', 'image/png']],
   ['/attack.png', ['attack.png', 'image/png']],
   ['/attack-strong.png', ['attack-strong.png', 'image/png']],
+  ['/SkillWhirlBack.webp', ['SkillWhirlBack.webp', 'image/webp']],
+  ['/SkillWhirlFront.webp', ['SkillWhirlFront.webp', 'image/webp']],
   ['/SkillVeilBack.webp', ['SkillVeilBack.webp', 'image/webp']],
   ['/SkillVeilFront.webp', ['SkillVeilFront.webp', 'image/webp']],
   ['/SkillParry.webp', ['SkillParry.webp', 'image/webp']],

@@ -26,9 +26,9 @@ const tenths = value => Math.round((value ?? 0) * 10);
 
 function encodeFrame({tick, alive, players, hits, swings, cues = [], walls = [], images = [], feedback = [], gauge}, self, rules) {
   const stealthLeft = Math.max(0, (self.stealthReady ?? 0) - tick);
-  // H07 and H12 follow a visible fighter. Reuse that row instead of retransmitting ID and position.
+  // H07, H12 and H14 follow a visible fighter. Reuse that row instead of retransmitting ID and position.
   let cueSize = 0;
-  for (const c of cues) cueSize += c.kind==='H07' || c.kind==='H12' ? 2 :
+  for (const c of cues) cueSize += c.kind==='H07' || c.kind==='H12' || c.kind==='H14' ? 2 :
     c.kind==='H12Hit' ? 3 : c.kind==='H07Parry' ? 4 : cueBytes;
   if (cues.length > 255) throw new RangeError('Too many cues in phone frame');
   // If extended, keep both legacy bytes first. Older pages can still read kills and stealth.
@@ -106,6 +106,16 @@ function encodeFrame({tick, alive, players, hits, swings, cues = [], walls = [],
         view.setUint16(at, age << 12 | c.guards << 9 | (c.angle+180));
         at += 2;
       }
+      continue;
+    }
+    if (c.kind==='H14') {
+      // 0x50..0x5f identify the visible caster. No origin or radius needed.
+      const index = players.findIndex(p=>p.id===c.owner);
+      const age = tick-c.start;
+      if (index<0 || index>15 || !Number.isInteger(age) || age<0 || age>255)
+        throw new RangeError('Invalid whirlwind cue');
+      view.setUint8(at++, 0x50 | index);
+      view.setUint8(at++, age);
       continue;
     }
     if (c.kind==='H07' || c.kind==='H07Parry') {
@@ -214,6 +224,11 @@ function decodeFrame(data, rules, info, names) {
       cues.push({kind:'H12Hit', owner:players[code & 15].id, guards:bits >> 9 & 7,
         start:tick-(bits >> 12), angle:(bits & 511)-180});
       at += 3;
+      continue;
+    }
+    if ((code & 0xf0) === 0x50) {
+      cues.push({kind:'H14',owner:players[code & 15].id,start:tick-view.getUint8(at+1)});
+      at += 2;
       continue;
     }
     if (code & 0x80) {

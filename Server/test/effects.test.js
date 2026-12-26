@@ -23,6 +23,25 @@ function setup(...sects){
 }
 const advance=(m,n)=>{while(n-->0)m.step();};
 
+test('H14 only cuts enemies inside the starting radius, even while its petals follow the caster',()=>{
+  for(const [card,radius] of [['H04',72],['H06',86.4]]){
+    const [m,p,edge,out]=setup('hwasan','shaolin','shaolin');
+    p.cards[1]=card;
+    p.cards[4]='H14';
+    Object.assign(edge,{x:p.x+radius,root:1000});
+    Object.assign(out,{x:p.x-radius-1,root:1000});
+    m.choose(p,{type:'choose',mode:'evade',seq:1});
+    m.step();
+    assert.ok(p.x<400);
+    assert.ok(Math.abs(p.x-out.x)<radius);
+    assert.equal(edge.hp,edge.maxHp-6);
+    assert.equal(out.hp,out.maxHp);
+    advance(m,10);
+    assert.equal(edge.hp,edge.maxHp-6);
+    assert.equal(out.hp,out.maxHp);
+  }
+});
+
 test('H09 stores up to three charges before tick 40 and expires at tick 80',()=>{
   const [m,p,q]=setup('hwasan','shaolin');
   m.choose(p,{type:'choose',mode:'guard',seq:1});

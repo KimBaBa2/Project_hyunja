@@ -44,6 +44,7 @@ globalThis.createBattleFeedback = function createBattleFeedback(ctx,wall) {
        state.guardReady===prev.guardReady&&state.guardReady<=state.tick)announce('수비 준비',ice,now,1);
     for(const e of events) {
       const {owner,target,kind,value}=e;
+      if(!target&&kind==='H14')continue; // Ignore legacy range rings.
       if(!target&&kind==='hit'){
         if(owner===focus)victims=Math.max(victims,value);
         continue;
@@ -164,9 +165,9 @@ globalThis.createBattleFeedback = function createBattleFeedback(ctx,wall) {
         if(!dense||owner===focus?.id)ring(x,y,r*(.9+.5*t),color,2);
       }else if(kind==='T06'||kind==='T08'||kind==='S01'||kind==='S02'||kind==='S03'){
         if(to)line(kind==='T08'&&from?from:fixed,to,color,2.5);
-      }else if(kind==='H14'||kind==='S13'||kind==='counter'){
-        const range=kind==='H14'?value:kind==='S13'?64.8:86.4;
-        ring(fixed.x,fixed.y,range*scale*(1-(1-t)**3),color,kind==='H14'?3:2);
+      }else if(kind==='S13'||kind==='counter'){
+        const range=kind==='S13'?64.8:86.4;
+        ring(fixed.x,fixed.y,range*scale*(1-(1-t)**3),color,2);
       }else if(['H08','S14','H15','T13'].includes(kind)){
         if(from)line(fixed,from,color,2);
       }else if(heal.has(kind)){

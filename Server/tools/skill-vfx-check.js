@@ -72,6 +72,17 @@ for(const finish of [false,true]){
       samples.set((finish?600:500)+age,{...qi.snapshot(),spectators:0});
   }
 }
+// Miss on the first evade, then re-enter evade while the petals still follow the caster.
+const whirlMatch=new Match();
+const swordsman=Object.assign(whirlMatch.join(),{x:690,y:450,ready:999,mode:'evade',augment:'hwasan',
+  cards:'H02 H04 H07 H10 H14 HU3'.split(' ')});
+Object.assign(whirlMatch.join(),{x:795,y:450,ready:999,mode:'guard',augment:'shaolin'});
+for(let age=0;age<=28;age++){
+  if(age===7||age===8)whirlMatch.choose(swordsman,{type:'choose',mode:age===7?'attack':'evade',seq:age});
+  whirlMatch.step();
+  if([0,2,6,8,10,18,27,28].includes(age))
+    samples.set(700+age,structuredClone({...whirlMatch.snapshot(),spectators:0}));
+}
 for(const [age,s] of samples) await writeFile(dir+'/'+age+'.json',JSON.stringify(s));
 await writeFile(dir+'/rules.json',JSON.stringify({rules:RULES,url:'local'}));
 const game=await serve({port:0,screenPort:0});
@@ -191,6 +202,21 @@ try{
       if(focus===1)await page.screenshot({path:dir+'/qi-break-'+screen+'.png'});
       assert.deepEqual(await sample(650),{});
     }
+    for (const [focus,watching] of [[1,false],[2,false],[2,true]]) {
+      // Focus on the other fighter so the phone must show a nearby cast even on a miss.
+      const whirl=age=>show(700+age,focus,watching);
+      const layers=i=>({whirlBack:i,whirlFront:i});
+      assert.deepEqual(await whirl(0),layers(0));
+      assert.deepEqual(await whirl(2),layers(3));
+      if(focus===2 || mobile) await page.screenshot({path:dir+'/whirl-'+(mobile&&focus===1?'self':mobile&&watching?'watch':screen)+'.png'});
+      assert.deepEqual(await whirl(6),layers(9));
+      assert.deepEqual(await whirl(8),layers(0));
+      assert.deepEqual(await whirl(10),layers(3));
+      assert.deepEqual(await whirl(10),layers(3));
+      assert.deepEqual(await whirl(18),layers(15));
+      assert.deepEqual(await whirl(27),layers(28));
+      assert.deepEqual(await whirl(28),{});
+    }
     // Two overlapping casts use independent clocks and centers. One caster
     // is outside the nearby player list, so only its cue has coordinates.
     const casts=await page.evaluate(()=>{
@@ -219,7 +245,7 @@ try{
   // The web sheets are lossless WebP. Read stored pixels through WebGL, because a 2D canvas
   // premultiplies alpha and rounds the two formats differently.
   const compare=await browser.newPage();
-  for(const name of ['Fist','Gold','Mint','Fan','Rain','Wall','InkSlash','PlumSeal','PlumBlink','VeilBack','VeilFront','Parry','QiGuard','QiGuardHit','ForceStack','ForceCombo']){
+  for(const name of ['Fist','Gold','Mint','Fan','Rain','Wall','InkSlash','PlumSeal','PlumBlink','VeilBack','VeilFront','Parry','QiGuard','QiGuardHit','ForceStack','ForceCombo','WhirlBack','WhirlFront']){
     const web=await readFile('public/Skill'+name+'.webp','base64');
     const unity=await readFile('../Assets/Resources/Skill'+name+'.png.bytes','base64');
     const same=await compare.evaluate(async urls=>{
@@ -244,7 +270,7 @@ try{
     assert.ok(same,'Skill'+name+' differs from the Unity sheet');
   }
   assert.deepEqual(errors,[]);
-  console.log('Verified all sixteen sheets including Qi Guard, Sword Veil and three parries, burst/finisher frames, expiry, camera cut, repeated snapshot and Unity pixel parity');
+  console.log('Verified all eighteen sheets including Whirlwind Sword, Qi Guard, Sword Veil and three parries, burst/finisher frames, expiry, camera cut, repeated snapshot and Unity pixel parity');
 }finally{
   await browser?.close();
   game.close();

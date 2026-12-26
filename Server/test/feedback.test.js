@@ -148,7 +148,7 @@ test('a lethal rain burst keeps the last position and reports the actual HP loss
   assert.deepEqual(p.recentFeedback.map(e=>[e.kind,e.value,e.x,e.y]),[['TU3',24,554,450],['kill',24,554,450]]);
 });
 
-test('a 149-target sweep retains the count, radius and contacts in a bounded phone frame',()=>{
+test('a 149-target sweep retains the count and contacts without a range ring in a bounded phone frame',()=>{
   const m=new Match({fullRoster:true,random:()=>.5});
   const p=Object.assign(m.join(),{x:500,y:450,mode:'evade',augment:'hwasan',cards:'H02 H04 H07 H11 H14 HU1'.split(' ')});
   while(m.canJoin)Object.assign(m.join(),{x:554,y:450,augment:'shaolin',ready:999});
@@ -158,7 +158,8 @@ test('a 149-target sweep retains the count, radius and contacts in a bounded pho
   const copy=decodeFrame(encodeFrame(view,p,RULES),RULES,{},{}).feedback;
   assert.equal(copy.length,8);
   assert.equal(copy.find(e=>e.kind==='hit'&&!e.target).value,149);
-  assert.ok(copy.find(e=>e.kind==='H14'&&!e.target).value>54);
+  assert.ok(!copy.some(e=>e.kind==='H14'&&!e.target));
+  assert.deepEqual(view.cues.filter(c=>c.kind==='H14'),[{kind:'H14',owner:p.id,start:1}]);
   assert.ok(copy.some(e=>e.kind==='H14'&&e.target&&e.value===6));
   assert.deepEqual(copy,view.feedback);
 });

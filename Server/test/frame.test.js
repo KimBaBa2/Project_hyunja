@@ -74,7 +74,7 @@ test('H09 uses two bits per fighter and blade without growing a 150-player frame
   }
 });
 
-test('Sword Veil uses two bytes plus four per parry, even for the last visible player',()=>{
+test('Sword Veil and Whirlwind Sword use two bytes each plus four per parry at index 15',()=>{
   const m=new Match();
   for(let i=0;i<16;i++)m.join({id:300+i});
   const self=m.players[15], owner=self.id;
@@ -82,13 +82,45 @@ test('Sword Veil uses two bytes plus four per parry, even for the last visible p
   const cues=[{kind:'H07',owner,start:8,guards:0},
     ...[-180,0,179.99].map((angle,i)=>({kind:'H07Parry',owner,start:35,guards:2-i,angle}))];
   const normal={kind:'HU2',start:45,x:450,y:350,owner,target:300,angle:-32};
-  state.cues=[normal,...cues,normal];
+  const whirl={kind:'H14',owner,start:31};
+  state.cues=[normal,...cues,whirl,normal];
   const data=encodeFrame(state,self,RULES);
-  assert.equal(data.byteLength,19+16*16+24+2+3*4);
+  assert.equal(data.byteLength,19+16*16+24+2+3*4+2);
   assert.deepEqual(decodeFrame(data,RULES,{},{}).cues,state.cues);
+  for(const invalid of [{...whirl,owner:0},{...whirl,start:51},{...whirl,start:-206}])
+    assert.throws(()=>encodeFrame({...state,cues:[invalid]},self,RULES),RangeError);
   const full={...state,cues:Array(255).fill(cues[0])};
   assert.equal(decodeFrame(encodeFrame(full,self,RULES),RULES,{},{}).cues.length,255);
   assert.throws(()=>encodeFrame({...full,cues:[...full.cues,normal]},self,RULES),RangeError);
+});
+
+test('all 13 visible whirlwinds survive the feedback cap, follow the camera and expire independently',()=>{
+  const m=new Match({fullRoster:true});
+  while(m.canJoin) Object.assign(m.join(),{x:1200,y:800,augment:'shaolin',mode:'guard',ready:999});
+  const group=m.players.slice(0,14), [caster,other]=group;
+  for(const [i,p] of group.entries()) Object.assign(p,{x:450+i*2,y:400,mode:'evade',augment:'hwasan',
+    cards:'H02 H04 H07 H11 H14 HU3'.split(' ')});
+  m.step();
+  const state=m.snapshot();
+  const local=nearby(state,caster);
+  const roundTrip=view=>decodeFrame(encodeFrame(view,caster,RULES),RULES,{},{}).cues;
+  assert.equal(state.cues.length,14);
+  assert.equal(local.feedback.length,8);
+  assert.equal(local.cues.length,13);
+  assert.deepEqual(roundTrip(local),local.players.map(p=>({kind:'H14',owner:p.id,start:1})).sort((a,b)=>a.owner-b.owner));
+  assert.equal(encodeFrame(local,caster,RULES).byteLength-encodeFrame({...local,cues:[]},caster,RULES).byteLength,26);
+  assert.deepEqual(roundTrip(nearby(state,{watching:caster.id})),local.cues);
+  assert.deepEqual(roundTrip(nearby(state,{watching:m.players.at(-1).id})),[]);
+  for(let i=0;i<6;i++)m.step();
+  for(const mode of ['attack','evade'])m.choose(caster,{type:'choose',mode,seq:caster.seq+1});
+  m.step();
+  const whirls=()=>m.snapshot().cues.filter(c=>c.kind==='H14');
+  assert.deepEqual(whirls().filter(c=>c.owner===caster.id),[{kind:'H14',owner:caster.id,start:8}]);
+  assert.equal(whirls().find(c=>c.owner===other.id).start,1);
+  for(let i=0;i<13;i++)m.step();
+  assert.deepEqual(whirls(),[{kind:'H14',owner:caster.id,start:8}]);
+  for(let i=0;i<7;i++)m.step();
+  assert.deepEqual(whirls(),[]);
 });
 
 test('Sword Veil parries survive the hit cap and follow the spectator camera',()=>{
@@ -318,7 +350,7 @@ test('card ranges, shields, ultimates, walls and afterimages travel in the binar
       if (view.players.some(p=>p.hidden)) seen.add('hidden');
     }
   }
-  assert.deepEqual([...seen].sort(),['H07','H07Parry','H12','H12Hit','HU1','HU2','HU3','SU1','SU1Finish','SU2','TU1','TU2','TU3','TU3Burst','hidden','image','shield','wall']);
+  assert.deepEqual([...seen].sort(),['H07','H07Parry','H12','H12Hit','H14','HU1','HU2','HU3','SU1','SU1Finish','SU2','TU1','TU2','TU3','TU3Burst','hidden','image','shield','wall']);
 });
 
 test('Plum Blink follows an omitted caster for 12 ticks without extra frame fields or hits',()=>{
