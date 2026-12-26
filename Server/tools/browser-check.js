@@ -50,11 +50,10 @@ try {
   await see(wall,'roster','바람');
   await capture(wall,'lobby');
   await capture(a,'profile');
-  await b.locator('#augment').tap();
+  assert.ok(await b.locator('#augment').isHidden());
   await wall.click('#start');
-  await see(b,'pickerCountdown','게임 시작');
-  assert.ok(await b.locator('#pickerCountdown').isVisible());
-  await b.locator('#later').tap();
+  await see(b,'countdown','게임 시작');
+  assert.ok(await b.locator('#augment').isHidden());
   await see(a,'countdown','게임 시작');
   await a.fill('#victoryLine', '끝까지 망설였다.');
   await see(a,'saveStatus','저장 완료');

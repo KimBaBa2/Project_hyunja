@@ -52,9 +52,8 @@ async function run(game,browser) {
     await p.goto(url);
     await p.fill('#nickname','현자'+(i+1));
     await p.fill('#victoryLine','승리 '+(i+1));
-    await p.locator('#augment').tap();
-    await p.locator('[data-choice=armor]').tap();
-    await p.waitForFunction(()=>document.querySelector('#augmentName').textContent.includes('철벽'));
+    await p.locator('[data-mode=attack]').waitFor({state:'visible'});
+    assert.ok(await p.locator('#augment').isHidden());
   }
 
   async function connect(user) {
@@ -96,14 +95,9 @@ async function run(game,browser) {
   const denied = extra.until(m=>m.type==='augmentAck');
   extra.ws.send(JSON.stringify({type:'augment',choice:'haste'}));
   assert.equal((await denied).status,'invalid');
-  await Promise.all(users.map(async u=>{
-    const ack=u.client.until(m=>m.type==='augmentAck');
-    u.choice = ['armor','haste','power'][u.client.id % 3];
-    u.client.ws.send(JSON.stringify({type:'augment',choice:u.choice}));
-    assert.equal((await ack).status,'applied');
-  }));
+  assert.ok(await a.locator('#augment').isHidden());
   const first = await wall.until(m=>m.phase==='battle' && m.tick>0,8000);
-  assert.equal(first.players.filter(p=>p.online && p.augment).length,150);
+  assert.ok(first.players.every(p=>p.online && !p.augment));
   const battleStart = elapsed();
   const countdownMs=battleStart-startAt;
   assert.ok(countdownMs>=5000 && countdownMs<7000, 'unexpected countdown: '+countdownMs);
@@ -111,6 +105,18 @@ async function run(game,browser) {
   assert.ok(!JSON.stringify(first).includes('승리 '));
   const targets = await extra.until(m=>m.targets?.length===150);
   assert.equal(targets.selfId,0);
+  await Promise.all(users.map(async u=>{
+    const ack=u.client.until(m=>m.type==='augmentAck');
+    u.choice = ['armor','haste','power'][u.client.id % 3];
+    u.client.ws.send(JSON.stringify({type:'augment',choice:u.choice}));
+    assert.equal((await ack).status,'applied');
+  }));
+  await Promise.all([a,b].map(async p=>{
+    await p.locator('#augment').tap();
+    await p.locator('[data-choice=armor]').tap();
+    await p.waitForFunction(()=>document.querySelector('#augmentName').textContent.includes('철벽'));
+  }));
+  await wall.until(m=>m.players?.filter(p=>p.online && p.augment).length===150);
   const watch = extra.until(m=>m.type==='watchAck');
   extra.ws.send(JSON.stringify({type:'watch',target:1}));
   assert.ok((await watch).accepted);
