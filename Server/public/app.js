@@ -33,6 +33,9 @@ if (!wall) {
 const attack = new Image();
 attack.onload = draw;
 attack.src = '/attack.png';
+const attackStrong = new Image();
+attackStrong.onload = draw;
+attackStrong.src = '/attack-strong.png';
 const dustSheet = new Image();
 dustSheet.onload = draw;
 dustSheet.src = '/foot-dust.png';
@@ -408,8 +411,8 @@ function updateEffects(state, now) {
     if (s.tick <= frame.tick || s.tick > state.tick) continue;
     const age = (state.tick - s.tick) * rules.tickMs;
     if (!s.thrust && age < slashMs)
-      slashes.push({reach:s.reach,x:s.x,y:s.y,angle:s.angle*Math.PI/180,start:now-age});
-    if (!players.has(s.from) || !before.has(s.from) || age >= (s.thrust ? 280 : 180)) continue;
+      slashes.push({strong:s.strong,reach:s.reach,x:s.x,y:s.y,angle:s.angle*Math.PI/180,start:now-age});
+    if (s.followUp || !players.has(s.from) || !before.has(s.from) || age >= (s.thrust ? 280 : 180)) continue;
     const prev = attacks.get(s.from);
     const windup = s.thrust && prev?.kind==='aim' ? smooth(Math.min(1,(now-prev.start)/300)) : 0;
     startMotion(s.from,s.thrust?'thrust':'blade',s.angle,now,windup);
@@ -658,12 +661,13 @@ function drawSwings(ox, oy, scale, now, crowded) {
     ctx.fill();
     ctx.stroke();
   }
-  const cell = attack.naturalHeight;
-  // The blade is 53 pixels from the centre of a 128 px cell. Scale to world reach.
-  const baseSize = radius * 128 / 53;
+  // Both sheets have a blade radius of 46 pixels in a 160 px cell.
+  const cellToReach = 160 / 46;
   for (let i = slashes.length - 1; i >= 0; i--) {
     const slash = slashes[i];
-    const size=slash.reach?slash.reach*scale*128/53:baseSize;
+    const sheet = slash.strong ? attackStrong : attack;
+    const cell = sheet.naturalHeight;
+    const size = (slash.reach || rules.reach) * scale * cellToReach;
     const progress = (now - slash.start) / slashMs;
     if (progress >= 1) {
       slashes.splice(i,1);
@@ -671,7 +675,7 @@ function drawSwings(ox, oy, scale, now, crowded) {
     }
     if (!cell) continue;
     const sweep = bladeProgress(progress);
-    const index = Math.floor(sweep * (attack.naturalWidth / cell));
+    const index = Math.floor(sweep * (sheet.naturalWidth / cell));
     if (frame.phase === 'battle') {
       // The first frames sweep from the lower right towards the top of the arc.
       const reach = slash.reach || rules.reach;
@@ -684,7 +688,7 @@ function drawSwings(ox, oy, scale, now, crowded) {
     ctx.rotate(slash.angle);
     ctx.imageSmoothingEnabled = false;
     ctx.globalAlpha = crowded ? 0.58 : 1;
-    ctx.drawImage(attack, index*cell, 0, cell, cell, -size/2, -size/2, size, size);
+    ctx.drawImage(sheet, index*cell, 0, cell, cell, -size/2, -size/2, size, size);
     ctx.restore();
   }
   return warning;

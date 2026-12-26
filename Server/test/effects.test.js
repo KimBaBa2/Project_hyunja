@@ -91,6 +91,30 @@ test('02 three attacks, three repeats and three charges stop at nine',()=>{
   fx.slash(p,m.players,hits,q);
   for(let i=0;i<5;i++){m.tick++;fx.prepare(m,m.players,hits);}
   assert.equal(hits.length,9);assert.equal(p.speedStacks,3);
+  assert.deepEqual(m.snapshot().swings.map(s=>[s.tick,!!s.strong]),[[20,false],[22,false],[24,false]]);
+});
+
+test('only H04 marks a blade strong, even when charge damage is also present',()=>{
+  for(const withH04 of [true,false]){
+    const [m,p,q]=setup('hwasan','shaolin');
+    if(!withH04)p.cards[1]='H05';
+    Object.assign(p,{count:4,stored:1,charged:60});
+    const hits=[];
+    fx.slash(p,m.players,hits,q);
+    assert.deepEqual(hits.map(h=>h[2]),[withH04?13:6,4]);
+    assert.deepEqual(m.snapshot().swings.map(s=>!!s.strong),[withH04]);
+  }
+});
+
+test('a defeated target cancels the remaining blades as well as the damage',()=>{
+  const [m,p,q]=setup('hwasan','shaolin');
+  Object.assign(p,{first:true,count:3});
+  const hits=[];
+  fx.slash(p,m.players,hits,q);
+  q.hp=0;
+  for(let i=0;i<4;i++){m.tick++;fx.prepare(m,[p],hits);}
+  assert.equal(hits.length,1);
+  assert.deepEqual(m.snapshot().swings.map(s=>s.tick),[20]);
 });
 test('03 HU1 endpoint is fixed even if targets leave or a wall appears after confirmation',()=>{
   for(let count=0;count<=2;count++){

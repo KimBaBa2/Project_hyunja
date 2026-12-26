@@ -59,7 +59,8 @@ function cardAttack(augment) {
 
 function cardView(states) {
   const {encodeFrame,decodeFrame} = globalThis.battleFrame;
-  return view(states,1).map(s=>decodeFrame(encodeFrame(s,s.players.find(p=>p.id===1),RULES),RULES,s,{}));
+  const names = Object.fromEntries(states[0].players.map(p=>[p.id,p.nickname]));
+  return view(states,1).map(s=>decodeFrame(encodeFrame(s,s.players.find(p=>p.id===1),RULES),RULES,s,names));
 }
 
 const fan = scenario([[480,300],[535,300],[490,234],[490,366],[415,300]], [1]);
@@ -238,6 +239,53 @@ async function checkMotion(page, states, expected) {
   }
 }
 
+// A single update can contain the entire triple. Later strikes only add blades.
+async function checkPlum(page, phone) {
+  const m = new Match({random:()=>.5});
+  Object.assign(m.join({nickname:'매화'}),{x:440,y:350,augment:'hwasan',count:3,
+    cards:'H02 H04 H09 H10 H15 HU1'.split(' ')});
+  Object.assign(m.join({nickname:'소림'}),{x:490,y:350,augment:'shaolin',ready:100});
+  const states = [m.snapshot()];
+  for (let i=1;i<=5;i++) {
+    m.step();
+    if (i%2) states.push(m.snapshot());
+  }
+  for (const state of states) state.spectators = 0;
+  const result = await page.evaluate(states=>{
+    let now = 0;
+    performance.now = ()=>now;
+    frame = null;
+    update(states[0]);
+    now = 100;
+    update(states[1]);
+    const motion = attacks.get(1);
+    now = 200;
+    update(states[2]);
+    const sameMotion = !!motion && motion === attacks.get(1);
+    now = 300;
+    update(states[3]);
+    update(states[3]);
+    const sequence = slashes.map(s=>!!s.strong);
+    frame = null;
+    update(states[0]);
+    now = 600;
+    update(states[3]);
+    const drawn = [];
+    const original = ctx.drawImage;
+    ctx.drawImage = function(sheet,...args) {
+      if (sheet === attack || sheet === attackStrong) drawn.push(sheet === attackStrong);
+      original.call(this,sheet,...args);
+    };
+    try { draw(); } finally { ctx.drawImage = original; }
+    now += 65;
+    draw();
+    return {sameMotion,sequence,drawn};
+  },phone ? cardView(states) : states);
+  const expected = [false,true,false];
+  assert.deepEqual(result,{sameMotion:true,sequence:expected,drawn:expected});
+  await page.screenshot({path:'../Logs/browser/plum-'+(phone?'phone':'wall')+'.png'});
+}
+
 const game = await serve({port:0,screenPort:0});
 let browser;
 try {
@@ -248,9 +296,11 @@ try {
   await wall.goto(game.screen.replace('ws:', 'http:').replace('/screen','/'));
   await phone.goto(game.url);
   for (const page of [wall,phone]) {
-    await page.waitForFunction(()=>frame && rules && background.naturalWidth && characters.naturalWidth && attack.naturalHeight && thrust.naturalHeight);
+    await page.waitForFunction(()=>frame && rules && background.naturalWidth && characters.naturalWidth && attack.naturalHeight && attackStrong.naturalHeight && thrust.naturalHeight);
     await page.evaluate(()=>{ ws.onmessage = null; });
   }
+  await checkPlum(wall,false);
+  await checkPlum(phone,true);
   assert.deepEqual(await inspect(wall,fan),[1,3,0]);
   assert.deepEqual(await inspect(phone,view(fan,1)),[1,3,0]);
   assert.deepEqual(await inspect(phone,view(fan,2),true),[1,3,1.1]);

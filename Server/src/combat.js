@@ -162,7 +162,6 @@ export function resolveAttack(p,alive,tick,attacks,pushes,threshold) {
     const d=Math.sqrt(distance2(p,q))/unit;
     p.facing=Math.atan2(q.y-p.y,q.x-p.x);
     if(p.augment==='hwasan'&&d<=fx.reach(p)){
-      p.swing={...prepareSwing(p,q,tick),tick};
       p.ready=tick+Math.round(6/(1+.05*p.speedStacks));
       return fx.slash(p,alive,attacks,q);
     }

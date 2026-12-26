@@ -40,7 +40,7 @@ namespace Hyunja
     {
         public int from = 0, tick = 0, x = 0, y = 0;
         public float angle = 0;
-        public bool thrust;
+        public bool thrust, strong, followUp;
         public float reach, width;
     }
 
@@ -117,7 +117,7 @@ namespace Hyunja
         bool compact;
         Welcome room;
         BattleState state;
-        Texture2D qr, characters, attack, dustSheet, thrust, background;
+        Texture2D qr, characters, attack, attackStrong, dustSheet, thrust, background;
         Texture2D skillFist, skillGold, skillMint, skillWall, skillFan, skillRain, skillInk, skillPlum, skillPlumBlink;
         // HU1 leaves the snapshot after eight ticks. Keep its original line through the petal tail.
         readonly List<Hazard> inkSlashes = new();
@@ -128,7 +128,7 @@ namespace Hyunja
         AugmentOption fist;
         double arrived;
         const float SlashSeconds = 0.3f;
-        readonly List<(Vector2 center, float angle, double start, float reach)> slashes = new();
+        readonly List<(Vector2 center, float angle, double start, float reach, bool strong)> slashes = new();
         readonly Dictionary<int, Fighter> fighters = new();
         const double FlashSeconds = .032, ReboundSeconds = .12, ImpactSeconds = .22;
         readonly Dictionary<int, Impact> impacts = new();
@@ -279,6 +279,7 @@ namespace Hyunja
             characters = LoadSheet("Characters.png");
             lighting = new ArenaLighting(transform, characters);
             attack = LoadSheet("Attack.png");
+            attackStrong = LoadSheet("AttackStrong.png");
             dustSheet = LoadSheet("FootDust.png");
             thrust = LoadSheet("Thrust.png");
             skillFist = LoadSheet("SkillFist.png");
@@ -303,6 +304,7 @@ namespace Hyunja
             if (background) Destroy(background);
             if (characters) Destroy(characters);
             if (attack) Destroy(attack);
+            if (attackStrong) Destroy(attackStrong);
             if (dustSheet) Destroy(dustSheet);
             dust.Clear();
             if (thrust) Destroy(thrust);
@@ -498,7 +500,7 @@ namespace Hyunja
             foreach (var swing in next.swings)
             {
                 if (swing.tick <= state.tick || swing.tick > next.tick) continue;
-                if (next.phase == "battle" && fighters.TryGetValue(swing.from, out var owner) &&
+                if (!swing.followUp && next.phase == "battle" && fighters.TryGetValue(swing.from, out var owner) &&
                     owner.hp > 0 && !owner.hidden && owner.stunUntil <= next.tick)
                 {
                     var kind = swing.thrust ? Motion.Punch : Motion.Slash;
@@ -508,7 +510,7 @@ namespace Hyunja
                 if (swing.thrust) continue;
                 float age = (next.tick - swing.tick) * room.rules.tickMs / 1000f;
                 if (age < SlashSeconds)
-                    slashes.Add((new Vector2(swing.x, swing.y), swing.angle, now - age, swing.reach));
+                    slashes.Add((new Vector2(swing.x, swing.y), swing.angle, now - age, swing.reach, swing.strong));
             }
 
             // Simultaneous attacks by different sources and environmental hits have no reliable direction.
@@ -677,8 +679,9 @@ namespace Hyunja
         {
             double now = Time.unscaledTimeAsDouble;
             float radius = room.rules.reach * ArenaScale;
-            // Align the visible blade in the existing 128px sprite with the reach.
-            float size = radius * 128f / 53f;
+            // Both sheets have a blade radius of 46 pixels in a 160 px cell.
+            const float cellToReach = 160f / 46f;
+            float size = radius * cellToReach;
             int frames = attack.width / attack.height;
             Rect Blade(Vector2 center) => new Rect(center.x - size / 2, center.y - size / 2, size, size);
             GUI.BeginGroup(new Rect(68, 215, 960, 600));
@@ -715,10 +718,10 @@ namespace Hyunja
             {
                 int index = (int)(BladeProgress(now - slash.start) * frames);
                 if (index >= frames) continue;
-                size = (slash.reach > 0 ? slash.reach : room.rules.reach) * ArenaScale * 128f / 53f;
+                size = (slash.reach > 0 ? slash.reach : room.rules.reach) * ArenaScale * cellToReach;
                 var center = ArenaPoint(slash.center.x, slash.center.y);
                 GUIUtility.RotateAroundPivot(slash.angle, center);
-                GUI.DrawTextureWithTexCoords(Blade(center), attack, new Rect(index / (float)frames, 0, 1f / frames, 1));
+                GUI.DrawTextureWithTexCoords(Blade(center), slash.strong ? attackStrong : attack, new Rect(index / (float)frames, 0, 1f / frames, 1));
                 GUI.matrix = matrix;
             }
             GUI.color = Color.white;

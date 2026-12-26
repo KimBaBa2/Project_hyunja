@@ -27,6 +27,7 @@ const pages = new Map([
   ['/foot-dust.png', ['foot-dust.png', 'image/png']],
   ['/thrust.png', ['thrust.png', 'image/png']],
   ['/attack.png', ['attack.png', 'image/png']],
+  ['/attack-strong.png', ['attack-strong.png', 'image/png']],
   ['/app.js', ['app.js', 'text/javascript']],
   ['/lighting.js', ['lighting.js', 'text/javascript']],
   ['/frame.js', ['frame.js', 'text/javascript']],

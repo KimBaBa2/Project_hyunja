@@ -63,6 +63,29 @@ test('a frame preserves a signed windup and completed swing after 255, 256 or 30
   }
 });
 
+test('plum blades survive a skipped update and round-trip in 13 bytes each', () => {
+  const m = new Match({random:()=>.5});
+  const p = Object.assign(m.join(),{x:440,y:350,augment:'hwasan',count:3,
+    cards:'H02 H04 H09 H10 H15 HU1'.split(' ')});
+  Object.assign(m.join(),{x:490,y:350,augment:'shaolin',ready:100});
+  const damage = [];
+  for (let i=0; i<5; i++) {
+    m.step();
+    damage.push(...m.tickHits.map(h=>h.damage));
+  }
+  assert.deepEqual(damage,[6,13,6]);
+  const local = nearby(m.snapshot(),p);
+  assert.deepEqual(local.swings.map(s=>[s.tick,!!s.strong,!!s.followUp]),
+    [[1,false,false],[3,true,true],[5,false,true]]);
+  const data = encodeFrame(local,p,RULES);
+  assert.equal(data.byteLength - encodeFrame({...local,swings:[]},p,RULES).byteLength,3*13);
+  assert.deepEqual(decodeFrame(data,RULES,{},{}).swings,local.swings);
+  m.step();
+  m.step();
+  // The completed triple primes the next strike. Its first blade has now expired.
+  assert.deepEqual(m.snapshot().swings.map(s=>[s.tick,!!s.strong]),[[3,true],[5,false],[7,true]]);
+});
+
 test('the warning and the committed swing survive encoding and a skipped update', () => {
   const m = new Match();
   const a = m.join(), b = m.join();

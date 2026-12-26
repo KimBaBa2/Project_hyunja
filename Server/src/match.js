@@ -74,7 +74,7 @@ export class Match {
       shoves:[], extra:[], heals:[], impact:0, shield:0, counter:0, counterReady:0, recover:0,
       lastCombat:0, regenTicks:0, received:0, combo:0, speedStacks:0, count:0, seq: 0, online: true,
       x, y,
-      target:null, turn:1, windup:null, swing:null, punch:null, thrust:null, poison:new Map(), sprayUntil:0, remainder:0,
+      target:null, turn:1, windup:null, swing:null, blades:[], punch:null, thrust:null, poison:new Map(), sprayUntil:0, remainder:0,
       walkTicks: 0, ready: 0, watching: 0,
       joined: this.tick, ended: null, rank: 0, tied: false, kills: 0, dealt: 0, environment: 0, stunUntil: 0
     };
@@ -136,7 +136,11 @@ export class Match {
     this.tick++;
     this.tickHits.length = 0;
     // Two 50 ms ticks per broadcast. Low pair = current, high pair = previous.
-    for (const p of this.players) p.impact = (p.impact & 3) << 2;
+    for (const p of this.players) {
+      p.impact = (p.impact & 3) << 2;
+      // Keep every blade through its 300 ms lifetime, including overlapping triple strikes.
+      while (p.blades.length && this.tick - p.blades[0].tick >= 300/tickMs) p.blades.shift();
+    }
     const alive = this.players.filter(p => p.hp > 0);
     const moves = [];
     const attacks = [];
@@ -286,9 +290,10 @@ export class Match {
     }));
     // The next warning can overlap the last 100 ms of a 300 ms blade.
     const swings = [];
-    for (const {swing,windup,punchSize,cards} of this.players) {
+    for (const {swing,windup,punchSize,cards,blades} of this.players) {
+      for (const blade of blades) swings.push(blade);
       if (swing && this.tick - swing.tick < (swing.thrust ? fist.travel + fist.fade : 300/tickMs))
-        swings.push({...swing,...(cards.length?{reach:swing.thrust?punchSize?.r||108:cards.includes('H06')?86.4:72,width:punchSize?.w||36}:{}),x:Math.round(swing.x),y:Math.round(swing.y)});
+        swings.push({...swing,...(cards.length?{reach:punchSize?.r||108,width:punchSize?.w||36}:{}),x:Math.round(swing.x),y:Math.round(swing.y)});
       if (windup && !this.result)
         swings.push({...windup,x:Math.round(windup.x),y:Math.round(windup.y)});
     }
