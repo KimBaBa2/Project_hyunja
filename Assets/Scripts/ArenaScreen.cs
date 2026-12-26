@@ -55,6 +55,7 @@ namespace Hyunja
     [Serializable] internal class BattleState
     {
         public int tick = 0, count = 0, alive = 0;
+        public int required = 0, countdown = 0, bots = 0;
         public bool canJoin = false;
         public string phase = "";
         public SafeZone zone = null;
@@ -176,6 +177,7 @@ namespace Hyunja
         {
             var zone = state.zone;
             string status = state.phase == "waiting" ? "참가 대기" :
+                state.phase == "countdown" ? "참가 완료 · 전략을 선택하세요" :
                 zone.radius <= 0 ? "안전 구역 폐쇄 · 지속 피해" :
                 zone.startsIn > 0 ? $"안전 구역 축소 {zone.startsIn}초 전" :
                 $"안전 구역 축소 중 · 폐쇄까지 {zone.closesIn}초";
@@ -215,7 +217,12 @@ namespace Hyunja
 
         void DrawBattle()
         {
-            Label(990, 63, 405, $"생존  {state.alive} / {state.count}명    ·    연결됨", 24, Mint, TextAnchor.MiddleRight);
+            bool waiting = state.phase == "waiting";
+            bool starting = state.phase == "countdown";
+            string count = waiting && state.required > 2 ? $"참가  {state.count} / {state.required}명" :
+                $"생존  {state.alive} / {state.count}명";
+            string detail = state.bots > 0 ? $"봇 {state.bots}명 포함" : "연결됨";
+            Label(875, 63, 520, $"{count}    ·    {detail}", 24, Mint, TextAnchor.MiddleRight);
             Box(44, 150, 1008, 700, Panel);
             Label(67, 162, 440, $"진행 {state.tick * room.rules.tickMs / 1000}초", 17, Dim);
             Label(824, 162, 70, "공격", 17, Red);
@@ -269,8 +276,14 @@ namespace Hyunja
             }
             Label(188, 162, 130, $"증강 {augmented}명", 17, Gold);
             bool finished = state.phase == "finished";
-            if (state.phase == "waiting")
-                Label(68, 310, 960, "두 명이 모이면 전투가 시작됩니다", 23, Gold, TextAnchor.MiddleCenter);
+            if (waiting || starting)
+            {
+                string notice = starting ? $"전투 시작까지 {state.countdown}초" :
+                    state.required > 2 ? $"{state.required - state.count}명 더 모이면 시작합니다" :
+                    "두 명이 모이면 전투가 시작됩니다";
+                Box(340, 292, 416, 70, Navy);
+                Label(340, 307, 416, notice, 23, Gold, TextAnchor.MiddleCenter);
+            }
             if (finished) DrawResult();
             Box(1076, 150, 320, 480, Panel);
             if (state.canJoin)
@@ -285,7 +298,8 @@ namespace Hyunja
                 Label(1076, 302, 320, finished ? "경기 종료" : "참가 마감", 18, Mint, TextAnchor.MiddleCenter);
                 Label(1076, 350, 320, finished ? $"{state.count}명 참가" : $"{state.alive}명 생존",
                     28, Gold, TextAnchor.MiddleCenter);
-                Label(1076, 422, 320, finished ? "서버 창에서 N 입력 후 Enter" : "휴대폰에서 관전 대상을 선택하세요",
+                Label(1076, 422, 320, finished ? "서버 창에서 N 입력 후 Enter" :
+                    state.alive == state.count ? "전략과 증강을 선택하세요" : "탈락자는 관전 대상을 선택하세요",
                     16, Dim, TextAnchor.MiddleCenter);
             }
             Box(1076, 652, 320, 198, Panel);

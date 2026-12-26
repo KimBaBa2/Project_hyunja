@@ -109,6 +109,11 @@ for (const button of buttons) {
 }
 
 if (wall) {
+  $('fill').addEventListener('click', () => {
+    if (frame?.canJoin && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({type:'fill', key:roomKey}));
+    }
+  });
   $('next').addEventListener('click', () => {
     if (frame?.result && ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify({type:'next', key:roomKey}));
@@ -177,8 +182,8 @@ function draw() {
   }
   ctx.restore();
   const positions = new Map(frame.players.map(p => [p.id, {x:ox + p.x*scale, y:oy + p.y*scale}]));
-  const crowded = frame.players.filter(p => p.hp).length > 16;
-  const r = crowded ? 8 : wall ? Math.min(20,Math.max(12,scale * 23)) : Math.min(18, Math.max(10, scale * 18));
+  const crowded = frame.players.filter(p => p.hp).length > (wall ? 16 : 6);
+  const r = crowded ? 10 : wall ? Math.min(20,Math.max(12,scale * 23)) : Math.min(18, Math.max(10, scale * 18));
   if (focus && focus.hp) {
     ctx.beginPath();
     ctx.arc(w/2, h/2, rules.reach * scale, 0, Math.PI * 2);
@@ -202,12 +207,12 @@ function draw() {
     const color = p.hp ? p.outside ? '#ffd380' : colors[p.mode] : '#8898ad';
     ctx.beginPath(); ctx.arc(x,y,r,0,2*Math.PI); ctx.fillStyle = color; ctx.fill();
     if (p.id === focusId) {
-      ctx.strokeStyle = '#f2ffff'; ctx.lineWidth = 2;
+      ctx.strokeStyle = '#f2ffff'; ctx.lineWidth = crowded ? 3 : 2;
       ctx.beginPath(); ctx.arc(x,y,r+4,0,2*Math.PI); ctx.stroke();
     }
     ctx.fillStyle = '#0a1a31';
     ctx.font = 'bold ' + (crowded ? 9 : Math.max(10,r * .9)) + 'px sans-serif';
-    ctx.fillText(p.id,x,y);
+    ctx.fillText(crowded && p.id === me ? '나' : p.id,x,y);
     const bw = crowded ? 19 : wall ? 50 : r * 2 + 8;
     ctx.fillStyle = '#070f20'; ctx.fillRect(x-bw/2,y-r-11,bw,4);
     ctx.fillStyle = color; ctx.fillRect(x-bw/2,y-r-11,bw*p.hp/rules.maxHp,4);
@@ -215,7 +220,7 @@ function draw() {
       ctx.fillStyle = '#ffd380';
       ctx.fillRect(x+r-3, y-r, 4, 4);
     }
-    if (!crowded || p.id === focusId) {
+    if (!crowded) {
       ctx.font = 'bold ' + (wall ? 14 : 12) + 'px sans-serif';
       ctx.fillStyle = '#f1f7ff';
       ctx.fillText(p.id === me ? '나' : String(p.hp), x, y-r-22);
@@ -257,7 +262,9 @@ function showWall(state) {
   if (state.canJoin) return;
   label('phase', state.result ? '경기 종료' : '참가 마감');
   label('summary', state.result ? state.count + '명 참가' : state.alive + '명 생존');
+  label('bots',state.bots ? '모의 참가자 ' + state.bots + '명 포함' : '');
   label('note', state.result ? '다음 경기를 열면 새 QR 코드가 발급됩니다.' :
+    state.alive === state.count ? '개인 화면에서 전략과 증강을 선택하세요.' :
     '탈락한 참가자는 휴대폰에서 관전할 현자를 선택하세요.');
 }
 
@@ -294,14 +301,20 @@ function update(state) {
   const count = wall ? state.players.filter(p => p.hp && p.augment).length : 0;
   label('tick', '진행 ' + Math.floor(state.tick * rules.tickMs / 1000) + '초' +
     (count ? ' · 증강 ' + count + '명' : ''));
-  label('count', '생존 ' + state.alive + ' / ' + state.count + '명');
+  const waiting = state.phase === 'waiting';
+  const starting = state.phase === 'countdown';
+  label('count', waiting && state.required > 2 ? '참가 ' + state.count + ' / ' + state.required + '명' :
+    '생존 ' + state.alive + ' / ' + state.count + '명');
   const zone = state.zone;
   const outside = focus?.outside;
-  label('zone', state.phase === 'waiting' ? '' : !zone.radius ? '안전 구역 폐쇄 · 지속 피해' :
+  label('zone', waiting || starting ? '' : !zone.radius ? '안전 구역 폐쇄 · 지속 피해' :
     outside ? '구역 밖 · 자동 복귀 중' : zone.startsIn ? '안전 구역 축소 ' + zone.startsIn + '초 전' :
     '안전 구역 축소 중 · 폐쇄까지 ' + zone.closesIn + '초');
   $('zone').classList.toggle('danger', outside || !zone.radius);
-  label('notice', state.phase === 'waiting' ? '두 명이 모이면 전투가 시작됩니다' :
+  $('notice').classList.toggle('lobby', waiting || starting);
+  label('notice', starting ? '전투 시작까지 ' + state.countdown + '초' :
+    waiting && state.required > 2 ? (state.required - state.count) + '명 더 모이면 시작합니다' :
+    waiting ? '두 명이 모이면 전투가 시작됩니다' :
     state.record && !state.watching && !state.result ? '탈락했습니다' : '');
   const lines = state.hits.filter(h => wall || h.from === id || h.to === id).slice(wall ? -3 : -2);
   label('hit', lines.reverse().map(h => '#' + h.id + '　' + (h.from || '구역') + ' → ' + h.to +
@@ -350,6 +363,7 @@ function connect() {
       confirmed = 0;
       status('연결됨', true);
       if (wall) {
+        $('fill').hidden = !msg.allowBots;
         $('qr').src = 'data:image/png;base64,' + msg.qr;
         $('qr').hidden = false;
         $('link').href = msg.url;
@@ -376,7 +390,10 @@ function connect() {
     pending.clear();
     if (wall) { $('qr').hidden = true; $('link').removeAttribute('href'); label('link', ''); }
     if (!wall) { label('latency', '확정 대기 중'); label('current', '연결 끊김'); }
-    if (wall) $('next').hidden = true;
+    if (wall) {
+      $('next').hidden = true;
+      $('fill').hidden = true;
+    }
     const reason = {
       4001:'다른 탭에서 참가 중입니다', 4002:'전장 정원이 찼습니다',
       4003:'새 경기 QR을 스캔하세요', 4005:'참가가 마감되었습니다'

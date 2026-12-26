@@ -8,7 +8,7 @@ const augments = Object.freeze([
 
 // Distances are in world units. All simulation time is counted in server ticks.
 export const RULES = Object.freeze({
-  width: 960, height: 600, sight: 300, capacity: 150, augments,
+  width: 960, height: 600, sight: 300, capacity: 150, countdownSeconds: 5, nearbyEnemies: 12, augments,
   maxHp: 300, tickMs: 50, reach: 72, cooldown: 22, speed: 5,
   zoneRadius: 300, graceSeconds: 10, shrinkSeconds: 60, zoneDamage: 10
 });
@@ -42,6 +42,13 @@ export class Match {
   result = null;
   locked = false;
 
+  constructor({fullRoster = false} = {}) {
+    this.fullRoster = fullRoster;
+    this.required = fullRoster ? RULES.capacity : 2;
+    this.countdown = fullRoster ? RULES.countdownSeconds * second : 0;
+    this.bots = 0;
+  }
+
   get canJoin() {
     return !this.locked && this.players.length < RULES.capacity;
   }
@@ -50,16 +57,31 @@ export class Match {
     if (!this.canJoin) return null;
     const index = this.players.length;
     const angle = index * 2.39996;
-    const radius = Math.min(60 + (index % 10) * 22, this.zone.radius * 0.9);
+    // Spread a full roster over the safe disk without stacking spawn points.
+    const radius = this.fullRoster
+      ? (this.zone.radius - 22) * Math.sqrt((index + 0.5) / RULES.capacity)
+      : Math.min(60 + (index % 10) * 22, this.zone.radius * 0.9);
     const player = {
       id: index + 1, hp: RULES.maxHp, mode: 'attack', augment: '', seq: 0, online: true,
-      x: index < 2 ? 390 + index * 180 : Math.round(this.zone.x + radius * Math.cos(angle)),
-      y: index < 2 ? 300 : Math.round(this.zone.y + radius * Math.sin(angle)),
+      x: !this.fullRoster && index < 2 ? 390 + index * 180 : Math.round(this.zone.x + radius * Math.cos(angle)),
+      y: !this.fullRoster && index < 2 ? 300 : Math.round(this.zone.y + radius * Math.sin(angle)),
       ready: this.tick + RULES.cooldown, nextZoneHit: 0, watching: 0,
       joined: this.tick, ended: null, rank: 0, tied: false, dealt: 0, zoneDamage: 0
     };
     this.players.push(player);
     return player;
+  }
+
+  fillWithBots() {
+    if (!this.fullRoster || !this.canJoin) return;
+    const modes = ['attack','guard','evade'];
+    while (this.canJoin) {
+      const bot = this.join();
+      bot.bot = true;
+      bot.mode = modes[bot.id % modes.length];
+      bot.augment = augments[Math.floor(bot.id / modes.length) % augments.length].id;
+      this.bots++;
+    }
   }
 
   choose(player, message) {
@@ -96,7 +118,11 @@ export class Match {
   }
 
   step() {
-    if (this.result || this.players.length < 2) return;
+    if (this.result || this.players.length < this.required) return;
+    if (this.countdown > 0) {
+      this.countdown--;
+      return;
+    }
     this.tick++;
     this.zone = zoneAt(this.tick);
     const alive = this.players.filter(p => p.hp > 0);
@@ -188,10 +214,13 @@ export class Match {
   snapshot() {
     const players = this.players.map(p => ({
       id:p.id, x:Math.round(p.x), y:Math.round(p.y), hp:p.hp, mode:p.mode, augment:p.augment, online:p.online, seq:p.seq,
-      outside:p.hp > 0 && outside(p,this.zone)
+      bot:p.bot, outside:p.hp > 0 && outside(p,this.zone)
     }));
     return {type:'state', tick:this.tick, count:players.length,
-      phase:this.result ? 'finished' : players.length < 2 ? 'waiting' : 'battle',
+      required:this.required, bots:this.bots,
+      countdown:players.length < this.required ? 0 : Math.ceil(this.countdown / second),
+      phase:this.result ? 'finished' : players.length < this.required ? 'waiting' :
+        this.countdown ? 'countdown' : 'battle',
       zone:this.zone, result:this.result, canJoin:this.canJoin,
       alive:players.filter(p => p.hp > 0).length, players,
       hits:this.hits.filter(hit => this.tick - hit.tick <= 60)};
@@ -202,10 +231,21 @@ export class Match {
 export function nearby(state, self) {
   const watching = self.watching;
   const focus = watching ? state.players.find(p => p.id === watching) : self;
-  const players = state.players.filter(p => distance2(p, focus) <= RULES.sight ** 2);
-  const ids = new Set(players.map(p => p.id));
-  const hits = state.hits.filter(h => h.to === focus.id || h.from === focus.id ||
-    ((!h.from || ids.has(h.from)) && ids.has(h.to)));
+  let players, hits;
+  if (state.required === RULES.capacity || state.count > 16) {
+    // Only the personal display is bounded. The simulator and wall keep all 150.
+    const center = state.players.find(p => p.id === focus.id);
+    const others = state.players.filter(p => p.hp && p !== center && distance2(p,center) <= RULES.sight ** 2);
+    others.sort((a,b) => distance2(a,center) - distance2(b,center) || a.id-b.id);
+    players = others.slice(0,RULES.nearbyEnemies);
+    players.push(center); // draw the focus last, even when everyone converges
+    hits = state.hits.filter(h => h.to === center.id || h.from === center.id).slice(-3);
+  } else {
+    players = state.players.filter(p => distance2(p, focus) <= RULES.sight ** 2);
+    const ids = new Set(players.map(p => p.id));
+    hits = state.hits.filter(h => h.to === focus.id || h.from === focus.id ||
+      ((!h.from || ids.has(h.from)) && ids.has(h.to)));
+  }
   const record = self.rank ? {
     rank:self.rank, tied:self.tied, dealt:self.dealt, received:RULES.maxHp - self.hp,
     zoneDamage:self.zoneDamage, seconds:Math.floor((self.ended - self.joined) / second)

@@ -46,10 +46,14 @@ process.on('SIGTERM', () => shutdown());
 process.on('exit', () => tunnel?.kill());
 try {
   const internet = process.argv.includes('--internet');
+  const fullRoster = process.argv.includes('--150');
   game = await serve({
+    fullRoster,
     publicOrigin: internet ? process.env.PUBLIC_URL : undefined,
     openTunnel: internet && !process.env.PUBLIC_URL ? openTunnel : null
   });
+  if (fullRoster) console.log('150인 배틀로얄 · 150명 등록 후 5초 뒤 시작' +
+    (internet ? '' : ' · 공용 브라우저에서 빈자리 봇 채우기 가능'));
   console.log(game.url.startsWith('https:') ? '인터넷 참가 주소' : '이 PC에서만 사용할 수 있는 테스트 주소', game.url);
   console.log('공용 화면  http://127.0.0.1:8788/  또는 Unity SampleScene 재생  ·  종료 Ctrl+C');
   if (process.stdin.isTTY) {
