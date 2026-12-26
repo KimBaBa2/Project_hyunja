@@ -341,7 +341,23 @@ function showOutcome(result) {
     '\n탈락 직전 체력   ' + hp + extra);
 }
 
-let revision = 0, lastProfile = '';
+let revision = 0, lastProfile = '', lobbyId;
+const nameKey = 'hyunja.lastNickname';
+
+function rememberName(nickname) {
+  try {
+    if (nickname) localStorage.setItem(nameKey, JSON.stringify({lobbyId,nickname}));
+    else localStorage.removeItem(nameKey);
+  } catch { /* Storage may be disabled. Manual entry still works. */ }
+}
+
+function restoreName() {
+  let profile;
+  try { profile = JSON.parse(localStorage.getItem(nameKey)); } catch { return; }
+  if (!lobbyId || profile?.lobbyId !== lobbyId || typeof profile.nickname !== 'string') return;
+  $('nickname').value = profile.nickname;
+  saveProfile();
+}
 function saved(text, ok = false) {
   label('saveStatus', text);
   $('saveStatus').classList.toggle('saved', ok);
@@ -479,6 +495,7 @@ function update(state) {
     document.querySelector('.vitals').hidden = lobby;
   }
   if (lobby) {
+    if (!wall && !previous && state.editable && !state.registered && !$('nickname').value) restoreName();
     showLobby(state);
     label('count', '참가 ' + state.count + ' / ' + rules.capacity + '명');
     showOutcome(null);
@@ -554,6 +571,8 @@ function connect() {
         $('link').href = msg.url;
         label('link', msg.url);
       } else {
+        lobbyId = msg.lobbyId;
+        if (msg.nickname) rememberName(msg.nickname);
         lastProfile = '';
         $('nickname').maxLength = rules.nameLimit;
         $('victoryLine').maxLength = rules.lineLimit;
@@ -565,6 +584,7 @@ function connect() {
       }
     } else if (msg.type === 'profileAck' && msg.revision === revision) {
       if (msg.status === 'saved') {
+        rememberName(msg.nickname);
         const ready = msg.registered;
         saved(ready ? '저장 완료 · 참가 확정' : '저장 완료 · 닉네임을 입력해 주세요', ready);
       } else {

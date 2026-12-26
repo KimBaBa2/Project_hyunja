@@ -105,11 +105,21 @@ try {
   assert.equal(next,game.url);
   assert.equal(a.url(),next);
   await see(a,'#stage','참가 대기실');
-  assert.equal(await a.inputValue('#nickname'),'');
+  await see(wall,'#joined','참가 확정 4명');
+  for (const [i,phone] of phones.entries()) {
+    await see(phone,'#saveStatus','참가 확정');
+    assert.equal(await phone.inputValue('#nickname'),'참가자'+(i+1));
+  }
   assert.equal(await a.inputValue('#victoryLine'),'');
   assert.ok(await a.locator('.records').isHidden());
   assert.ok(await a.locator('[data-mode=guard]').isDisabled());
-  await see(wall,'#joined','참가 확정 0명');
+  await a.fill('#nickname','');
+  await see(wall,'#joined','참가 확정 3명');
+  await a.reload();
+  await see(a,'#stage','참가 대기실');
+  assert.equal(await a.inputValue('#nickname'),'');
+  await a.fill('#nickname','새 이름');
+  await see(wall,'#roster','새 이름');
   assert.deepEqual(errors,[]);
   console.log('Reselection, seven matching outcomes and new QR passed:',winner);
 } catch (error) {
