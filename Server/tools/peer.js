@@ -39,6 +39,16 @@ export function peer(url, cookie) {
     ws, get state() {return state;}, get id() {return hello?.id;},
     until, ready:until(m => m.type === 'welcome'),
     close() { const closed=once(ws,'close'); ws.close(); return closed; },
+    async profile(nickname, victoryLine = '') {
+      const reply = until(m => m.type === 'profileAck');
+      ws.send(JSON.stringify({type:'profile', nickname, victoryLine}));
+      return (await reply).status;
+    },
+    async start() {
+      const playing = until(m => m.phase === 'battle', 7500);
+      ws.send(JSON.stringify({type:'start',key:hello.key}));
+      await playing;
+    },
     send(message) {
       const ack = until(m => m.type === 'ack');
       ws.send(JSON.stringify(message));

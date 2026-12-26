@@ -1,7 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { WebSocket } from 'ws';
 import { Match, RULES, nearby } from '../src/match.js';
 import { serve } from '../src/server.js';
 import { peer, ticket } from '../tools/peer.js';
@@ -151,9 +150,11 @@ test('four phones, observer reconnect, target loss, result and a clean local-onl
   for (let i=0; i<4; i++) {
     const phone = peer(old, i ? await ticket(old) : cookie);
     await phone.ready;
+    assert.equal(await phone.profile('현자'+(i+1),'승리 대사 '+(i+1)), 'saved');
     phones.push(phone);
   }
   const [a,b,c,d] = phones;
+  await wall.start();
   assert.equal(await game.restart(),false);
   const request = async (peer, target) => {
     const reply=peer.until(m=>m.type==='watchAck');
@@ -172,20 +173,26 @@ test('four phones, observer reconnect, target loss, result and a clean local-onl
   await back.ready;
   assert.equal((await back.until(m=>m.type==='state')).watching,2);
   assert.equal((await back.send(choose('guard'))).status,'out');
-  const late = new WebSocket(old.replace('http','ws')+'/play',
-    {origin:game.local,headers:{Cookie:await ticket(old)}});
-  assert.equal((await once(late,'close'))[0],4005);
+  const late = peer(old,await ticket(old));
+  assert.equal((await late.ready).id,0);
+  assert.equal(await request(late,2),true);
+  assert.equal((await late.send(choose('guard'))).status,'invalid');
+  assert.equal(await late.profile('지각'), 'closed');
+  assert.equal((await late.until(m=>m.type==='state')).record,null);
   Object.assign(match.players[1],{x:20,hp:1});
-  await back.until(m=>m.type==='state' && !m.watching && m.alive===2);
+  await Promise.all([back,late].map(p=>p.until(m=>m.type==='state' && !m.watching && m.alive===2)));
+  assert.equal(await request(late,3),true);
   assert.equal(await request(back,2),false);
   assert.equal(await request(back,3),true);
   Object.assign(match.players[2],{hp:8});
   Object.assign(match.players[3],{hp:3});
   match.tick = closure-1;
-  const end = await Promise.all([wall,back,b,c,d].map(p=>p.until(m=>m.phase==='finished')));
+  const end = await Promise.all([wall,back,b,c,d,late].map(p=>p.until(m=>m.phase==='finished')));
   for (const frame of end) {
     assert.deepEqual(frame.result,end[0].result);
     assert.equal(frame.result.winner,3);
+    assert.equal(frame.result.nickname,'현자3');
+    assert.equal(frame.result.victoryLine,'승리 대사 3');
     assert.equal(frame.result.reason,'health');
   }
   assert.equal(end[1].record.rank,4);
@@ -204,9 +211,9 @@ test('four phones, observer reconnect, target loss, result and a clean local-onl
   await next.ready;
   const fresh=await next.until(m=>m.type==='state');
   assert.equal(fresh.phase,'waiting');
-  assert.deepEqual([fresh.tick,fresh.count,fresh.watching,fresh.result,fresh.record],[0,1,0,null,null]);
+  assert.deepEqual([fresh.tick,fresh.count,fresh.watching,fresh.result,fresh.record],[0,0,0,null,null]);
   assert.deepEqual(fresh.hits,[]);
-  assert.equal(fresh.players[0].hp,RULES.maxHp);
-  assert.equal(fresh.players[0].seq,0);
-  assert.equal(fresh.players[0].mode,'attack');
+  assert.equal(fresh.registered,false);
+  assert.equal((await next.ready).victoryLine,'');
+  assert.deepEqual(fresh.players,[]);
 });

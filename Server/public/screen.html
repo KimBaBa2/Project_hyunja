@@ -14,12 +14,22 @@
       <div class="row"><b id="count"></b><span id="connection">연결 중</span></div>
     </header>
     <section class="arena" aria-label="전체 전장">
+      <div id="lobby" hidden>
+        <div class="lobby-title">
+          <span class="eyebrow">참가 대기실</span>
+          <h2 id="countdown" role="status"></h2>
+          <p id="lobbyHint"></p>
+        </div>
+        <div class="row lobby-total"><span id="joined"></span><span id="editing"></span></div>
+        <ul id="roster" aria-label="참가 확정 명단"></ul>
+      </div>
       <canvas id="map"></canvas>
       <div class="row overlay"><span id="tick"></span><span class="legend">공격　<span>수비</span>　<em>회피</em></span></div>
       <div id="zone"></div>
       <div id="outcome" hidden role="status">
         <small>경기 종료</small>
         <strong id="winner"></strong>
+        <span id="quote" hidden></span>
         <span id="reason"></span>
       </div>
       <strong id="notice">서버에 연결하는 중</strong>
@@ -29,6 +39,8 @@
         <img id="qr" alt="전장 참가 QR 코드" hidden>
         <h2 id="join">QR로 참가</h2>
         <a id="link" target="_blank" rel="noreferrer"></a>
+        <span id="spectators"></span>
+        <button id="start" disabled>게임 시작</button>
       </div>
       <div id="closed" hidden>
         <small id="phase"></small>

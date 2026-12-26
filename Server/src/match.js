@@ -1,6 +1,6 @@
 // Distances are in world units. All simulation time is counted in server ticks.
 export const RULES = Object.freeze({
-  width: 960, height: 600, sight: 300, capacity: 150,
+  width: 960, height: 600, sight: 300, capacity: 150, nameLimit: 12, lineLimit: 60,
   maxHp: 300, tickMs: 50, reach: 72, cooldown: 22, speed: 5,
   zoneRadius: 300, graceSeconds: 10, shrinkSeconds: 60, zoneDamage: 10
 });
@@ -32,19 +32,18 @@ export class Match {
   event = 0;
   zone = zoneAt(0);
   result = null;
-  locked = false;
 
   get canJoin() {
-    return !this.locked && this.players.length < RULES.capacity;
+    return this.tick === 0 && this.players.length < RULES.capacity;
   }
 
-  join() {
+  join({id, nickname = '', victoryLine = ''} = {}) {
     if (!this.canJoin) return null;
     const index = this.players.length;
     const angle = index * 2.39996;
     const radius = Math.min(60 + (index % 10) * 22, this.zone.radius * 0.9);
     const player = {
-      id: index + 1, hp: RULES.maxHp, mode: 'attack', seq: 0, online: true,
+      id: id ?? index + 1, nickname, victoryLine, hp: RULES.maxHp, mode: 'attack', seq: 0, online: true,
       x: index < 2 ? 390 + index * 180 : Math.round(this.zone.x + radius * Math.cos(angle)),
       y: index < 2 ? 300 : Math.round(this.zone.y + radius * Math.sin(angle)),
       walkTicks: 0, ready: this.tick + RULES.cooldown, nextZoneHit: 0, watching: 0,
@@ -145,8 +144,6 @@ export class Match {
     const out = alive.filter(p => !p.hp);
     if (!out.length) return;
 
-    // Seal the roster at the first elimination so earlier placements cannot move.
-    this.locked = true;
     const survivors = alive.filter(p => p.hp);
     for (const p of out) {
       p.ended = this.tick;
@@ -168,6 +165,11 @@ export class Match {
       const draw = finalists[0].hp === finalists[1].hp;
       this.result = {reason:draw ? 'draw' : 'health', winner:draw ? 0 : finalists[0].id, finalists};
     }
+    if (this.result?.winner) {
+      const winner = alive.find(p => p.id === this.result.winner);
+      this.result.nickname = winner.nickname;
+      this.result.victoryLine = winner.victoryLine;
+    }
     for (const p of this.players) {
       if (p.watching && (this.result || !survivors.some(s => s.id === p.watching))) p.watching = 0;
     }
@@ -175,7 +177,7 @@ export class Match {
 
   snapshot() {
     const players = this.players.map(p => ({
-      id:p.id, x:Math.round(p.x), y:Math.round(p.y), hp:p.hp, mode:p.mode, online:p.online, seq:p.seq,
+      id:p.id, nickname:p.nickname, x:Math.round(p.x), y:Math.round(p.y), hp:p.hp, mode:p.mode, online:p.online, seq:p.seq,
       // All views use the same six-frame cycle, advancing every 100 ms.
       walkFrame: p.hp && !this.result && p.walkTicks ? Math.floor((p.walkTicks - 1) * RULES.tickMs / 100) % 6 : 0,
       outside:p.hp > 0 && outside(p,this.zone)
@@ -190,16 +192,18 @@ export class Match {
 
 // The server selects the view. Spectating changes only the camera, never the socket owner.
 export function nearby(state, self) {
-  const watching = self.watching;
-  const focus = watching ? state.players.find(p => p.id === watching) : self;
-  const players = state.players.filter(p => distance2(p, focus) <= RULES.sight ** 2);
+  const target = self.watching && !state.result && state.players.find(p => p.id === self.watching && p.hp);
+  const watching = target ? target.id : 0;
+  const focus = target || (self.hp !== undefined ? self : null);
+  const players = focus ? state.players.filter(p => distance2(p, focus) <= RULES.sight ** 2) : [];
   const ids = new Set(players.map(p => p.id));
-  const hits = state.hits.filter(h => h.to === focus.id || h.from === focus.id ||
+  const hits = !focus ? [] : state.hits.filter(h => h.to === focus.id || h.from === focus.id ||
     ((!h.from || ids.has(h.from)) && ids.has(h.to)));
   const record = self.rank ? {
     rank:self.rank, tied:self.tied, dealt:self.dealt, received:RULES.maxHp - self.hp,
     zoneDamage:self.zoneDamage, seconds:Math.floor((self.ended - self.joined) / second)
   } : null;
-  const targets = !self.hp && !state.result ? state.players.filter(p => p.hp).map(p => p.id) : [];
-  return {...state, players, hits, watching, targets, record};
+  const live = !self.hp && !state.result ? state.players.filter(p => p.hp) : [];
+  return {...state, players, hits, watching, targets:live.map(p => p.id),
+    targetNames:live.map(p => p.nickname), record};
 }

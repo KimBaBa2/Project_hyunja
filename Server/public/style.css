@@ -126,3 +126,63 @@ dd { font-weight:700; font-size:18px; margin:2px 0 0 }
   #outcome { gap:5px }
   #reason { font-size:13px }
 }
+
+/* Lobby and round results */
+#lobby { display:flex; flex-direction:column; gap:18px; min-width:0 }
+.eyebrow { color:var(--sea); letter-spacing:.12em; font-size:14px; font-weight:700 }
+.lobby-title h2 { margin:6px 0; font-size:clamp(25px,3vw,46px); letter-spacing:-.055em }
+.lobby-title p { margin:0; color:var(--dim); word-break:keep-all }
+.counting .lobby-title h2, .counting .eyebrow { color:var(--amber) }
+.lobby-total { flex-wrap:wrap; color:var(--dim); font-size:14px; font-weight:600 }
+#joined { color:var(--sea) }
+.wall #lobby { position:absolute; inset:0; z-index:2; padding:clamp(18px,3vw,52px);
+  background:radial-gradient(ellipse at 80% -40%, #214466, #101f36 72%) }
+.wall .lobby-total { border-bottom:1px solid var(--edge); padding-bottom:12px; font-size:clamp(15px,1.3vw,20px) }
+#roster { display:grid; margin:0; padding:0 5px 0 0; list-style:none; gap:10px;
+  grid-template-columns:repeat(auto-fill,minmax(min(200px,100%),1fr)); overflow-y:auto; align-content:start }
+#roster li { padding:14px; background:#192f49; border:1px solid #304861; border-radius:12px;
+  overflow-wrap:anywhere; font-weight:bold; font-size:17px }
+#roster b { font-size:13px; color:var(--sea); padding-right:10px }
+#roster small { color:var(--amber); margin-left:6px }
+#roster:empty::before { content:'아직 참가자가 없습니다'; color:var(--dim); grid-column:1/-1 }
+#start { background:var(--sea); color:#0b192d; width:100%; margin-top:8px; font-size:18px }
+#start:disabled { color:#c4d5e8; background:#293e59; opacity:1 }
+#spectators { color:var(--dim); font-size:14px; font-weight:600 }
+.phone:has(#lobby:not([hidden])) { display:flex; flex-direction:column; min-height:0; height:auto }
+.phone #lobby { gap:24px; padding-block:clamp(8px,6vh,64px) 12px }
+.phone .lobby-title h2 { font-size:30px }
+.phone .lobby-title p { font-size:15px; line-height:1.6 }
+#profile { padding:20px; background:#12243c; border:1px solid #304861; border-radius:18px }
+#profile label { font-weight:700 }
+#profile small, #profile span { color:var(--dim); font-size:13px; font-weight:500 }
+#profile input { display:block; width:100%; margin:9px 0 22px; padding:14px 12px;
+  background:#0b192e; border-radius:10px; border:1px solid #415b78; color:var(--ink); font:inherit }
+#profile input::placeholder { color:#8ba3be; font-size:14px }
+#profile input:focus { outline:2px solid var(--sea); outline-offset:1px }
+#saveStatus { color:var(--amber); font-size:14px; font-weight:600; margin:0; min-height:21px }
+#saveStatus.saved { color:var(--sea) }
+#name, #personal, #winner, #quote { overflow-wrap:anywhere; min-width:0; max-width:100% }
+#hp, #rank { flex:none }
+#quote { font-size:clamp(17px,4vw,22px); line-height:1.5; color:var(--ink); font-weight:700 }
+.wall #quote { max-width:85%; font-size:clamp(20px,2.1vw,36px) }
+#outcome { overflow-y:auto; justify-content:safe center }
+#outcome > * { flex-shrink:0 }
+#target { min-width:0; max-width:100% }
+@media (max-height:710px) {
+  .phone #lobby { gap:12px; padding-block:4px }
+  #profile { padding:14px }
+  #profile input { padding:10px; margin:6px 0 12px }
+  #qr { width:min(100%,25vh) }
+  #start { font-size:16px; padding:10px }
+}
+@media (max-width:760px) {
+  .wall:has(#lobby:not([hidden])) .arena { height:48vh; min-height:310px }
+  .wall #lobby { gap:12px }
+  #roster li { padding:10px; font-size:15px }
+  #roster { grid-template-columns:repeat(auto-fill,minmax(min(135px,100%),1fr)) }
+}
+@media (orientation:landscape) and (max-height:510px) {
+  .phone #lobby { display:grid; grid-template-columns:1fr 1fr; gap:8px 24px }
+  .phone #profile { grid-column:2; grid-row:1/3 }
+  .phone .lobby-total { grid-column:1 }
+}
