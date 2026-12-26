@@ -2,6 +2,7 @@ import {privateState} from './effects.js';
 import { choices } from './cards.js';
 import { RULES, nearby } from './match.js';
 
+const hairChoices = {shaolin:[0, 2], hwasan:[0, 1, 2, 3]};
 const countdownMs = RULES.countdownSeconds * 1000;
 
 function clean(value) {
@@ -71,15 +72,16 @@ export class Room {
   }
 
   assignAppearance(player) {
-    if (player.augment === 'shaolin' && player.hair === undefined)
-      player.hair = Math.random() < 0.5 ? 0 : 2;
+    const options = hairChoices[player.augment];
+    if (options && player.hair === undefined)
+      player.hair = options[Math.floor(Math.random() * options.length)];
   }
 
   customize(member, request, now) {
     const player = member.player;
-    if (this.customEnd === null || now >= this.customEnd || player?.augment !== 'shaolin' ||
+    if (this.customEnd === null || now >= this.customEnd || !player ||
         request?.type !== 'custom' || Object.keys(request).length !== 2 ||
-        ![0, 2].includes(request.hair)) return 'invalid';
+        !hairChoices[player.augment]?.includes(request.hair)) return 'invalid';
     player.hair = request.hair;
     return 'applied';
   }

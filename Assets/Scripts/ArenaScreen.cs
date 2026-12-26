@@ -107,7 +107,7 @@ namespace Hyunja
         ArenaFeed feed;
         Welcome room;
         BattleState state;
-        Texture2D qr, sage, sorim, hair2, attack, dustSheet, thrust, background;
+        Texture2D qr, sage, sorim, hair2, hwasan, hwasanHair1, hwasanHair2, hwasanHair3, attack, dustSheet, thrust, background;
         const float DustSeconds = 0.3f;
         readonly List<(Vector2 center, double start)> dust = new();
         AugmentOption fist;
@@ -156,6 +156,10 @@ namespace Hyunja
             sage = LoadSheet("Sage.png");
             sorim = LoadSheet("Abata_run_sorim_1.png");
             hair2 = LoadSheet("Hair_run_sorim_2_2.png");
+            hwasan = LoadSheet("Abata_run_hwassan_2.png");
+            hwasanHair1 = LoadSheet("Hair_run_hwassan_1_1.png");
+            hwasanHair2 = LoadSheet("Hair_run_hwassan_2_3.png");
+            hwasanHair3 = LoadSheet("Hair_run_hwassan_3_1.png");
             attack = LoadSheet("Attack.png");
             dustSheet = LoadSheet("FootDust.png");
             thrust = LoadSheet("Thrust.png");
@@ -171,6 +175,10 @@ namespace Hyunja
             if (sage) Destroy(sage);
             if (sorim) Destroy(sorim);
             if (hair2) Destroy(hair2);
+            if (hwasan) Destroy(hwasan);
+            if (hwasanHair1) Destroy(hwasanHair1);
+            if (hwasanHair2) Destroy(hwasanHair2);
+            if (hwasanHair3) Destroy(hwasanHair3);
             if (attack) Destroy(attack);
             if (dustSheet) Destroy(dustSheet);
             dust.Clear();
@@ -787,7 +795,11 @@ namespace Hyunja
                 var bounds = new Rect(x-r, y-r, 2*r, 2*r);
                 var uv = new Rect(pose.walkFrame / 6f, 0, 1f / 6f, 1);
                 bool isSorim = p.augment == "shaolin";
-                GUI.DrawTextureWithTexCoords(bounds, isSorim ? sorim : sage, uv);
+                bool isHwasan = p.augment == "hwasan";
+                if (isHwasan && (p.hair == 1 || p.hair == 3))
+                    GUI.DrawTextureWithTexCoords(bounds, p.hair == 1 ? hwasanHair1 : hwasanHair3, uv);
+                GUI.DrawTextureWithTexCoords(bounds, isHwasan ? hwasan : isSorim ? sorim : sage, uv);
+                if (isHwasan && p.hair == 2) GUI.DrawTextureWithTexCoords(bounds, hwasanHair2, uv);
                 if (isSorim && p.hair == 2) GUI.DrawTextureWithTexCoords(bounds, hair2, uv);
                 GUI.color = Color.white;
                 if (p.hp <= 0) continue;

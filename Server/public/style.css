@@ -259,8 +259,7 @@ dd { font-weight:700; font-size:18px; margin:2px 0 0 }
 #hairOptions:not([hidden]) { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:10px }
 #hairOptions button { --accent:var(--amber); padding:6px; font-size:15px }
 #hairOptions span { display:block; width:80px; height:80px; margin:auto; image-rendering:pixelated;
-  background:url('/Abata_run_sorim_1.png') 0 0 / 600% 100% no-repeat }
-#hairOptions [data-hair="2"] span { background-image:url('/Hair_run_sorim_2_2.png'),url('/Abata_run_sorim_1.png') }
+  background-size:600% 100%; background-repeat:no-repeat }
 @media (orientation:landscape) and (max-height:510px) {
   #appearance { grid-column:2 }
   #hairOptions span { width:48px; height:48px }
