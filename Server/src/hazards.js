@@ -1,0 +1,226 @@
+import { clamp, distance2, tickMs } from './combat.js';
+
+const second = 1000/tickMs;
+const idle = 3*second, radius = 120, rockRadius = 36;
+const rockDelay = 1.5*second, rockWait = 10*second;
+const weaponDelay = second, weaponWait = 10*second;
+const speed = 360/second, range = 144, hitRadius = 14;
+const inside = (p,g) => distance2(p,g) <= radius**2;
+const unit = (x,y) => {
+  const length = Math.hypot(x,y);
+  return length ? {x:x/length,y:y/length} : {x:1,y:0};
+};
+
+const directions = [[1,0],[-1,0],[0,1],[0,-1],[1,1],[-1,1],[1,-1],[-1,-1]]
+  .map(([x,y])=>unit(x,y));
+
+// Spread three zones over the crowd instead of stacking them on the first IDs.
+function dropSites(group) {
+  const candidates = [...group.members.keys()];
+  const picks = [];
+  while (candidates.length && picks.length<3) {
+    let best = 0, gap = -1;
+    for (const [index,p] of candidates.entries()) {
+      const separation = picks.length ? Math.min(...picks.map(q=>distance2(p,q))) : distance2(p,group);
+      if (separation > gap) { gap = separation; best = index; }
+    }
+    picks.push(candidates.splice(best,1)[0]);
+  }
+  return picks.map(p=>{
+    const other = p.target || group;
+    const back = unit(p.x-other.x,p.y-other.y);
+    return {x:p.x+18*back.x,y:p.y+18*back.y};
+  });
+}
+
+function weaponPath(target,random,rules) {
+  const axis = Math.floor(random()*3);
+  const sign = () => random()<0.5 ? -1 : 1;
+  const dir = unit(axis===1 ? 0 : sign(),axis===0 ? 0 : sign());
+  // Clip along the ray, preserving the diagonal and the original aim point.
+  function reach(side) {
+    const dx = side*dir.x, dy = side*dir.y;
+    return Math.min(range, dx ? ((dx>0 ? rules.width : 0)-target.x)/dx : Infinity,
+      dy ? ((dy>0 ? rules.height : 0)-target.y)/dy : Infinity);
+  }
+  const before = reach(-1), after = reach(1);
+  return {kind:random()<0.5?'sword':'club', radius:hitRadius,
+    x:target.x-before*dir.x, y:target.y-before*dir.y,
+    endX:target.x+after*dir.x, endY:target.y+after*dir.y, travel:(before+after)/speed};
+}
+
+// Earliest entry along the swept segment, with stable ties for coincident players.
+function firstContact(h,tick,alive) {
+  const d = unit(h.endX-h.x,h.endY-h.y);
+  const start = Math.max(0,tick-h.due-1)*speed;
+  const end = Math.min(tick-h.due,h.travel)*speed;
+  let first, best = Infinity;
+  for (const p of alive) {
+    const dx = p.x-h.x, dy = p.y-h.y;
+    const along = dx*d.x+dy*d.y, across = dx*d.y-dy*d.x;
+    if (Math.abs(across)>h.radius) continue;
+    const span = Math.sqrt(h.radius*h.radius-across*across);
+    const entry = Math.max(start,along-span);
+    if (entry>end || along+span<start) continue;
+    if (entry<best || (entry===best && p.id<first.id)) {
+      first = p;
+      best = entry;
+    }
+  }
+  return first;
+}
+
+export function inSight(h,focus,sight) {
+  if (h.kind==='rock') return distance2(h,focus) <= (sight+h.radius)**2;
+  const dx=h.endX-h.x, dy=h.endY-h.y;
+  const t=Math.max(0,Math.min(1,((focus.x-h.x)*dx+(focus.y-h.y)*dy)/(dx*dx+dy*dy)));
+  return distance2(focus,{x:h.x+t*dx,y:h.y+t*dy}) <= (sight+h.radius)**2;
+}
+
+// A warning outlives its participants. Only the lightweight, immutable geometry
+// is sent to clients. Encounters and their cooldowns stay on this Match.
+export class Hazards {
+  groups = new Set();
+  membership = new Map();
+  active = [];
+  nextId = 0;
+
+  constructor(random = Math.random) { this.random = random; }
+
+  prune(tick) {
+    for (const g of this.groups) {
+      for (const [p,last] of g.members) {
+        if (p.hp && tick-last<idle && inside(p,g)) continue;
+        this.membership.delete(p);
+        g.members.delete(p);
+      }
+      if (g.members.size<3) g.count = 0;
+      if (!g.members.size) this.groups.delete(g);
+    }
+  }
+
+  action(p,targets,tick) {
+    let g = this.membership.get(p);
+    if (!g) {
+      if (!targets.length) return;
+      // Proximity alone cannot join two fights.
+      for (const q of targets) {
+        const existing = this.membership.get(q);
+        if (existing && inside(p,existing)) { g = existing; break; }
+      }
+      if (!g) {
+        g = {x:p.x,y:p.y,members:new Map(),count:0,rockReady:0,weaponReady:0};
+        this.groups.add(g);
+      }
+      this.membership.set(p,g);
+    }
+    g.members.set(p,tick);
+    for (const q of targets) {
+      if (!inside(q,g)) continue;
+      const other = this.membership.get(q);
+      if (other && other!==g) {
+        // A direct attack can connect two local fights, but never import
+        // distant fighters or pool separate attack counts.
+        if (![...other.members.keys()].every(member=>inside(member,g))) continue;
+        for (const [member,last] of other.members) {
+          g.members.set(member,last);
+          this.membership.set(member,g);
+        }
+        this.groups.delete(other);
+        g.rockReady = Math.max(g.rockReady,other.rockReady);
+        g.count = tick<g.rockReady ? 0 : Math.max(g.count,other.count);
+        g.weaponReady = Math.max(g.weaponReady,other.weaponReady);
+        for (const event of this.active) if (event.owner===other) event.owner=g;
+      }
+      this.membership.set(q,g);
+      g.members.set(q,tick);
+    }
+    if (g.members.size<3 || tick<g.rockReady) return;
+    g.count++;
+    if (g.count<12) return;
+    g.count = 0;
+    const due = tick+rockDelay;
+    g.rockReady = due+rockWait;
+    const batch = this.nextId+1;
+    for (const site of dropSites(g)) {
+      const data = {id:++this.nextId,batch,kind:'rock',start:tick,due,...site,radius:rockRadius};
+      this.active.push({data,owner:g,center:g});
+    }
+  }
+
+  warnGuards(tick,rules) {
+    for (const g of this.groups) {
+      if (g.members.size!==2 || tick<g.weaponReady) continue;
+      const batch = this.nextId+1;
+      for (const p of g.members.keys()) {
+        if (p.mode!=='guard') continue;
+        const data = {id:++this.nextId,batch,start:tick,due:tick+weaponDelay,
+          ...weaponPath(p,this.random,rules)};
+        this.active.push({data,owner:g});
+        g.weaponReady = Infinity;
+      }
+    }
+  }
+
+  resolve(tick,alive,attacks) {
+    if (!this.active.length) return;
+    const crushed = new Set();
+    this.active = this.active.filter(({data:h,owner,center})=>{
+      if (tick<h.due) return true;
+      if (h.kind==='rock') {
+        // Keep the impact visible briefly, including on 100ms display updates.
+        if (tick!==h.due) return tick<h.due+6;
+        for (const p of alive) {
+          if (crushed.has(p) || distance2(p,h)>h.radius**2) continue;
+          crushed.add(p);
+          const dir = distance2(p,center) ? unit(p.x-center.x,p.y-center.y) : unit(p.x-h.x,p.y-h.y);
+          attacks.push([null,p,20,'rock',dir]);
+          p.stunUntil = tick+second;
+          p.punch = null;
+          p.sprayUntil = 0;
+          p.walkTicks = 0;
+        }
+        return true;
+      }
+      const p = firstContact(h,tick,alive);
+      if (!p && tick-h.due<h.travel) return true;
+      if (p) attacks.push([null,p,h.kind==='sword'?15:10,h.kind,unit(h.endX-h.x,h.endY-h.y)]);
+      // Any surviving projectile below keeps the shared cooldown locked.
+      owner.weaponReady = tick+weaponWait;
+      return false;
+    });
+    for (const {owner,data} of this.active) {
+      if (data.kind!=='rock') owner.weaponReady=Infinity;
+    }
+  }
+
+  // An evade with no live target (or against a wall) would otherwise stand
+  // still inside the red warning. Only redirect when normal movement is blocked.
+  escape(p,tick,rules) {
+    const zones = this.active.filter(({data:h})=>h.kind==='rock' && tick<h.due);
+    if (!zones.some(({data:h})=>distance2(p,h)<=h.radius**2)) return;
+    const step = rules.speed*1.16;
+    // Seek the shortest straight exit from the union, not just one circle:
+    // pushing away from alternating overlapping sites would oscillate.
+    let exit, shortest = rockDelay+1;
+    for (const d of directions) {
+      for (let n=1;n<shortest;n++) {
+        const x=clamp(p.x+d.x*step*n,rules.width), y=clamp(p.y+d.y*step*n,rules.height);
+        if (zones.some(({data:h})=>(x-h.x)**2+(y-h.y)**2<=h.radius**2)) continue;
+        shortest = n;
+        exit = [p,clamp(p.x+d.x*step,rules.width),clamp(p.y+d.y*step,rules.height)];
+        break;
+      }
+    }
+    return exit;
+  }
+}
+
+export function applyHazardPushes(attacks,rules) {
+  for (const [,p,,kind,dir] of attacks) {
+    if (!p.hp || !dir || kind==='sword') continue;
+    const distance = kind==='rock' ? 72 : 36;
+    p.x = clamp(p.x+dir.x*distance,rules.width);
+    p.y = clamp(p.y+dir.y*distance,rules.height);
+  }
+}

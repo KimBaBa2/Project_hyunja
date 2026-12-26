@@ -13,7 +13,7 @@ const orbitRadius = 1.8 * unit;
 const expiry = ticks(1500);
 const epsilon = 1e-8;
 export const distance2 = (a,b) => (a.x-b.x)**2 + (a.y-b.y)**2;
-const clamp = (v,max) => Math.min(max-18,Math.max(18,v));
+export const clamp = (v,max) => Math.min(max-18,Math.max(18,v));
 
 export function assignSects(players) {
   const counts = augments.map(({id})=>players.filter(p=>p.augment===id).length);
@@ -70,17 +70,20 @@ export function planMove(p,alive,rules) {
 function strike(p,alive,attacks,pushes) {
   const {x,y} = p.punch;
   p.punch = null;
+  const targets = [];
   for (const q of alive) {
     if (p===q) continue;
     const dx = q.x-p.x, dy = q.y-p.y;
     const along = dx*x + dy*y, across = Math.abs(dy*x - dx*y);
     if (along < -epsilon || along > fist.reach+epsilon || across > fist.width/2+epsilon) continue;
+    targets.push(q);
     attacks.push([p,q,fist.damage]);
     const sum = pushes.get(q) || {x:0,y:0};
     sum.x += x;
     sum.y += y;
     pushes.set(q,sum);
   }
+  return targets; // A released punch counts once, even on a miss.
 }
 
 // Stacks live on the attacker. Expiration runs even during evade.
@@ -90,18 +93,20 @@ export function expirePoison(p,tick) {
   }
 }
 
+// Return contacts for one executed action. Damage rows alone miss poison stacks
+// and would count a single multi-target attack more than once.
 export function resolveAttack(p,alive,tick,attacks,pushes,threshold) {
   if (p.punch) {
-    if (tick>=p.punch.due) strike(p,alive,attacks,pushes);
+    if (tick>=p.punch.due) return strike(p,alive,attacks,pushes);
     return;
   }
   if (tick<p.ready) return;
   const target = p.target;
   if (p.augment===fan.id) {
-    let sprayed = false;
+    const targets = [];
     for (const q of alive) {
       if (q===p || distance2(p,q)>fan.reach**2+epsilon) continue;
-      sprayed = true;
+      targets.push(q);
       const count = (p.poison.get(q)?.count || 0)+1;
       if (count===threshold) {
         attacks.push([p,q,threshold===5 ? 60 : fan.damage]);
@@ -110,14 +115,16 @@ export function resolveAttack(p,alive,tick,attacks,pushes,threshold) {
         p.poison.set(q,{count,until:tick+expiry});
       }
     }
-    if (sprayed) {
+    if (targets.length) {
       p.ready = tick+(p.mode==='guard' ? ticks(1000) : fan.period);
       p.sprayUntil = tick+ticks(200);
+      return targets;
     }
   } else if (p.mode==='attack' && target && target.mode!=='evade') {
     if (p.augment===sword.id && distance2(p,target)<=sword.reach**2+epsilon) {
       attacks.push([p,target,sword.damage]);
       p.ready = tick+sword.period;
+      return [target];
     } else if (p.augment===fist.id && distance2(p,target)<=fist.reach**2+epsilon) {
       const {x,y} = direction(p,target);
       p.punch = {x,y,due:tick+ticks(300)};

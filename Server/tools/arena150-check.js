@@ -35,6 +35,11 @@ async function run(game,browser) {
   let ackCount = 0;
   const wall = peer(game.screen);
   const {rules} = await wall.ready;
+  const rocks = new Set(), weapons = new Set();
+  wall.ws.on('message',data=>{
+    const state = JSON.parse(data);
+    for (const h of state.hazards || []) (h.kind==='rock' ? rocks : weapons).add(h.id);
+  });
   const page = async mobile => {
     const p = await browser.newPage({viewport:mobile ? {width:390,height:844} : {width:1440,height:900},
       isMobile:mobile,hasTouch:mobile});
@@ -221,7 +226,10 @@ async function run(game,browser) {
   assert.ok(records.every(r=>r.rank>=1 && r.rank<=150));
   assert.equal(records.filter(r=>r.rank===1).length,end.result.winner ? 1 :
     end.result.finalists.filter(p=>p.hp===end.result.finalists[0].hp).length);
-  assert.equal(records.reduce((n,r)=>n+r.dealt,0),records.reduce((n,r)=>n+r.received,0));
+  const environment = records.reduce((n,r)=>n+r.environment,0);
+  assert.equal(records.reduce((n,r)=>n+r.dealt,0)+environment,records.reduce((n,r)=>n+r.received,0));
+  const hazards = {rocks:rocks.size,weapons:weapons.size,environment};
+  assert.ok(rocks.size && weapons.size && environment>0,JSON.stringify(hazards));
   await capture(display,'result');
   await capture(a,'record');
   await display.locator('#next').click();
@@ -244,7 +252,7 @@ async function run(game,browser) {
   assert.equal(await display.evaluate(()=>frame.players.filter(p=>p.bot && p.augment).length),148);
   assert.deepEqual(errors,[]);
   delays.sort((x,y)=>x-y);
-  const report={sessions:records.length,bots:ready.bots,countdownMs,selectionMs,lateSpectators:first.spectators,phoneA,phoneB,ackCount,
+  const report={hazards,sessions:records.length,bots:ready.bots,countdownMs,selectionMs,lateSpectators:first.spectators,phoneA,phoneB,ackCount,
     ackP95:Math.ceil(delays[Math.ceil(delays.length*.95)-1]),ackMax:Math.ceil(delays.at(-1)),
     rejoined:15,staleRejected:15,spectatorChecked:!!spectator,battleMs,simulationMs,elapsedMs:roundMs,
     finalTick:end.tick,alive:end.alive,winner:end.result.winner,reason:end.result.reason};

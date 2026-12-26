@@ -152,7 +152,8 @@ test('poison is per pair, not per victim. Expiry happens before an equal-time pu
 });
 
 test('poison guard interval, range and changing strategy keep the previous deadline',()=>{
-  const m=new Match(), a=fighter(m,'tang'), b=fighter(m,'hwasan',486.4,300,'guard');
+  // A fixed sword from the right hits the defender without moving either fighter.
+  const m=new Match({random:()=>0}), a=fighter(m,'tang'), b=fighter(m,'hwasan',486.4,300,'guard');
   step(m);
   choose(m,a,'guard');
   b.x=487;
@@ -163,9 +164,12 @@ test('poison guard interval, range and changing strategy keep the previous deadl
   assert.equal(a.ready,33);
   choose(m,a,'attack');
   step(m,19);
-  assert.equal(b.hp,300);
+  assert.equal(b.environment,6);
+  assert.equal(b.hp,294);
+  assert.equal(a.dealt,0);
   step(m);
-  assert.equal(b.hp,286);
+  assert.equal(b.hp,280);
+  assert.equal(a.dealt,14);
   assert.equal(a.poison.size,0);
 });
 
