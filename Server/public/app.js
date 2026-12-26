@@ -6,6 +6,9 @@ const names = {attack:'공격', guard:'수비', evade:'회피'};
 const colors = {attack:'#ff9776', guard:'#59e3ba', evade:'#95c7ff'};
 const canvas = $('map');
 const ctx = canvas.getContext('2d');
+const sage = new Image();
+sage.onload = draw;
+sage.src = '/sage.png';
 const pending = new Map();
 let ws, rules, me, roomKey, frame, seq = 0, confirmed = 0, active = false;
 let reconnect, attempt = 0, lastUpdate, stopped = false;
@@ -160,21 +163,30 @@ function draw() {
     const {x,y} = positions.get(p.id);
     if (!wall && (x < -r || x > w+r || y < top-r || y > h-46+r)) continue;
     const color = p.hp ? p.outside ? '#ffd380' : colors[p.mode] : '#8898ad';
-    ctx.beginPath(); ctx.arc(x,y,r,0,2*Math.PI); ctx.fillStyle = color; ctx.fill();
+    if (sage.naturalWidth) {
+      ctx.imageSmoothingEnabled = false;
+      const size = Math.round(r * 2);
+      ctx.drawImage(sage, (p.walkFrame ?? 0) * 32, 0, 32, 32,
+        Math.round(x-r), Math.round(y-r), size, size);
+    } else {
+      ctx.beginPath(); ctx.arc(x,y,r,0,2*Math.PI); ctx.fillStyle = color; ctx.fill();
+    }
     if (p.id === focusId) {
       ctx.strokeStyle = '#f2ffff'; ctx.lineWidth = 2;
       ctx.beginPath(); ctx.arc(x,y,r+4,0,2*Math.PI); ctx.stroke();
     }
-    ctx.fillStyle = '#0a1a31';
-    ctx.font = 'bold ' + (crowded ? 9 : Math.max(10,r * .9)) + 'px sans-serif';
-    ctx.fillText(p.id,x,y);
+    const tag = '#' + p.id;
     const bw = crowded ? 19 : wall ? 50 : r * 2 + 8;
     ctx.fillStyle = '#070f20'; ctx.fillRect(x-bw/2,y-r-11,bw,4);
     ctx.fillStyle = color; ctx.fillRect(x-bw/2,y-r-11,bw*p.hp/rules.maxHp,4);
-    if (!crowded || p.id === focusId) {
+    if (crowded && p.id !== focusId) {
+      ctx.fillStyle = '#f1f7ff';
+      ctx.font = 'bold 9px sans-serif';
+      ctx.fillText(tag, x, y-r-18);
+    } else {
       ctx.font = 'bold ' + (wall ? 14 : 12) + 'px sans-serif';
       ctx.fillStyle = '#f1f7ff';
-      ctx.fillText(p.id === me ? '나' : String(p.hp), x, y-r-22);
+      ctx.fillText(tag + (p.id === me ? ' 나' : ' · ' + p.hp), x, y-r-22);
       ctx.fillStyle = color;
       ctx.fillText(!p.hp ? '탈락' : p.outside ? '복귀' : names[p.mode] + (p.online ? '' : ' · 자동'),x,y+r+16);
     }

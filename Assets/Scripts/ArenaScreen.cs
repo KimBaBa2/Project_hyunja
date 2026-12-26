@@ -18,7 +18,7 @@ namespace Hyunja
 
     [Serializable] internal class Fighter
     {
-        public int id = 0, x = 0, y = 0, hp = 0;
+        public int id = 0, x = 0, y = 0, hp = 0, walkFrame = 0;
         public string mode = "";
         public bool online = false, outside = false;
     }
@@ -71,7 +71,7 @@ namespace Hyunja
         ArenaFeed feed;
         Welcome room;
         BattleState state;
-        Texture2D qr;
+        Texture2D qr, sage;
         GUIStyle text;
         Font font;
         bool connected;
@@ -96,6 +96,9 @@ namespace Hyunja
         {
             previousRunInBackground = Application.runInBackground;
             Application.runInBackground = true;
+            var sheet = Resources.Load<TextAsset>("Sage.png");
+            sage = new Texture2D(2, 2, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point };
+            ImageConversion.LoadImage(sage, sheet.bytes, true);
             feed = new ArenaFeed(new Uri("ws://127.0.0.1:8788/screen"));
             font = Font.CreateDynamicFontFromOSFont(new[] {"Malgun Gothic", "Apple SD Gothic Neo", "Arial"}, 20);
         }
@@ -104,6 +107,7 @@ namespace Hyunja
         {
             feed?.Dispose();
             feed = null;
+            if (sage) Destroy(sage);
             if (qr) Destroy(qr);
             if (font) Destroy(font);
             text = null;
@@ -233,18 +237,20 @@ namespace Hyunja
                     foreach (var hit in state.hits)
                     {
                         if (hit.to != p.id || state.tick - hit.tick > 6) continue;
-                        Box(x-r-3, y-r-3, r*2+6, r*2+6, Gold);
+                        GUI.DrawTexture(new Rect(x-r-3, y-r-3, r*2+6, r*2+6), Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0, Gold, 2, 4);
                         break;
                     }
                 }
-                Box(x-r, y-r, r*2, r*2, color);
+                GUI.DrawTextureWithTexCoords(new Rect(x-r, y-r, 2*r, 2*r), sage,
+                    new Rect(p.walkFrame / 6f, 0, 1f / 6f, 1));
                 Box(x-r-4, y-r-10, 2*r+8, 5, Navy);
                 Box(x-r-4, y-r-10, (2*r+8)*p.hp / (float)room.rules.maxHp, 5, color);
-                int size = crowded ? 10 : 18;
-                Label(x-30, y-size/2f-7, 60, p.id.ToString(), size, Navy, TextAnchor.MiddleCenter);
+                int size = crowded ? 10 : 15;
+                float labelY = y-r-21-size/2f-7;
+                Label(x-30, labelY, 60, "#" + p.id, size, Color.white, TextAnchor.MiddleCenter);
                 if (!crowded)
                 {
-                    Label(x-40, y-60, 80, p.hp.ToString(), 16, Color.white, TextAnchor.MiddleCenter);
+                    Label(x-40, y-71, 80, p.hp.ToString(), 14, color, TextAnchor.MiddleCenter);
                     Label(x-50, y+19, 100, p.online ? mode : mode + "·자동", 15, color, TextAnchor.MiddleCenter);
                 }
             }
