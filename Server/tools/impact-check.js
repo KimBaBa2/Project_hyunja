@@ -28,7 +28,7 @@ function otherSect(augment) {
   Object.assign(m.join(), {x:480,y:300,augment});
   Object.assign(m.join(), {x:540,y:300,ready:100,
     augment:augment==='shaolin'?'tang':'hwasan',mode:augment==='shaolin'?'attack':'guard'});
-  const release = augment === 'shaolin' ? 7 : 25;
+  const release = augment === 'shaolin' ? 9 : 25;
   while (m.tick < release-1) m.step();
   const setup = m.snapshot();
   assert.equal(setup.hits.length,0);
@@ -87,7 +87,7 @@ async function inspect(page, states, capture = false) {
   await page.waitForFunction(()=>canvas.width>0 && canvas.clientWidth>0);
   const before = await page.evaluate(()=>paint(25));
   assert.deepEqual([before.shake,before.slashes,before.impacts],[0,0,0]);
-  assert.equal(before.warnings,states[0].swings.length);
+  assert.equal(before.warnings,states[0].swings.filter(s=>!s.thrust).length);
   if (capture) await page.screenshot({path:'../Logs/browser/warning.png'});
   const at = await page.evaluate(()=>paint(100));
   assert.equal(at.warnings,0);
@@ -121,7 +121,7 @@ try {
   await wall.goto(game.screen.replace('ws:', 'http:').replace('/screen','/'));
   await phone.goto(game.url);
   for (const page of [wall,phone]) {
-    await page.waitForFunction(()=>frame && rules && sage.naturalWidth && attack.naturalHeight);
+    await page.waitForFunction(()=>frame && rules && sage.naturalWidth && attack.naturalHeight && thrust.naturalHeight);
     await page.evaluate(()=>{ ws.onmessage = null; });
   }
   assert.deepEqual(await inspect(wall,fan),[1,3,0]);
@@ -148,6 +148,33 @@ try {
   // Shaolin deals 24, guarded Tang deals 14. Neither should create a sword blade.
   assert.deepEqual(await inspect(phone,view(otherSect('shaolin'),2)),[0,1,2]);
   assert.deepEqual(await inspect(phone,view(otherSect('tang'),2)),[0,1,1.7]);
+  // With one snapshot held still, the tip must reach exactly the advertised distance
+  // at 150 ms and the same cast must expire even without another server update.
+  for (const page of [phone,wall]) {
+    const pair = otherSect('shaolin');
+    const widths = await page.evaluate(state=>{
+      let time = 0;
+      performance.now = () => time;
+      frame = null;
+      update(state);
+      const original = ctx.drawImage;
+      const result = [];
+      ctx.drawImage = function(image,...args) {
+        if (image === thrust) result.push(args[6]);
+        original.call(this,image,...args);
+      };
+      try {
+        for (time of [0,50,100,350]) draw();
+        update(state); // A repeated snapshot must not restart the effect.
+      } finally { ctx.drawImage = original; }
+      return result;
+    },page===phone ? view(pair,1)[0] : pair[0]);
+    assert.equal(widths.length,3);
+    assert.ok(Math.abs(widths[0]*3-widths[2])<1e-5);
+    assert.ok(Math.abs(widths[1]*1.5-widths[2])<1e-5);
+    await page.evaluate(()=>{ performance.now=()=>100; draw(); });
+    await page.screenshot({path:'../Logs/browser/thrust-'+(page===phone?'phone':'wall')+'.png'});
+  }
   const crowded = view(group,150);
   assert.equal(crowded[1].hits.length,3);
   assert.equal(crowded[1].players.length,13);

@@ -4,8 +4,9 @@ export const tickMs = 50;
 const ticks = ms => ms / tickMs;
 export const sword = {id:'hwasan', name:'화산파', reach:2*unit, period:ticks(300), damage:6,
   windup:ticks(100), halfArc:85, effect:'선회하며 0.1초 예고 후 전방 170도 안의 적 모두에게 피해 6'};
-const fist = {id:'shaolin', name:'소림', reach:3*unit, width:unit, period:ticks(1200), damage:24,
-  effect:'0.3초 조준 후 직선 피해 24와 밀어내기'};
+// The opaque thrust spans 219 by 90 pixels at full extension (half a world unit per pixel).
+export const fist = {id:'shaolin', name:'소림', reach:110, width:45, travel:ticks(150), fade:ticks(250), period:ticks(1200), damage:24,
+  effect:'0.3초 조준 후 0.15초 동안 관통하며 적마다 피해 24와 밀어내기'};
 const fan = {id:'tang', name:'사천당가', reach:2.4*unit, period:ticks(600), damage:36,
   effect:'주변에 독을 뿌려 3중첩마다 피해 36'};
 export const augments = Object.freeze([sword, fist, fan]);
@@ -89,20 +90,33 @@ function slash(p, swing, alive, attacks) {
   }
 }
 
-function strike(p,alive,attacks,pushes) {
-  const {x,y} = p.punch;
-  p.punch = null;
+// Once released, the wave no longer follows the caster or their strategy.
+export function advanceThrust(p,alive,tick,attacks,pushes) {
+  const {x,y,hit} = p.thrust;
+  const origin = p.swing;
+  const age = tick - origin.tick;
+  const start = fist.reach * (age-1) / fist.travel;
+  const end = fist.reach * age / fist.travel;
   for (const q of alive) {
-    if (p===q) continue;
-    const dx = q.x-p.x, dy = q.y-p.y;
-    const along = dx*x + dy*y, across = Math.abs(dy*x - dx*y);
-    if (along < -epsilon || along > fist.reach+epsilon || across > fist.width/2+epsilon) continue;
+    if (p===q || hit.has(q.id)) continue;
+    const dx = q.x-origin.x, dy = q.y-origin.y;
+    // A fighter moving toward the tip can cross a band boundary between ticks.
+    // Intersect the two motions, excluding anyone who began behind the tip.
+    const bx = q.beforeX-origin.x, by = q.beforeY-origin.y;
+    const ahead = bx*x + by*y - start;
+    const behind = end - (dx*x + dy*y);
+    if (ahead < -epsilon || (age > 1 && ahead <= epsilon) || behind < -epsilon) continue;
+    const t = Math.max(0,Math.min(1,ahead / (ahead + behind)));
+    const across = (by + (dy-by)*t)*x - (bx + (dx-bx)*t)*y;
+    if (Math.abs(across) > fist.width/2+epsilon) continue;
+    hit.add(q.id);
     attacks.push([p,q,fist.damage]);
     const sum = pushes.get(q) || {x:0,y:0};
     sum.x += x;
     sum.y += y;
     pushes.set(q,sum);
   }
+  if (age >= fist.travel) p.thrust = null;
 }
 
 // Stacks live on the attacker. Expiration runs even during evade.
@@ -123,7 +137,12 @@ export function resolveAttack(p,alive,tick,attacks,pushes,threshold) {
     return;
   }
   if (p.punch) {
-    if (tick>=p.punch.due) strike(p,alive,attacks,pushes);
+    if (tick>=p.punch.due) {
+      const {x,y} = p.punch;
+      p.punch = null;
+      p.swing = {from:p.id,tick,x:p.x,y:p.y,angle:Math.round(Math.atan2(y,x)*18000/Math.PI)/100,thrust:true};
+      p.thrust = {x,y,hit:new Set()};
+    }
     return;
   }
   if (tick<p.ready) return;

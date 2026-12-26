@@ -12,6 +12,9 @@ sage.src = '/sage.png';
 const attack = new Image();
 attack.onload = draw;
 attack.src = '/attack.png';
+const thrust = new Image();
+thrust.onload = draw;
+thrust.src = '/thrust.png';
 const slashMs = 300;
 const slashes = [];
 let animation = 0;
@@ -19,7 +22,7 @@ const pending = new Map();
 const augments = new Map();
 let choosing = false, canAugment = false, allowBots = false;
 // Where each fighter was drawn when the newest state arrived, to glide from there.
-let glide = new Map(), arrived = 0;
+let glide = new Map(), arrived = 0, tickArrived = 0;
 let ws, rules, me, roomKey, info, nicknames = {}, frame, seq = 0, confirmed = 0, active = false;
 let reconnect, attempt = 0, lastUpdate, stopped = false;
 let sent = 0, fast = 0, lastInput = 0;
@@ -205,7 +208,7 @@ function updateEffects(state, now) {
   }
   if (state.tick === frame.tick || frame.phase !== 'battle') return;
   for (const s of state.swings) {
-    if (s.tick <= frame.tick || s.tick > state.tick) continue;
+    if (s.thrust || s.tick <= frame.tick || s.tick > state.tick) continue;
     const age = (state.tick - s.tick) * rules.tickMs;
     if (age < slashMs) slashes.push({x:s.x, y:s.y, angle:s.angle * Math.PI / 180, start:now-age});
   }
@@ -224,11 +227,34 @@ function updateEffects(state, now) {
   }
 }
 
+// Sample the Unity flipbook directly from server time, including after a skipped frame.
+function drawThrust(s, ox, oy, scale, now, crowded) {
+  const fist = augments.get('shaolin');
+  const age = frame.tick - s.tick + (now - tickArrived) / rules.tickMs;
+  if (!fist || age >= fist.travel + fist.fade || age < 0) return false;
+  if (!thrust.naturalWidth || !age) return true;
+  const length = fist.reach * scale * Math.min(1, age / fist.travel);
+  const height = fist.width * scale * 128 / 90;
+  const index = Math.max(0, Math.floor((age - fist.travel) * 16 / fist.fade));
+  ctx.save();
+  ctx.translate(ox + s.x * scale, oy + s.y * scale);
+  ctx.rotate((s.angle + 180) * Math.PI / 180);
+  ctx.imageSmoothingEnabled = false;
+  ctx.globalAlpha = crowded ? 0.75 : 1;
+  ctx.drawImage(thrust, index%4*224 + 3, Math.floor(index/4)*128, 219, 128, -length, -height/2, length, height);
+  ctx.restore();
+  return true;
+}
+
 function drawSwings(ox, oy, scale, now, crowded) {
   const radius = rules.reach * scale;
   const half = rules.halfArc * Math.PI / 180;
   let warning = false;
   for (const s of frame.swings) {
+    if (s.thrust) {
+      if (drawThrust(s, ox, oy, scale, now, crowded)) warning = true;
+      continue;
+    }
     if (s.tick <= frame.tick || now - arrived >= (s.tick - frame.tick) * rules.tickMs) continue;
     warning = true;
     const x = ox + s.x * scale, y = oy + s.y * scale;
@@ -690,6 +716,8 @@ function update(state) {
   // A new spectator target is a camera cut, not a movement.
   glide = new Map(previous && previous.watching === state.watching ? previous.players.map(p => [p.id, position(p)]) : []);
   arrived = performance.now();
+  // A finished round can keep broadcasting the same tick. Never restart its tail.
+  if (previous?.tick !== state.tick) tickArrived = arrived;
   updateEffects(state, arrived);
   frame = state;
   const lobby = state.phase === 'waiting' || state.phase === 'countdown';

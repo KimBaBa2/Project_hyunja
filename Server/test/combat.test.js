@@ -44,29 +44,61 @@ test('sword hits once per cycle while circling, locks a tie by ID, chases and dr
 test('fixed punch ignores the original target leaving and hits the closed rectangle only',()=>{
   const m=new Match(), a=fighter(m,'shaolin');
   const b=fighter(m,'hwasan',450,300,'guard');
-  const c=fighter(m,'hwasan',508,318,'guard');
-  const d=fighter(m,'hwasan',480,281.999,'guard');
-  const e=fighter(m,'hwasan',508.01,300,'guard');
-  const f=fighter(m,'hwasan',480,282,'guard');
+  const c=fighter(m,'hwasan',510,322.5,'guard');
+  const d=fighter(m,'hwasan',480,277.499,'guard');
+  const e=fighter(m,'hwasan',510.01,300,'guard');
+  const f=fighter(m,'hwasan',470,277.5,'guard');
   step(m);
   assert.equal(m.snapshot().players[0].aim,0);
   b.y=325;
   step(m,5);
   assert.equal(m.hits.length,0);
-  step(m);
-  assert.deepEqual(m.hits.map(h=>h.to),[c.id,f.id]);
-  assert.deepEqual([c.x,f.x,d.x,e.x],[544,516,480,508.01]);
+  step(m,4);
+  assert.deepEqual(m.hits.map(h=>[h.to,h.tick]),[[f.id,9],[c.id,10]]);
+  assert.deepEqual([c.x,f.x,d.x,e.x],[546,506,480,510.01]);
   assert.equal(a.ready,25);
   assert.equal(a.punch,null);
+});
+
+test('thrust hits each band once, never retargets or damages the trail',()=>{
+  const m=new Match(), a=fighter(m,'shaolin');
+  const targets=[30,60,100].map(x=>fighter(m,'hwasan',400+x,300,'guard'));
+  const late=fighter(m,'hwasan',420,340,'guard');
+  step(m,7);
+  assert.equal(m.hits.length,0);
+  assert.deepEqual(m.snapshot().swings,[{from:a.id,tick:7,x:400,y:300,angle:0,thrust:true}]);
+  step(m);
+  late.y=300;
+  a.y=350;
+  choose(m,a,'guard');
+  step(m,6);
+  assert.deepEqual(m.hits.map(h=>[h.to,h.tick]),targets.map((p,i)=>[p.id,8+i]));
+  assert.equal(late.hp,300);
+  assert.equal(m.snapshot().swings.length,1);
+  step(m);
+  assert.equal(m.snapshot().swings.length,0);
+});
+
+test('a moving target cannot skip the advancing tip between ticks',()=>{
+  const m=new Match(), a=fighter(m,'shaolin');
+  const b=fighter(m,'tang',438,300,'guard');
+  b.ready=100;
+  step(m,8);
+  assert.equal(b.hp,300);
+  choose(m,b,'attack');
+  a.x=300; // The attacker moved away. The released thrust stays at x=400.
+  step(m);
+  assert.equal(b.hp,276);
+  assert.equal(b.x,469);
 });
 
 test('the final evade tick takes full damage before guard resumes',()=>{
   const m=new Match(), a=fighter(m,'shaolin'), b=fighter(m,'hwasan',450,300,'guard');
   step(m);
   choose(m,b,'evade');
-  m.tick = b.evadeUntil-1;
-  a.punch.due = b.evadeUntil;
-  step(m);
+  m.tick = b.evadeUntil-3;
+  a.punch.due = b.evadeUntil-2;
+  step(m,3);
   assert.equal(b.hp,276);
   assert.equal(b.mode,'guard');
 });
@@ -82,6 +114,7 @@ for(const mode of ['guard','evade']) {
     step(m,5);
     assert.equal(a.ready,25);
     assert.equal(b.hp,300);
+    assert.deepEqual(m.snapshot().swings,[]);
   });
 }
 
@@ -91,7 +124,7 @@ test('stealth drops the lock but does not prevent a prepared punch or a poison s
   c.ready=7;
   step(m);
   choose(m,b,'evade');
-  step(m,6);
+  step(m,9);
   assert.notEqual(a.target,b);
   assert.equal(b.hp,276);
   assert.equal(c.poison.get(b).count,1);
@@ -102,7 +135,7 @@ test('same-tick poison and punch both land before push, even if one dies',()=>{
   for(const reverse of [false,true]) {
     const m=new Match(), a=fighter(m,'shaolin'), b=fighter(m,'tang',480);
     if(reverse) m.players.reverse();
-    a.ready=19;
+    a.ready=16;
     step(m,24);
     if(reverse) b.hp=24;
     step(m);
@@ -123,7 +156,7 @@ test('two fists add their vectors with a single cap and can cancel one another',
     // Each fighter faces the target rather than the other puncher.
     m.players[0].target=b;
     m.players[1].target=b;
-    step(m,7);
+    step(m,9);
     assert.equal(b.x,opposite ? 460 : 496);
     assert.equal(b.y,300);
     assert.equal(b.hp,281);
@@ -211,6 +244,7 @@ test('a missed punch costs the full period even when its target disappears',()=>
   b.y=360;
   step(m,6);
   assert.equal(m.hits.length,0);
+  assert.equal(m.snapshot().swings[0].thrust,true);
   step(m,17);
   assert.equal(a.punch,null);
   step(m);

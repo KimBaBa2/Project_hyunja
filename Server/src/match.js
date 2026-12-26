@@ -1,5 +1,5 @@
 import {
-  augments, sword, tickMs, distance2, assignSects, planMove, expirePoison,
+  augments, sword, fist, advanceThrust, tickMs, distance2, assignSects, planMove, expirePoison,
   resolveAttack, guardedDamage, applyPushes
 } from './combat.js';
 
@@ -54,7 +54,7 @@ export class Match {
       id: id ?? index + 1, nickname, victoryLine, hp: RULES.maxHp, mode: 'attack', augment: '', seq: 0, online: true,
       x: !this.fullRoster && index < 2 ? 390 + index * 180 : Math.round(RULES.width / 2 + radius * Math.cos(angle)),
       y: !this.fullRoster && index < 2 ? 300 : Math.round(RULES.height / 2 + radius * Math.sin(angle)),
-      target:null, turn:1, windup:null, swing:null, punch:null, poison:new Map(), sprayUntil:0, remainder:0,
+      target:null, turn:1, windup:null, swing:null, punch:null, thrust:null, poison:new Map(), sprayUntil:0, remainder:0,
       walkTicks: 0, ready: 0, watching: 0,
       joined: this.tick, ended: null, rank: 0, tied: false, dealt: 0
     };
@@ -137,6 +137,8 @@ export class Match {
     const pushes = new Map();
     for (const p of alive) {
       expirePoison(p,this.tick);
+      p.beforeX = p.x;
+      p.beforeY = p.y;
       const move = planMove(p,alive,RULES);
       if (move) moves.push(move);
     }
@@ -147,6 +149,9 @@ export class Match {
       }
       p.x = x;
       p.y = y;
+    }
+    for (const p of this.players) {
+      if (p.thrust) advanceThrust(p,alive,this.tick,attacks,pushes);
     }
     for (const p of alive) {
       if (p.mode !== 'evade') {
@@ -227,7 +232,7 @@ export class Match {
     // The next warning can overlap the last 100 ms of a 300 ms blade.
     const swings = [];
     for (const {swing,windup} of this.players) {
-      if (swing && (this.tick - swing.tick) * tickMs < 300)
+      if (swing && this.tick - swing.tick < (swing.thrust ? fist.travel + fist.fade : 300/tickMs))
         swings.push({...swing,x:Math.round(swing.x),y:Math.round(swing.y)});
       if (windup && !this.result)
         swings.push({...windup,x:Math.round(windup.x),y:Math.round(windup.y)});
@@ -266,7 +271,7 @@ export function nearby(state, self) {
   }
   const visible = new Set(players.map(p => p.id));
   const swings = state.swings.filter(s => visible.has(s.from) ||
-    (focus && distance2(s,focus) <= sword.reach ** 2));
+    (focus && distance2(s,focus) <= (s.thrust ? fist.reach**2 + (fist.width/2)**2 : sword.reach**2)));
   const record = self.rank ? {
     rank:self.rank, tied:self.tied, dealt:self.dealt, received:RULES.maxHp - self.hp,
     seconds:Math.floor((self.ended - self.joined) / second)
