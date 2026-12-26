@@ -618,11 +618,14 @@ function draw() {
     }
     ctx.restore();
     if (p.stunUntil>frame.tick) {
+      // Every tag drawn after this ring still needs the dark outline.
+      ctx.save();
       ctx.strokeStyle = '#ffda60';
       ctx.lineWidth = 3;
       ctx.beginPath();
       ctx.arc(x,y,r+3,-Math.PI/2,2*Math.PI*(p.stunUntil-frame.tick)*rules.tickMs/1000-Math.PI/2);
       ctx.stroke();
+      ctx.restore();
     }
     const tag = '#' + p.id;
     const bw = crowded ? 19 : wall ? 50 : r * 2 + 8;
