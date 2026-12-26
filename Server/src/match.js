@@ -114,7 +114,7 @@ export class Match {
     }
     if (player.mode === 'evade' && previous !== player.mode) {
       player.sprayUntil = 0;
-      for (const p of this.players) if (p.target === player && (!player.cards.length || player.augment==='tang')) p.target = null;
+      for (const p of this.players) if (p.target === player && !player.cards.length) p.target = null;
     }
     if(this.tick && previous!==player.mode)fx.transition(player,player.mode,this.tick);
     player.seq = message.seq;

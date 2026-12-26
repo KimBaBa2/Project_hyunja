@@ -160,6 +160,9 @@ function setMode(player) {
   for(const button of buttons){
     if(button.dataset.mode==='evade'){
       button.disabled = !active || stunned;
+      const seconds=Math.ceil(frame.stealthLeft*rules.tickMs/1000);
+      button.querySelector('small').textContent=player.augment==='tang' && frame.cards?.length
+        ? (seconds>0?'은신 '+seconds+'초':'은신 준비') : '거리 확보';
       continue;
     }
     const left=Math.ceil(((frame[button.dataset.mode+'Ready']||0)-frame.tick)*rules.tickMs/1000);

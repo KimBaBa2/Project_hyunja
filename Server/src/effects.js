@@ -2,6 +2,7 @@ import {constrain} from './arena.js';
 import {cards} from './cards.js';
 
 const unit=36;
+const stealthTicks=20, stealthCooldown=200;
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y)/unit;
 const has=(p,id)=>p.cards?.includes(id);
 const near=(list,p,r,center=p)=>list.filter(q=>q!==p && q.hp && dist(q,center)<=r+1e-8);
@@ -158,7 +159,7 @@ function cast(p,c,list,hits,game){
         // The burst is locked to the damage origin, even when it hits nobody.
         game.cues.push({kind:'TU3Burst',owner:p.id,x:p.x,y:p.y,start:p.now,until:p.now+39,target:0,angle:0});
         for(const v of near(live,p,4))rows.push([p,v,18,undefined,undefined,'execute']);
-        p.hidden=p.now+24;
+        p.hidden=p.now+stealthTicks;
       });break;
   }
 }
@@ -176,7 +177,11 @@ function skill(p,id,list,hits,game){
     if(has(p,'H12'))addShield(p,8,40);
     if(has(p,'H10'))p.echo=t+60;
   }
-  if(id===p.cards[4]&&p.augment==='tang')p.hidden=t+24;
+  if(id===p.cards[4]&&p.augment==='tang'&&t>=(p.stealthReady??0)){
+    p.hidden=t+stealthTicks;
+    p.stealthReady=t+stealthCooldown;
+    for(const v of list)if(v.target===p)v.target=null;
+  }
   switch(id){
     case 'H07':p.parry=t+24;p.blocks=3;break;
     case 'H08':p.turn*=-1;if(q)p.flank={q,until:t+8,goal:end(q,(q.facing??(a+Math.PI))+Math.PI,1.8)};break;

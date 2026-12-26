@@ -242,7 +242,8 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
     const info = JSON.stringify({...rest, type:'info'});
     if (info !== ws.info) ws.send(info);
     ws.info = info;
-    const self = {id:rest.selfId, seq:ws.member.player?.seq ?? 0, kills:ws.member.player?.kills ?? 0};
+    const self = {id:rest.selfId, seq:ws.member.player?.seq ?? 0, kills:ws.member.player?.kills ?? 0,
+      stealthReady:ws.member.player?.stealthReady};
     ws.send(globalThis.battleFrame.encodeFrame({tick, alive, players, hits, swings, cues, walls, images}, self, RULES));
   }
 
