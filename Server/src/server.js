@@ -28,7 +28,8 @@ async function listen(server, port) {
   return server.address().port;
 }
 
-export async function serve({port = 8787, screenPort = 8788, publicOrigin, openTunnel, match = new Match()} = {}) {
+export async function serve({port = 8787, screenPort = 8788, publicOrigin, openTunnel, fullRoster = false, match = new Match({fullRoster})} = {}) {
+  const allowBots = match.fullRoster && !publicOrigin && !openTunnel;
   let key, path, rotating = false;
   const owners = new Map();
   const connections = new Map();
@@ -49,7 +50,7 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
     rotating = true;
     try {
       await invite();
-      match = new Match();
+      match = new Match({fullRoster:match.fullRoster});
       connections.clear();
       owners.clear();
       // A new socket also renews the Unity welcome/QR. Old inputs lose ownership first.
@@ -100,13 +101,16 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
         ws.on('pong', () => { ws.active = true; });
         ws.active = true;
         if (screen) {
-          send(ws, {type:'welcome', key, qr, url:origin + path, rules:RULES});
+          send(ws, {type:'welcome', key, qr, url:origin + path, rules:RULES, allowBots});
           send(ws, match.snapshot());
           ws.on('message', (data, binary) => {
             if (binary || ws.readyState !== WebSocket.OPEN) return;
             let message;
             try { message = JSON.parse(data.toString()); }
             catch { return ws.close(1007, 'Bad JSON'); }
+            if (message?.type === 'fill' && allowBots && message.key === key && !rotating) {
+              match.fillWithBots();
+            }
             if (message?.type === 'next') {
               nextRound(message.key).catch(error => console.error('새 경기 준비 실패', error.message));
             }
@@ -137,6 +141,11 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
           let request;
           try { request = JSON.parse(data.toString()); }
           catch { return ws.close(1007, 'Bad JSON'); }
+          if (request?.type === 'augment') {
+            const status = match.augment(player, request);
+            send(ws, {type:'augmentAck', status, augment:player.augment, tick:match.tick});
+            return;
+          }
           if (request?.type === 'watch') {
             const accepted = match.watch(player, request);
             send(ws, {type:'watchAck', accepted});
@@ -156,7 +165,7 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
   upgrade(display, true);
 
   function close() {
-    clearInterval(timer);
+    clearTimeout(timer);
     clearInterval(heartbeat);
     for (const ws of sockets.clients) ws.terminate();
     sockets.close();
@@ -174,17 +183,28 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
     }
     await invite();
     let pulse = 0;
-    timer = setInterval(() => {
-      match.step();
-      // Match time stops in the lobby and at the result. Keep sending a heartbeat.
-      if (++pulse % 2 || !sockets.clients.size) return;
+    // Anchor deadlines to a monotonic clock. A late Windows timer must not slow every later tick.
+    let due = performance.now() + RULES.tickMs;
+    function advance() {
+      const now = performance.now();
+      let broadcast = false;
+      // Bound catch-up after a suspended laptop, and send only the newest snapshot.
+      if (now - due > 4 * RULES.tickMs) due = now;
+      while (now >= due) {
+        match.step();
+        due += RULES.tickMs;
+        if (++pulse % 2 === 0) broadcast = true;
+      }
+      timer = setTimeout(advance, Math.max(1, Math.ceil(due - performance.now())));
+      if (!broadcast || !sockets.clients.size) return;
       const state = match.snapshot();
       for (const ws of sockets.clients) {
         if (ws.bufferedAmount > 256 * 1024) { ws.terminate(); continue; }
         if (!ws.player) send(ws, state);
         else if (connections.get(ws.player) === ws) send(ws, nearby(state, ws.player));
       }
-    }, RULES.tickMs);
+    }
+    timer = setTimeout(advance, RULES.tickMs);
     heartbeat = setInterval(() => {
       for (const ws of sockets.clients) {
         if (!ws.active) { ws.terminate(); continue; }

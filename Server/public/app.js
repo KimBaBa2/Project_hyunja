@@ -10,6 +10,8 @@ const sage = new Image();
 sage.onload = draw;
 sage.src = '/sage.png';
 const pending = new Map();
+const augments = new Map();
+let choosing = false;
 let ws, rules, me, roomKey, frame, seq = 0, confirmed = 0, active = false;
 let reconnect, attempt = 0, lastUpdate, stopped = false;
 let sent = 0, fast = 0, lastInput = 0;
@@ -26,7 +28,43 @@ function status(text, online = false) {
 function enable(value) {
   active = value;
   for (const button of buttons) button.disabled = !value;
-  if (!wall && !value) $('target').disabled = true;
+  if (!wall && !value) {
+    $('target').disabled = true;
+    $('augment').disabled = true;
+    $('picker').close();
+    choosing = false;
+  }
+}
+
+function setupAugments() {
+  augments.clear();
+  for (const option of rules.augments || []) augments.set(option.id, option);
+  if (wall) return;
+  choosing = false;
+  $('choices').replaceChildren(...[...augments.values()].map(option => {
+    const button = document.createElement('button');
+    button.dataset.choice = option.id;
+    const effect = document.createElement('small');
+    effect.textContent = option.effect;
+    button.append(option.name, effect);
+    button.addEventListener('click', () => {
+      if (!active || choosing || ws.readyState !== WebSocket.OPEN) return;
+      choosing = true;
+      $('picker').close();
+      showAugment('');
+      ws.send(JSON.stringify({type:'augment', choice:option.id}));
+    });
+    return button;
+  }));
+}
+
+function showAugment(id) {
+  const selected = augments.get(id);
+  if (selected && $('picker').open) $('picker').close();
+  $('augment').disabled = !active || choosing || !!selected || !augments.size;
+  $('augment').classList.toggle('chosen', !!selected);
+  label('augmentName', selected ? '증강 · ' + selected.name : choosing ? '선택 확인 중' : '증강 선택');
+  label('augmentEffect', selected?.effect || '경기당 1개');
 }
 
 function report() {
@@ -74,12 +112,19 @@ for (const button of buttons) {
 }
 
 if (wall) {
+  $('fill').addEventListener('click', () => {
+    if (frame?.canJoin && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({type:'fill', key:roomKey}));
+    }
+  });
   $('next').addEventListener('click', () => {
     if (frame?.result && ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify({type:'next', key:roomKey}));
     }
   });
 } else {
+  $('augment').addEventListener('click', () => $('picker').showModal());
+  $('later').addEventListener('click', () => $('picker').close());
   $('target').addEventListener('change', () => {
     const target = Number($('target').value);
     if (target && frame?.targets.includes(target) && ws.readyState === WebSocket.OPEN) {
@@ -140,8 +185,8 @@ function draw() {
   }
   ctx.restore();
   const positions = new Map(frame.players.map(p => [p.id, {x:ox + p.x*scale, y:oy + p.y*scale}]));
-  const crowded = frame.players.filter(p => p.hp).length > 16;
-  const r = crowded ? 8 : wall ? Math.min(20,Math.max(12,scale * 23)) : Math.min(18, Math.max(10, scale * 18));
+  const crowded = frame.players.filter(p => p.hp).length > (wall ? 16 : 6);
+  const r = crowded ? 10 : wall ? Math.min(20,Math.max(12,scale * 23)) : Math.min(18, Math.max(10, scale * 18));
   if (focus && focus.hp) {
     ctx.beginPath();
     ctx.arc(w/2, h/2, rules.reach * scale, 0, Math.PI * 2);
@@ -172,23 +217,32 @@ function draw() {
       ctx.beginPath(); ctx.arc(x,y,r,0,2*Math.PI); ctx.fillStyle = color; ctx.fill();
     }
     if (p.id === focusId) {
-      ctx.strokeStyle = '#f2ffff'; ctx.lineWidth = 2;
+      ctx.strokeStyle = '#f2ffff'; ctx.lineWidth = crowded ? 3 : 2;
       ctx.beginPath(); ctx.arc(x,y,r+4,0,2*Math.PI); ctx.stroke();
     }
     const tag = '#' + p.id;
     const bw = crowded ? 19 : wall ? 50 : r * 2 + 8;
     ctx.fillStyle = '#070f20'; ctx.fillRect(x-bw/2,y-r-11,bw,4);
     ctx.fillStyle = color; ctx.fillRect(x-bw/2,y-r-11,bw*p.hp/rules.maxHp,4);
-    if (crowded && p.id !== focusId) {
+    if (crowded && p.augment) {
+      ctx.fillStyle = '#ffd380';
+      ctx.fillRect(x+r-3, y-r, 4, 4);
+    }
+    if (crowded) {
       ctx.fillStyle = '#f1f7ff';
       ctx.font = 'bold 9px sans-serif';
-      ctx.fillText(tag, x, y-r-18);
+      ctx.fillText(p.id === me ? tag + ' 나' : tag, x, y-r-18);
     } else {
       ctx.font = 'bold ' + (wall ? 14 : 12) + 'px sans-serif';
       ctx.fillStyle = '#f1f7ff';
       ctx.fillText(tag + (p.id === me ? ' 나' : ' · ' + p.hp), x, y-r-22);
       ctx.fillStyle = color;
       ctx.fillText(!p.hp ? '탈락' : p.outside ? '복귀' : names[p.mode] + (p.online ? '' : ' · 자동'),x,y+r+16);
+      const selected = augments.get(p.augment);
+      if (p.hp && selected) {
+        ctx.fillStyle = '#ffd380';
+        ctx.fillText(selected.name, x, y+r+34);
+      }
     }
   }
   ctx.restore();
@@ -220,7 +274,9 @@ function showWall(state) {
   if (state.canJoin) return;
   label('phase', state.result ? '경기 종료' : '참가 마감');
   label('summary', state.result ? state.count + '명 참가' : state.alive + '명 생존');
+  label('bots',state.bots ? '모의 참가자 ' + state.bots + '명 포함' : '');
   label('note', state.result ? '다음 경기를 열면 새 QR 코드가 발급됩니다.' :
+    state.alive === state.count ? '개인 화면에서 전략과 증강을 선택하세요.' :
     '탈락한 참가자는 휴대폰에서 관전할 현자를 선택하세요.');
 }
 
@@ -254,15 +310,23 @@ function update(state) {
   frame = state;
   const id = state.watching || me;
   const focus = wall ? null : state.players.find(p => p.id === id);
-  label('tick', '진행 ' + Math.floor(state.tick * rules.tickMs / 1000) + '초');
-  label('count', '생존 ' + state.alive + ' / ' + state.count + '명');
+  const count = wall ? state.players.filter(p => p.hp && p.augment).length : 0;
+  label('tick', '진행 ' + Math.floor(state.tick * rules.tickMs / 1000) + '초' +
+    (count ? ' · 증강 ' + count + '명' : ''));
+  const waiting = state.phase === 'waiting';
+  const starting = state.phase === 'countdown';
+  label('count', waiting && state.required > 2 ? '참가 ' + state.count + ' / ' + state.required + '명' :
+    '생존 ' + state.alive + ' / ' + state.count + '명');
   const zone = state.zone;
   const outside = focus?.outside;
-  label('zone', state.phase === 'waiting' ? '' : !zone.radius ? '안전 구역 폐쇄 · 지속 피해' :
+  label('zone', waiting || starting ? '' : !zone.radius ? '안전 구역 폐쇄 · 지속 피해' :
     outside ? '구역 밖 · 자동 복귀 중' : zone.startsIn ? '안전 구역 축소 ' + zone.startsIn + '초 전' :
     '안전 구역 축소 중 · 폐쇄까지 ' + zone.closesIn + '초');
   $('zone').classList.toggle('danger', outside || !zone.radius);
-  label('notice', state.phase === 'waiting' ? '두 명이 모이면 전투가 시작됩니다' :
+  $('notice').classList.toggle('lobby', waiting || starting);
+  label('notice', starting ? '전투 시작까지 ' + state.countdown + '초' :
+    waiting && state.required > 2 ? (state.required - state.count) + '명 더 모이면 시작합니다' :
+    waiting ? '두 명이 모이면 전투가 시작됩니다' :
     state.record && !state.watching && !state.result ? '탈락했습니다' : '');
   const lines = state.hits.filter(h => wall || h.from === id || h.to === id).slice(wall ? -3 : -2);
   label('hit', lines.reverse().map(h => '#' + h.id + '　' + (h.from || '구역') + ' → ' + h.to +
@@ -271,6 +335,9 @@ function update(state) {
   if (wall) showWall(state);
   else {
     label('name', (state.watching ? '관전 중 · 현자 #' : '내 현자  #') + id);
+    const selected = augments.get(focus.augment);
+    $('focusAugment').hidden = !state.record || !selected;
+    label('focusAugment', selected?.name || '');
     label('hp', focus.hp + ' / ' + rules.maxHp);
     $('health').style.width = (100 * focus.hp / rules.maxHp) + '%';
     document.querySelector('.controls').hidden = !!state.record;
@@ -281,6 +348,7 @@ function update(state) {
     } else {
       setMode(focus);
       enable(true);
+      showAugment(focus.augment);
     }
   }
   draw();
@@ -299,6 +367,7 @@ function connect() {
     const msg = JSON.parse(event.data);
     if (msg.type === 'welcome') {
       rules = msg.rules;
+      setupAugments();
       roomKey = msg.key;
       frame = null;
       me = msg.id;
@@ -306,6 +375,7 @@ function connect() {
       confirmed = 0;
       status('연결됨', true);
       if (wall) {
+        $('fill').hidden = !msg.allowBots;
         $('qr').src = 'data:image/png;base64,' + msg.qr;
         $('qr').hidden = false;
         $('link').href = msg.url;
@@ -313,7 +383,10 @@ function connect() {
         label('join', msg.url.startsWith('https:') ? 'QR로 참가' : '이 PC에서만 접속 가능');
       }
     } else if (msg.type === 'state') update(msg);
-    else if (msg.type === 'watchAck' && !msg.accepted) {
+    else if (msg.type === 'augmentAck' && active) {
+      choosing = false;
+      showAugment(msg.augment);
+    } else if (msg.type === 'watchAck' && !msg.accepted) {
       label('watchHint','관전할 수 없습니다. 다른 생존자를 선택하세요.');
     } else if (msg.type === 'ack' && msg.status === 'applied' && active) {
       const mine = frame.players.find(p => p.id === me);
@@ -329,7 +402,10 @@ function connect() {
     pending.clear();
     if (wall) { $('qr').hidden = true; $('link').removeAttribute('href'); label('link', ''); }
     if (!wall) { label('latency', '확정 대기 중'); label('current', '연결 끊김'); }
-    if (wall) $('next').hidden = true;
+    if (wall) {
+      $('next').hidden = true;
+      $('fill').hidden = true;
+    }
     const reason = {
       4001:'다른 탭에서 참가 중입니다', 4002:'전장 정원이 찼습니다',
       4003:'새 경기 QR을 스캔하세요', 4005:'참가가 마감되었습니다'
