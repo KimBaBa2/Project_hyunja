@@ -1,0 +1,48 @@
+import { WebSocket } from 'ws';
+import { once } from 'node:events';
+
+export async function ticket(url) {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error('Entry failed ' + response.status);
+  const cookie = response.headers.get('set-cookie').split(';')[0];
+  await response.arrayBuffer();
+  return cookie;
+}
+
+export function peer(url, cookie) {
+  const options = cookie ? {headers:{Cookie:cookie},origin:new URL(url).origin} : {};
+  const ws = new WebSocket(cookie ? url.replace(/^http/,'ws') + '/play' : url, options);
+  const waiting = new Set();
+  let state, hello;
+  function until(check, ms = 4000) {
+    return new Promise((resolve,reject) => {
+      const receive = msg => {
+        if (!check(msg)) return;
+        clearTimeout(timer);
+        waiting.delete(receive);
+        resolve(msg);
+      };
+      const timer = setTimeout(() => {
+        waiting.delete(receive);
+        reject(new Error('Frame timeout: ' + String(check)));
+      }, ms);
+      waiting.add(receive);
+    });
+  }
+  ws.on('message', data => {
+    const msg = JSON.parse(data);
+    if (msg.type === 'state') state = msg;
+    if (msg.type === 'welcome') hello = msg;
+    for (const fn of waiting) fn(msg);
+  });
+  return {
+    ws, get state() {return state;}, get id() {return hello?.id;},
+    until, ready:until(m => m.type === 'welcome'),
+    close() { const closed=once(ws,'close'); ws.close(); return closed; },
+    send(message) {
+      const ack = until(m => m.type === 'ack');
+      ws.send(JSON.stringify(message));
+      return ack;
+    }
+  };
+}

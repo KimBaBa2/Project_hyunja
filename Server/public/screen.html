@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>공용 전장 · 현자 배틀로얄</title>
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/app.js"></script>
+</head>
+<body>
+  <main class="wall">
+    <header>
+      <div><small>공용 전장</small><h1>현자 배틀로얄</h1></div>
+      <div class="row"><b id="count"></b><span id="connection">연결 중</span></div>
+    </header>
+    <section class="arena" aria-label="전체 전장">
+      <canvas id="map"></canvas>
+      <div class="row overlay"><span id="tick"></span><span class="legend">공격　<span>수비</span>　<em>회피</em></span></div>
+      <strong id="notice">서버에 연결하는 중</strong>
+    </section>
+    <aside>
+      <div id="invite">
+        <img id="qr" alt="전장 참가 QR 코드" hidden>
+        <h2 id="join">QR로 참가</h2>
+        <a id="link" target="_blank" rel="noreferrer"></a>
+      </div>
+      <div class="log"><h2>최근 전투</h2><div id="hit">첫 타격을 기다리는 중</div></div>
+    </aside>
+  </main>
+</body>
+</html>

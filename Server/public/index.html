@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b1527">
+  <title>나의 현자 · 현자 배틀로얄</title>
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/app.js"></script>
+</head>
+<body>
+  <main class="phone">
+    <header><h1>현자 배틀로얄</h1><span id="connection" role="status">연결 중</span></header>
+    <section class="vitals">
+      <div class="row"><h2 id="name">현자 배정 중</h2><b id="hp"></b></div>
+      <div class="track"><div id="health"></div></div>
+    </section>
+    <section class="arena" aria-label="내 현자 주변 전투">
+      <canvas id="map"></canvas>
+      <div class="row overlay"><span id="count"></span><span id="tick"></span></div>
+      <strong id="notice">전장을 불러오는 중</strong>
+      <div id="hit"></div>
+    </section>
+    <section class="controls">
+      <div class="row"><h2>전투 전략</h2><b id="current" aria-live="polite"></b></div>
+      <div class="actions">
+        <button data-mode="attack" disabled>공격<small>접근 · 타격</small></button>
+        <button data-mode="guard" disabled>수비<small>피해 감소</small></button>
+        <button data-mode="evade" disabled>회피<small>거리 확보</small></button>
+      </div>
+      <div class="row metrics"><span id="latency">확정 대기 중</span><span id="rate">목표 300 ms 이내</span></div>
+    </section>
+  </main>
+</body>
+</html>

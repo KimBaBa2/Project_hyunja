@@ -1,0 +1,55 @@
+// Short, loopback-only probe. It measures acknowledgments, not screen paint.
+import { performance } from 'node:perf_hooks';
+import { setTimeout as wait } from 'node:timers/promises';
+import assert from 'node:assert/strict';
+import { serve } from '../src/server.js';
+import { peer, ticket } from './peer.js';
+
+const game = await serve({port:0,screenPort:0});
+const screen = peer(game.screen);
+const users = [];
+try {
+  await screen.ready;
+  for (const size of [10,50,100,150]) {
+    const start = performance.now();
+    const samples = [];
+    const extra = await Promise.all(Array.from({length:size-users.length}, async () => {
+      const cookie = await ticket(game.url);
+      const client = peer(game.url,cookie);
+      await client.ready;
+      return {cookie,client,seq:0};
+    }));
+    users.push(...extra);
+    assert.equal(new Set(users.map(p => p.client.id)).size, size);
+    await screen.until(m => m.type==='state' && m.count===size);
+    for (let round = 0; round < 4; round++) {
+      await Promise.all(users.map(async user => {
+        const mode = ['evade','attack','guard'][user.seq % 3];
+        const before = performance.now();
+        const ack = await user.client.send({type:'choose', seq:++user.seq, mode});
+        assert.equal(ack.status,'applied');
+        assert.equal(ack.mode,mode);
+        assert.equal(ack.seq,user.seq);
+        samples.push(performance.now() - before);
+      }));
+      await wait(260);
+    }
+    const group = users.slice(-Math.ceil(size/10));
+    await Promise.all(group.map(u=>u.client.close()));
+    await screen.until(m => m.type === 'state' && m.players.filter(p=>!p.online).length === group.length);
+    await Promise.all(group.map(async u => {
+      const before = u.client.id;
+      u.client = peer(game.url,u.cookie);
+      await u.client.ready;
+      assert.equal(u.client.id,before);
+      const state = await u.client.until(m=>m.type==='state');
+      assert.equal(state.count,size);
+      assert.equal(state.players.find(p=>p.id===before).seq,u.seq);
+    }));
+    await screen.until(m=>m.type==='state' && m.count===size && m.players.every(p=>p.online));
+    samples.sort((a,b)=>a-b);
+    console.log({clients:size,acks:samples.length,rejoined:group.length,
+      p95_ms:Math.ceil(samples[Math.ceil(.95*samples.length)-1]),max_ms:Math.ceil(samples.at(-1)),
+      under300:samples.filter(v=>v<=300).length,elapsed_ms:Math.round(performance.now()-start)});
+  }
+} finally { game.close(); }

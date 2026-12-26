@@ -1,0 +1,205 @@
+using System;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+
+namespace Hyunja
+{
+    // These fields are populated by JsonUtility from the read-only /screen socket.
+    [Serializable] internal class ArenaRules
+    {
+        public int width = 0, height = 0, maxHp = 0, tickMs = 0;
+    }
+
+    [Serializable] internal class Welcome
+    {
+        public string qr = "", url = "";
+        public ArenaRules rules = null;
+    }
+
+    [Serializable] internal class Fighter
+    {
+        public int id = 0, x = 0, y = 0, hp = 0;
+        public string mode = "";
+        public bool online = false;
+    }
+
+    [Serializable] internal class Hit
+    {
+        public int id = 0, tick = 0, from = 0, to = 0, damage = 0, hp = 0;
+    }
+
+    [Serializable] internal class BattleState
+    {
+        public int tick = 0, count = 0, alive = 0;
+        public Fighter[] players = Array.Empty<Fighter>();
+        public Hit[] hits = Array.Empty<Hit>();
+    }
+
+    public sealed class ArenaScreen : MonoBehaviour
+    {
+        static readonly Color Navy = new Color32(11, 21, 39, 255);
+        static readonly Color Panel = new Color32(21, 39, 65, 255);
+        static readonly Color Grid = new Color32(34, 57, 83, 255);
+        static readonly Color Mint = new Color32(89, 227, 186, 255);
+        static readonly Color Gold = new Color32(255, 211, 128, 255);
+        static readonly Color Red = new Color32(255, 151, 118, 255);
+        static readonly Color Blue = new Color32(149, 199, 255, 255);
+        static readonly Color Dim = new Color32(164, 184, 207, 255);
+
+        ArenaFeed feed;
+        Welcome room;
+        BattleState state;
+        Texture2D qr;
+        GUIStyle text;
+        Font font;
+        bool connected;
+        bool previousRunInBackground;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
+        static void Install()
+        {
+            SceneManager.sceneLoaded -= LoadScreen;
+            SceneManager.sceneLoaded += LoadScreen;
+        }
+
+        static void LoadScreen(Scene scene, LoadSceneMode mode)
+        {
+            if (scene.path != "Assets/Scenes/SampleScene.unity" || FindAnyObjectByType<ArenaScreen>()) return;
+            var root = new GameObject("Hyunja - Arena Screen");
+            SceneManager.MoveGameObjectToScene(root, scene);
+            root.AddComponent<ArenaScreen>();
+        }
+
+        void OnEnable()
+        {
+            previousRunInBackground = Application.runInBackground;
+            Application.runInBackground = true;
+            feed = new ArenaFeed(new Uri("ws://127.0.0.1:8788/screen"));
+            font = Font.CreateDynamicFontFromOSFont(new[] {"Malgun Gothic", "Apple SD Gothic Neo", "Arial"}, 20);
+        }
+
+        void OnDisable()
+        {
+            feed?.Dispose();
+            feed = null;
+            if (qr) Destroy(qr);
+            if (font) Destroy(font);
+            text = null;
+            state = null;
+            room = null;
+            connected = false;
+            Application.runInBackground = previousRunInBackground;
+        }
+
+        void Update()
+        {
+            connected = feed.Read(out string greeting, out string frame);
+            if (!connected) return;
+            if (greeting != null)
+            {
+                state = null;
+                room = JsonUtility.FromJson<Welcome>(greeting);
+                if (qr) Destroy(qr);
+                qr = new Texture2D(2, 2, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point };
+                ImageConversion.LoadImage(qr, Convert.FromBase64String(room.qr), true);
+            }
+            if (frame != null) state = JsonUtility.FromJson<BattleState>(frame);
+        }
+
+        static void Box(float x, float y, float w, float h, Color color)
+        {
+            GUI.color = color;
+            GUI.DrawTexture(new Rect(x, y, w, h), Texture2D.whiteTexture);
+            GUI.color = Color.white;
+        }
+
+        void Label(float x, float y, float width, string value, int size, Color color,
+                   TextAnchor align = TextAnchor.MiddleLeft)
+        {
+            text.fontSize = size;
+            text.normal.textColor = color;
+            text.alignment = align;
+            GUI.Label(new Rect(x, y, width, size + 14), value, text);
+        }
+
+        void OnGUI()
+        {
+            if (Event.current.type != EventType.Repaint) return;
+            text ??= new GUIStyle(GUI.skin.label) { font = font, fontStyle = FontStyle.Bold };
+            var saved = GUI.matrix;
+            var previousColor = GUI.color;
+            float s = Mathf.Min(Screen.width / 1440f, Screen.height / 900f);
+            GUI.matrix = Matrix4x4.TRS(new Vector3((Screen.width - 1440*s)/2, (Screen.height - 900*s)/2, 0),
+                Quaternion.identity, new Vector3(s,s,1));
+            Box(-1440, -900, 4320, 2700, Navy);
+            Label(46, 26, 300, "공용 전장", 17, Mint);
+            Label(44, 57, 800, "현자 배틀로얄", 43, Color.white);
+            if (!connected || state == null || room == null)
+            {
+                Label(0, 390, 1440, "서버에 연결하는 중", 32, Gold, TextAnchor.MiddleCenter);
+                Label(0, 450, 1440, "개발 PC에서 전투 서버를 실행하세요.", 21, Dim, TextAnchor.MiddleCenter);
+            }
+            else DrawBattle();
+            GUI.color = previousColor;
+            GUI.matrix = saved;
+        }
+
+        void DrawBattle()
+        {
+            Label(990, 63, 405, $"생존  {state.alive} / {state.count}명    ·    연결됨", 24, Mint, TextAnchor.MiddleRight);
+            Box(44, 150, 1008, 700, Panel);
+            Label(67, 162, 440, $"진행 {state.tick * room.rules.tickMs / 1000}초", 17, Dim);
+            Label(824, 162, 70, "공격", 17, Red);
+            Label(900, 162, 70, "수비", 17, Mint);
+            Label(976, 162, 70, "회피", 17, Blue);
+            for (int x = 0; x <= 960; x += 80) Box(68 + x, 215, 1, 600, Grid);
+            for (int y = 0; y <= 600; y += 60) Box(68, 215 + y, 960, 1, Grid);
+
+            bool crowded = state.count > 16;
+            foreach (var p in state.players)
+            {
+                if (p.hp <= 0 && crowded) continue;
+                float x = 68 + 960f * p.x / room.rules.width;
+                float y = 215 + 600f * p.y / room.rules.height;
+                Color color = p.hp <= 0 ? Dim : p.mode == "attack" ? Red : p.mode == "guard" ? Mint : Blue;
+                string mode = p.hp <= 0 ? "탈락" : p.mode == "attack" ? "공격" : p.mode == "guard" ? "수비" : "회피";
+                int r = crowded ? 10 : 19;
+                if (!crowded)
+                {
+                    foreach (var hit in state.hits)
+                    {
+                        if (hit.to != p.id || state.tick - hit.tick > 6) continue;
+                        Box(x-r-3, y-r-3, r*2+6, r*2+6, Gold);
+                        break;
+                    }
+                }
+                Box(x-r, y-r, r*2, r*2, color);
+                Box(x-r-4, y-r-10, 2*r+8, 5, Navy);
+                Box(x-r-4, y-r-10, (2*r+8)*p.hp / (float)room.rules.maxHp, 5, color);
+                int size = crowded ? 10 : 18;
+                Label(x-30, y-size/2f-7, 60, p.id.ToString(), size, Navy, TextAnchor.MiddleCenter);
+                if (!crowded)
+                {
+                    Label(x-40, y-60, 80, p.hp.ToString(), 16, Color.white, TextAnchor.MiddleCenter);
+                    Label(x-50, y+19, 100, p.online ? mode : mode + "·자동", 15, color, TextAnchor.MiddleCenter);
+                }
+            }
+            if (state.alive < 2)
+                Label(68, 310, 960, state.count < 2 ? "두 명이 모이면 전투가 시작됩니다" : "전투 상대를 기다리는 중",
+                    23, Gold, TextAnchor.MiddleCenter);
+            Box(1076, 150, 320, 480, Panel);
+            GUI.DrawTexture(new Rect(1102, 195, 268, 268), qr, ScaleMode.ScaleToFit);
+            bool internet = room.url.StartsWith("https://", StringComparison.Ordinal);
+            Label(1076, 490, 320, internet ? "QR로 참가" : "이 PC에서만 접속 가능", 21, Gold, TextAnchor.MiddleCenter);
+            Label(1076, 536, 320, "휴대폰으로 전략을 선택하세요", 16, Dim, TextAnchor.MiddleCenter);
+            Box(1076, 652, 320, 198, Panel);
+            Label(1098, 667, 275, "최근 전투", 18, Mint);
+            if (state.hits.Length == 0) Label(1098, 714, 275, "최근 타격이 없습니다", 16, Dim);
+            for (int i = 0; i < Mathf.Min(3,state.hits.Length); i++)
+            {
+                var h = state.hits[state.hits.Length-1-i];
+                Label(1098, 708 + i*37, 290, $"#{h.id}   {h.from} → {h.to}   −{h.damage}   체력 {h.hp}", 16, Color.white);
+            }
+        }
+    }
+}

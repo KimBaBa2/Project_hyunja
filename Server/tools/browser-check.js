@@ -1,0 +1,106 @@
+import { chromium } from 'playwright-core';
+import { PNG } from 'pngjs';
+import jsQR from 'jsqr';
+import assert from 'node:assert/strict';
+import { mkdir } from 'node:fs/promises';
+import { serve } from '../src/server.js';
+
+const dir = '../Logs/browser/';
+await mkdir(dir, {recursive:true});
+const game = await serve({port:0,screenPort:0});
+const browsers = [];
+const errors = [];
+async function client(viewport, mobile) {
+  const browser = await chromium.launch({channel:process.env.BROWSER || 'chrome'});
+  browsers.push(browser);
+  const page = await browser.newPage({viewport, isMobile:mobile, hasTouch:mobile});
+  page.setDefaultTimeout(8000);
+  page.on('pageerror', err => errors.push(err.message));
+  page.on('console', msg => {
+    if (msg.type() === 'error' && !msg.text().includes('404')) errors.push(msg.text());
+  });
+  return page;
+}
+const see = (page, id, text) => page.waitForFunction(([id, text]) =>
+  document.getElementById(id).textContent.includes(text), [id, text]);
+async function capture(page, file) {
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await page.screenshot({path:dir + file + '.png',fullPage:true});
+}
+
+try {
+  const [wall,a,b] = await Promise.all([
+    client({width:1440,height:900},false), client({width:390,height:844},true),
+    client({width:360,height:740},true)
+  ]);
+  console.log('Chrome', browsers[0].version(), '3 independent processes, loopback');
+  await wall.goto(game.screen.replace('ws:', 'http:').replace('/screen','/'));
+  await wall.locator('#qr').waitFor({state:'visible'});
+  const png = PNG.sync.read(await wall.locator('#qr').screenshot());
+  const url = jsQR(new Uint8ClampedArray(png.data),png.width,png.height)?.data;
+  assert.equal(url, game.url);
+  await a.goto(url);
+  await see(a, 'name', '#1');
+  await b.goto(url);
+  await see(b, 'name', '#2');
+  await see(wall,'count','2 / 2');
+  await a.locator('[data-mode=guard]').tap();
+  await see(a,'current','수비');
+  await see(b,'current','공격');
+  for (const page of [wall,a,b]) await see(page,'hit','−2');
+  const lines = await Promise.all([wall,a,b].map(p => p.locator('#hit').textContent()));
+  assert.ok(lines[0].includes(lines[1]) && lines[1] === lines[2], JSON.stringify(lines));
+  assert.ok(lines[1].includes('1 → 2') && lines[1].includes('2 → 1'));
+  const health = await a.locator('#hp').textContent();
+  assert.ok(lines[0].includes('체력 ' + health.split(' ')[0]));
+  assert.ok(lines[0].includes('체력 ' + (await b.locator('#hp').textContent()).split(' ')[0]));
+  console.log('QR decoded, hit on all 3:', lines[1]);
+  await Promise.all([capture(wall,'wall'),capture(a,'phone-a'),capture(b,'phone-b')]);
+  // Lose just the socket, then let the phone's own retry logic reconnect.
+  await a.evaluate(() => ws.close());
+  await see(a,'connection','다시 연결 중');
+  await see(a,'connection','연결됨');
+  await see(a,'current','수비');
+  await see(a,'name','#1');
+  await a.reload();
+  await see(a, 'name', '#1');
+  await see(a, 'current', '수비');
+  await see(wall,'count','2 / 2');
+  await a.goto('about:blank');
+  await b.locator('[data-mode=evade]').tap();
+  await see(b, 'current', '회피');
+  await b.locator('[data-mode=attack]').tap();
+  await see(b, 'current', '공격');
+  await b.waitForTimeout(1600);
+  await a.goto(url);
+  await see(a, 'name', '#1');
+  await see(a, 'current', '수비');
+  assert.ok(parseInt(await a.locator('#hp').textContent()) < parseInt(health));
+  console.log('Socket retry, refresh and return to same fighter with auto-combat damage OK');
+  await b.reload();
+  await see(b, 'current', '공격');
+  const n = Number(process.argv[2] || 30);
+  assert.ok(Number.isSafeInteger(n) && n > 0);
+  const stats = await Promise.all([a,b].map(async (page, idx) => {
+    const times = [];
+    for (let i = 0; i < n; i++) {
+      const mode = (i + idx) % 2 === 0 ? 'attack' : 'guard';
+      await page.locator('[data-mode=' + mode + ']').tap();
+      await see(page, 'latency', '최근 확정');
+      times.push(Number((await page.locator('#latency').textContent()).match(/\d+/)[0]));
+    }
+    const rate = await page.locator('#rate').textContent();
+    assert.ok(rate.includes('/' + n + ' · '));
+    times.sort((a,b) => a-b);
+    return {phone:idx+1,n,median:times[Math.floor(n/2)],p95:times[Math.ceil(n*.95)-1],max:times[n-1],rate};
+  }));
+  console.table(stats);
+  await capture(a,'phone-last');
+  await a.setViewportSize({width:740,height:360});
+  await capture(a,'phone-landscape');
+  assert.deepEqual(errors, []);
+  for (const sample of stats) assert.ok(sample.p95 <= 300);
+} finally {
+  await Promise.all(browsers.map(b => b.close()));
+  game.close();
+}

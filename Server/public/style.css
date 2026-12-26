@@ -1,0 +1,85 @@
+:root {
+  color-scheme: dark;
+  --ink:#edf6ff; --dim:#9eb3ca; --sea:#59e3ba; --amber:#ffd380; --edge:#283e59;
+  --hot:#ff9776; --sky:#95c7ff;
+  font: 16px/1.45 "Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif;
+  background:#0b1527; color:var(--ink); font-variant-numeric:tabular-nums;
+}
+* { box-sizing:border-box }
+body, h1, h2 { margin:0 }
+body { background:radial-gradient(ellipse at 40% -15%,#173451,transparent 65%) }
+main { margin:auto; height:100vh; height:100dvh; padding:18px; display:grid; gap:16px }
+header, .row { display:flex; justify-content:space-between; align-items:center; gap:10px }
+h1 { font-size:21px; letter-spacing:-.06em }
+h2 { font-size:16px; letter-spacing:-.03em }
+#connection { font-weight:700; color:var(--amber); display:flex; font-size:13px; gap:7px; align-items:center }
+#connection::before { content:""; background:currentColor; height:7px; width:7px; border-radius:100% }
+#connection.online, #hp, #current, .legend span { color:var(--sea) }
+.phone { max-width:580px; grid-template-rows:auto auto minmax(190px,1fr) auto;
+  padding-block:max(16px,env(safe-area-inset-top)) max(15px,env(safe-area-inset-bottom)); min-height:545px }
+.vitals { padding-top:6px }
+.track { height:8px; background:#30455e; border-radius:9px; margin-top:9px }
+#health { height:100%; border-radius:inherit; background:var(--sea); width:0; transition:width .13s }
+.arena { position:relative; border:1px solid #304861; background:#101f36;
+  border-radius:16px; overflow:hidden; min-width:0; min-height:0 }
+canvas { position:absolute; width:100%; height:100% }
+.overlay, .phone #hit, #notice { position:absolute; left:14px; right:14px; text-align:center }
+.overlay { top:12px; color:var(--dim); font-size:13px; font-weight:600 }
+#notice { top:27%; color:var(--amber); font-size:16px; text-shadow:0 1px 5px #081226 }
+#hit { font-size:13px; white-space:pre-line; line-height:2; color:#c0d4eb }
+.phone #hit { bottom:6px; line-height:1.6; font-weight:600; font-size:12px }
+#current { font-size:14px }
+.actions { display:grid; grid-template-columns:repeat(3,1fr); gap:9px; margin-block:12px }
+button { --accent:var(--hot); font:inherit; padding:15px 0; background:#182942; border:1px solid #39516d;
+  border-radius:13px; font-size:20px; font-weight:bold; color:var(--ink); cursor:pointer; touch-action:manipulation;
+  user-select:none; -webkit-tap-highlight-color:transparent }
+button[data-mode=guard] { --accent:var(--sea) }
+button[data-mode=evade] { --accent:var(--sky) }
+button[aria-pressed=true] { color:#0b192d; background:var(--accent); border-color:var(--accent) }
+button:disabled { opacity:.55; cursor:default }
+button:active:enabled { transform:scale(.97) }
+button small { display:block; font-size:12px; font-weight:600; opacity:.8; margin-top:3px }
+.metrics { color:var(--dim); font-size:12px }
+.wall { height:min(100dvh,1050px); min-height:560px; max-width:1760px;
+  grid-template-columns:minmax(0,1fr) clamp(230px,23vw,346px); grid-template-rows:auto 1fr;
+  padding:clamp(18px,3vw,54px); gap:26px }
+.wall header { grid-column:1/-1 }
+.wall h1 { font-size:clamp(27px,3vw,48px) }
+.wall header small { font-weight:700; color:var(--sea); font-size:15px; letter-spacing:.14em }
+.wall header .row { gap:26px }
+.wall #count { font-size:clamp(16px,1.6vw,28px) }
+.wall #notice { font-size:clamp(16px,1.6vw,26px) }
+.wall .overlay { left:24px; right:24px; top:18px; font-size:15px }
+.legend { color:var(--hot) }
+.legend em { color:var(--sky); font-style:normal }
+aside { display:flex; flex-direction:column; justify-content:space-between; gap:18px; min-height:0 }
+#invite, .log { text-align:center; padding:clamp(14px,1.6vw,28px); border-radius:16px;
+  border:1px solid var(--edge); background:#152741 }
+#invite { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:9px }
+#qr { width:min(100%,30vh); aspect-ratio:1; image-rendering:pixelated; border-radius:8px }
+#join { font-size:clamp(16px,1.4vw,23px); margin-top:6px; color:var(--amber) }
+#link { color:#c3d7ec; word-break:break-all; font-size:12px }
+.log { text-align:left; min-height:154px }
+.log h2 { font-size:14px; color:var(--sea); margin-bottom:6px }
+@media (max-height:680px) {
+  main { gap:10px }
+  .actions { margin-block:8px }
+  button { padding:9px 0 }
+  .wall { gap:12px; padding:14px }
+  #invite, .log { padding:10px }
+  .log { min-height:126px }
+}
+@media (max-width:760px) {
+  .wall { display:flex; height:auto; flex-direction:column; gap:14px }
+  .wall .arena { height:58vw; min-height:250px }
+  .wall header .row { flex-direction:column; gap:4px; align-items:flex-end }
+  .wall #count, .wall .overlay { font-size:12px }
+  .wall h1 { font-size:22px }
+  #qr { max-width:210px }
+}
+@media (orientation:landscape) and (max-height:510px) {
+  .phone { max-width:none; min-height:320px; grid-template-columns:minmax(0,1fr) minmax(280px,42%); grid-template-rows:auto auto 1fr; gap:10px 16px }
+  .phone .arena { grid-area:1 / 1 / 4 / 2 }
+  .controls { align-self:end }
+  .phone header,.vitals,.controls { grid-column:2 }
+}

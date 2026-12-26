@@ -1,0 +1,103 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import http from 'node:http';
+import { WebSocket } from 'ws';
+import { serve } from '../src/server.js';
+import { peer, ticket } from '../tools/peer.js';
+
+async function start(t, options) {
+  const game = await serve({port:0,screenPort:0,...options});
+  t.after(game.close);
+  return game;
+}
+
+test('QR, independent ownership, matching damage and rejoin after packet loss', async t => {
+  const game = await start(t);
+  const wall = peer(game.screen);
+  const greeting = await wall.ready;
+  assert.equal(greeting.url, game.url);
+  assert.ok(greeting.qr.startsWith('iVBOR'));
+  const cookie = await ticket(game.url);
+  const a = peer(game.url,cookie);
+  await a.ready;
+  const b = peer(game.url,await ticket(game.url));
+  await b.ready;
+  assert.notEqual(a.id,b.id);
+  const ack = await a.send({type:'choose',mode:'guard',seq:1});
+  assert.equal(ack.status, 'applied');
+  assert.equal((await a.send({type:'choose',mode:'evade',id:b.id,seq:2})).status, 'invalid');
+  const withHit = m => m.type === 'state' && m.hits.some(h => h.to === a.id);
+  const frames = await Promise.all([wall, a, b].map(p => p.until(withHit)));
+  for (const frame of frames) {
+    assert.deepEqual(frame.hits, frames[0].hits);
+    assert.equal(frame.players[0].hp, 298);
+    assert.equal(frame.players[1].mode, 'attack');
+    assert.equal(frame.players[0].mode, 'guard');
+    assert.equal(JSON.stringify(frame).includes(cookie.slice(7)), false);
+  }
+  a.ws.terminate();
+  await wall.until(m => m.type === 'state' && !m.players[0].online);
+  assert.equal((await b.send({type:'choose',mode:'guard',seq:1})).status,'applied');
+  await wall.until(m => m.type === 'state' && m.players[0].hp === 296);
+  const back = peer(game.url,cookie);
+  await back.ready;
+  assert.equal(back.id, a.id);
+  const restored = await back.until(m=>m.type==='state');
+  assert.equal(restored.count, 2);
+  assert.equal(restored.players[0].hp,296);
+  assert.equal(restored.players[0].mode,'guard');
+  assert.equal((await back.send({type:'choose',mode:'attack',seq:3})).status,'applied');
+  assert.equal((await back.send({type:'choose',mode:'evade',seq:2})).status,'stale');
+  assert.equal((await back.send({type:'choose',mode:'evade',seq:3})).mode,'attack');
+});
+
+test('a new tab takes over one fighter, without disconnecting its new socket', async t => {
+  const {url} = await start(t);
+  const credential = await ticket(url);
+  const first = peer(url,credential);
+  await first.ready;
+  const ended = once(first.ws,'close');
+  const next = peer(url,credential);
+  await next.ready;
+  assert.equal((await ended)[0],4001);
+  assert.equal(first.id,next.id);
+  const state = await next.until(m=>m.type==='state');
+  assert.equal(state.count,1);
+  assert.equal(state.players[0].online,true);
+});
+
+test('only the current room and expected websocket origin are accepted', async t => {
+  const game = await start(t);
+  const old = await start(t);
+  const url = game.url.replace(/^http/,'ws') + '/play';
+  for (const route of ['/','/screen','/wall','/src/start.js',new URL(old.url).pathname]) {
+    assert.equal((await fetch(game.local + route)).status,404);
+  }
+  const credential = await ticket(game.url);
+  for (const [endpoint,origin,cookie] of [
+    [url,'http://other.invalid',credential],[url,game.local,''],
+    [game.screen,game.local,credential],[game.local.replace('http','ws')+'/screen',game.local,credential]
+  ]) {
+    const ws = new WebSocket(endpoint,{origin,headers:{Cookie:cookie}});
+    assert.match((await once(ws,'error'))[0].message,/403/);
+  }
+});
+
+test('HTTPS proxy contract uses Secure, HttpOnly and a room-scoped cookie', async t => {
+  const game = await start(t, {publicOrigin:'https://demo.invalid'});
+  const room = new URL(game.url);
+  const response = await new Promise((resolve,reject) => {
+    http.get(game.local + room.pathname,{headers:{host:room.host}},resolve).on('error',reject);
+  });
+  const cookie = response.headers['set-cookie'][0];
+  response.resume();
+  for (const attribute of ['Secure','HttpOnly','Path='+room.pathname,'SameSite=Lax'])
+    assert.ok(cookie.includes(attribute));
+  assert.ok(response.headers['content-security-policy'].includes('wss://demo.invalid'));
+  const ws = new WebSocket(game.local.replace('http','ws') + room.pathname+'/play', {
+    origin:room.origin,headers:{Host:room.host,Cookie:cookie.split(';')[0]}
+  });
+  const hello = JSON.parse((await once(ws,'message'))[0]);
+  assert.equal(hello.id,1);
+});
