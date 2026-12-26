@@ -31,7 +31,7 @@ Shader "Hyunja/Arena Sage"
             #include "Packages/com.unity.render-pipelines.universal/Shaders/2D/Include/ShapeLightTextures.hlsl"
 
             struct Attributes { COMMON_2D_INPUTS half4 color : COLOR; };
-            struct Varyings { COMMON_2D_LIT_OUTPUTS half opacity : TEXCOORD2; };
+            struct Varyings { COMMON_2D_LIT_OUTPUTS half2 opacityFlip : TEXCOORD2; };
             TEXTURE2D(_MainTex); SAMPLER(sampler_MainTex);
             CBUFFER_START(UnityPerMaterial)
                 float4 _Sun;
@@ -43,10 +43,10 @@ Shader "Hyunja/Arena Sage"
                 UNITY_SETUP_INSTANCE_ID(v);
                 Varyings o = (Varyings)0;
                 UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
-                o.positionCS = TransformObjectToHClip(v.positionOS);
+                o.positionCS = TransformObjectToHClip(UnityFlipSprite(v.positionOS, unity_SpriteProps.xy));
                 o.uv = v.uv;
                 o.lightingUV = ComputeScreenPos(o.positionCS).xy / o.positionCS.w;
-                o.opacity = v.color.a * unity_SpriteColor.a;
+                o.opacityFlip = half2(v.color.a * unity_SpriteColor.a, unity_SpriteProps.x);
                 return o;
             }
 
@@ -57,6 +57,7 @@ Shader "Hyunja/Arena Sage"
                 clip(ink.a - .001);
                 // Light the original 32px area, excluding the one-pixel border.
                 half2 cell = (frac(i.uv * float2(6, 7)) * 34 - 1) / 32;
+                cell.x = .5 + (cell.x - .5) * i.opacityFlip.y;
                 half shade = saturate(.52 - dot((cell - half2(.53,.48))*1.45, _Sun.xy));
                 half3 color = ink.rgb * (1 - shade * _Sun.z * half3(1.12,1,.68));
                 #if USE_SHAPE_LIGHT_TYPE_0
@@ -74,9 +75,18 @@ Shader "Hyunja/Arena Sage"
                 #ifndef UNITY_COLORSPACE_GAMMA
                     color = LinearToSRGB(saturate(color));
                 #endif
-                // Match the phone's display colours after lighting and colour conversion.
-                if (_Flash > .5) color = _Flash > 1.5 ? half3(1,1,1) : half3(141,229,255) / 255.0;
-                return half4(color, ink.a * i.opacity);
+                // Preserve the atlas's #211b2b outline during both kinds of flash.
+                if (_Flash > .5)
+                {
+                    half3 outline = half3(33,27,43) / 255.0;
+                    half3 source = ink.rgb;
+                    #ifndef UNITY_COLORSPACE_GAMMA
+                        source = LinearToSRGB(source);
+                    #endif
+                    color = _Flash > 1.5 ? half3(1,1,1) : half3(141,229,255) / 255.0;
+                    if (all(abs(source - outline) < .002)) color = outline;
+                }
+                return half4(color, ink.a * i.opacityFlip.x);
             }
             ENDHLSL
         }

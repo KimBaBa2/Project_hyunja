@@ -126,43 +126,114 @@ namespace Hyunja
         double arrived;
         const float SlashSeconds = 0.3f;
         readonly List<(Vector2 center, float angle, double start, float reach)> slashes = new();
-        const double HitStopSeconds = 0.05;
         readonly Dictionary<int, Fighter> fighters = new();
         const double FlashSeconds = .032, ReboundSeconds = .12, ImpactSeconds = .22;
         readonly Dictionary<int, Impact> impacts = new();
+        readonly Dictionary<(int tick, int target), int> sources = new();
+        readonly Dictionary<int, AttackMotion> motions = new();
+        readonly HashSet<int> facingRight = new();
 
         readonly struct Impact
         {
             readonly Fighter previous;
             readonly int first, second;
-            readonly double start, last;
+            readonly double start, last, hold;
+            readonly float compression;
+            readonly Vector2 firstPush, secondPush;
 
-            public Impact(Fighter previous, int first, int second, double now, double tickSeconds)
+            public Impact(Fighter previous, int first, int second, double now, double tickSeconds,
+                          int damage, Vector2 firstPush, Vector2 secondPush)
             {
                 this.previous = previous;
                 this.first = first;
                 this.second = second;
+                this.firstPush = firstPush;
+                this.secondPush = secondPush;
                 start = now;
                 last = now + (second != 0 ? tickSeconds : 0);
+                // Match the phone's damage bands. Public deformation is half strength.
+                (hold, compression) = damage switch
+                {
+                    <= 6 => (.04, .06f),
+                    <= 15 => (.055, .09f),
+                    <= 29 => (.07, .115f),
+                    _ => (.085, .14f)
+                };
             }
 
             double Age(double now) => now - (now >= last ? last : start);
+            int Kind(double now) => second != 0 && now >= last ? second : first;
             public bool Finished(double now) => now - last >= ImpactSeconds;
-            public Fighter Pose(Fighter p, double now) => Age(now) < HitStopSeconds ? previous : p;
+            public Fighter Pose(Fighter p, double now) => Age(now) < (Kind(now) == 1 ? .05 : hold) ? previous : p;
 
-            public Vector2 Sample(double now, out int flash)
+            public Vector2 Sample(double now, out int flash, out Vector2 offset)
             {
-                int kind = second != 0 && now >= last ? second : first;
+                int kind = Kind(now);
                 double age = Age(now);
                 flash = age < FlashSeconds ? kind : 0;
-                // Public display uses half the owner's deformation. Keep in sync with impactPose.
-                float power = kind == 1 ? .2f : .5f;
-                var squash = new Vector2(.2f, -.2f);
-                var stretch = new Vector2(-.1f, .15f);
-                var offset = age < ReboundSeconds
-                    ? Vector2.Lerp(squash, stretch, Mathf.SmoothStep(0, 1, (float)(age / ReboundSeconds)))
+                float depth = kind == 1 ? .04f : compression;
+                float t = Mathf.SmoothStep(0, 1, (float)(age / ReboundSeconds));
+                offset = (second != 0 && now >= last ? secondPush : firstPush) * (1 - t);
+                var stretch = new Vector2(-.5f, .75f);
+                var shape = age < ReboundSeconds
+                    ? Vector2.Lerp(new Vector2(1, -1), stretch, t)
                     : stretch * Mathf.SmoothStep(1, 0, (float)((age - ReboundSeconds) / (ImpactSeconds - ReboundSeconds)));
-                return Vector2.one + offset * power;
+                return Vector2.one + shape * depth;
+            }
+        }
+
+        enum Motion { Slash, Aim, Punch, Spray }
+
+        readonly struct AttackMotion
+        {
+            public readonly Motion kind;
+            readonly Vector2 direction;
+            readonly double start;
+            readonly float charge;
+
+            public AttackMotion(Motion kind, Vector2 direction, double now, float charge = 0)
+            {
+                this.kind = kind;
+                this.direction = direction;
+                this.charge = charge;
+                start = now;
+            }
+
+            public float Charge(double now) => kind == Motion.Aim ? Mathf.SmoothStep(0, 1, (float)((now-start)/.3)) : 0;
+
+            // Local presentation only. Keep the battle position and the UI anchored.
+            public bool Apply(double now, ref Vector2 scale, ref Vector2 offset, ref float lean)
+            {
+                if (kind == Motion.Aim)
+                {
+                    float amount = Charge(now);
+                    offset = direction * (-3 * amount);
+                    scale.y = 1 - .1f * amount;
+                    return true;
+                }
+
+                bool slash = kind == Motion.Slash;
+                float age = (float)(now-start);
+                float peak = slash ? .04f : .05f;
+                float recoil = peak + (slash ? .05f : .08f);
+                float end = recoil + (slash ? .09f : kind == Motion.Spray ? .12f : .15f);
+                if (age >= end) return false;
+                float Blend(float from, float to, float a, float b) => Mathf.SmoothStep(from, to, (age-a)/(b-a));
+                if (kind == Motion.Spray)
+                {
+                    float size = age < peak ? Blend(1, .92f, 0, peak) :
+                        age < recoil ? Blend(.92f, 1.1f, peak, recoil) : Blend(1.1f, 1, recoil, end);
+                    scale = Vector2.one * size;
+                    return true;
+                }
+
+                float power = age < peak ? Blend(0, 1, 0, peak) :
+                    age < recoil ? Blend(1, -.5f, peak, recoil) : Blend(-.5f, 0, recoil, end);
+                float windup = age < peak ? charge * (1 - power) : 0;
+                offset = direction * ((slash ? 4 : 6) * power - 3 * windup);
+                scale.y = 1 - .1f * windup;
+                lean = direction.x * (slash ? 8 : 10) * power;
+                return true;
             }
         }
         readonly List<Rect> occupied = new();
@@ -235,9 +306,7 @@ namespace Hyunja
             if (skillWall) Destroy(skillWall);
             if (skillFan) Destroy(skillFan);
             if (skillRain) Destroy(skillRain);
-            flurries.Clear();
-            slashes.Clear();
-            impacts.Clear();
+            ResetEffects();
             fighters.Clear();
             if (qr) Destroy(qr);
             if (font) Destroy(font);
@@ -272,8 +341,7 @@ namespace Hyunja
                 numbers.Clear();
                 state = null;
                 dust.Clear();
-                slashes.Clear();
-                impacts.Clear();
+                ResetEffects();
                 fighters.Clear();
                 room = JsonUtility.FromJson<Welcome>(greeting);
                 fist = Array.Find(room.rules.augments, option => option.id == "shaolin");
@@ -295,7 +363,7 @@ namespace Hyunja
             if (state == null || room == null || state.phase == "waiting" || state.phase == "countdown")
                 return;
             // Populate the camera before URP renders. IMGUI draws its texture later in this frame.
-            bool updateBodies = frame != null || impacts.Count > 0;
+            bool updateBodies = frame != null || impacts.Count > 0 || motions.Count > 0;
             bool dense = state.phase == "battle" && state.alive > DetailLimit;
             lighting.Begin(updateBodies, ArenaScale * (dense ? crowdZoom : 1), dense ? crowdOffset : Vector2.zero);
             if (updateBodies)
@@ -305,27 +373,31 @@ namespace Hyunja
                     var pose = p;
                     var scale = Vector2.one;
                     int flash = 0;
-                    if (impacts.TryGetValue(p.id, out var impact))
+                    var offset = Vector2.zero;
+                    float lean = 0;
+                    if (impacts.TryGetValue(p.id, out var impact) && !impact.Finished(now))
                     {
-                        if (impact.Finished(now)) impacts.Remove(p.id);
-                        else
-                        {
-                            pose = impact.Pose(p, now);
-                            scale = impact.Sample(now, out flash);
-                        }
+                        pose = impact.Pose(p, now);
+                        scale = impact.Sample(now, out flash, out offset);
+                    }
+                    else
+                    {
+                        impacts.Remove(p.id);
+                        if (motions.TryGetValue(p.id, out var motion) && !motion.Apply(now, ref scale, ref offset, ref lean))
+                            motions.Remove(p.id);
                     }
                     if (p.hp <= 0 && (dense || pose == p)) continue;
                     var center = dense ? markers[p.id] - new Vector2(68,215) : Position(pose);
-                    lighting.Body(p, pose, center, compact ? 16 : 19, flash, scale);
+                    lighting.Body(p, pose, center, compact ? 16 : 19, flash, scale, offset, lean, facingRight.Contains(p.id));
                 }
             }
             if (state.phase == "battle")
             {
                 float tick = state.tick + (float)((now - receivedAt) * 1000 / room.rules.tickMs);
-                lighting.Combat(state, fighters, fist, tick);
+                lighting.Combat(state, fighters, fist, tick, flurries);
                 foreach (var slash in slashes)
                     lighting.Blade(slash.center, slash.angle, slash.reach > 0 ? slash.reach : room.rules.reach,
-                        (float)((now - slash.start) / SlashSeconds));
+                        BladeProgress(now - slash.start));
             }
             lighting.HideUnused();
         }
@@ -360,42 +432,110 @@ namespace Hyunja
             }
         }
 
+        void ResetEffects()
+        {
+            flurries.Clear();
+            slashes.Clear();
+            impacts.Clear();
+            sources.Clear();
+            motions.Clear();
+            facingRight.Clear();
+        }
+
+        Vector2 Face(int id, float angle)
+        {
+            float radians = angle * Mathf.Deg2Rad;
+            float x = Mathf.Cos(radians);
+            // The source art faces left. Keep the previous side near vertical.
+            if (x > .15f) facingRight.Add(id);
+            else if (x < -.15f) facingRight.Remove(id);
+            return new Vector2(x, Mathf.Sin(radians));
+        }
+
+        Vector2 Push(Fighter target, int tick, int kind)
+        {
+            if (kind != 2 || target.hp <= 0 || !sources.TryGetValue((tick, target.id), out int id) ||
+                id == 0 || !fighters.TryGetValue(id, out var source) || source.hp <= 0)
+                return Vector2.zero;
+            return new Vector2(target.x-source.x, target.y-source.y).normalized * 2;
+        }
+
         void UpdateEffects(BattleState next, double now)
         {
-            if (state == null || next.tick < state.tick ||
-                (next.phase != "battle" && next.phase != "finished"))
-            {
-                slashes.Clear();
-                impacts.Clear();
-            }
-            else if (next.tick == state.tick) return;
-            else if (state.phase == "battle")
-            {
-                // A swing can hit any number of players, including zero.
-                foreach (var swing in next.swings)
-                {
-                    if (swing.thrust || swing.tick <= state.tick || swing.tick > next.tick) continue;
-                    float age = (next.tick - swing.tick) * room.rules.tickMs / 1000f;
-                    if (age < SlashSeconds)
-                        slashes.Add((new Vector2(swing.x, swing.y), swing.angle, now - age, swing.reach));
-                }
-
-                // Older bits describe the preceding tick. Never replay it on overlapping snapshots.
-                foreach (var p in next.players)
-                {
-                    if (!fighters.TryGetValue(p.id, out var previous)) continue;
-                    int older = next.tick - state.tick > 1 ? p.impact >> 2 : 0;
-                    int current = p.impact & 3;
-                    int first = older != 0 ? older : current;
-                    if (first == 0 && previous.hp > p.hp) first = 2;
-                    if (first != 0)
-                        impacts[p.id] = new Impact(previous, first, older != 0 ? current : 0, now, room.rules.tickMs / 1000.0);
-                }
-            }
+            bool transition = state == null || next.tick < state.tick ||
+                              (next.phase != "battle" && next.phase != "finished");
+            if (transition) ResetEffects();
+            else if (next.tick == state.tick && next.phase == state.phase) return;
 
             receivedAt = now;
             fighters.Clear();
             foreach (var p in next.players) fighters[p.id] = p;
+            flurries.Clear();
+            foreach (var cue in next.cues)
+                if (cue.kind is "SU1" or "SU1Finish") flurries[cue.owner] = cue;
+            if (transition || state.phase != "battle") return;
+
+            // A swing can hit any number of players, including zero. Only animate new releases.
+            foreach (var swing in next.swings)
+            {
+                if (swing.tick <= state.tick || swing.tick > next.tick) continue;
+                if (next.phase == "battle" && fighters.TryGetValue(swing.from, out var owner) &&
+                    owner.hp > 0 && !owner.hidden && owner.stunUntil <= next.tick)
+                {
+                    var kind = swing.thrust ? Motion.Punch : Motion.Slash;
+                    float charge = motions.TryGetValue(owner.id, out var aim) ? aim.Charge(now) : 0;
+                    motions[owner.id] = new AttackMotion(kind, Face(owner.id, swing.angle), now, charge);
+                }
+                if (swing.thrust) continue;
+                float age = (next.tick - swing.tick) * room.rules.tickMs / 1000f;
+                if (age < SlashSeconds)
+                    slashes.Add((new Vector2(swing.x, swing.y), swing.angle, now - age, swing.reach));
+            }
+
+            // Simultaneous attacks by different sources and environmental hits have no reliable direction.
+            sources.Clear();
+            foreach (var hit in next.hits)
+            {
+                if (hit.damage <= 0 || hit.tick < next.tick-1 || hit.tick <= state.tick) continue;
+                var key = (hit.tick, hit.to);
+                sources[key] = sources.TryGetValue(key, out int id) && id != hit.from ? 0 : hit.from;
+            }
+
+            // Older bits describe the preceding tick. Never replay it on overlapping snapshots.
+            foreach (var previous in state.players)
+            {
+                if (!fighters.TryGetValue(previous.id, out var p)) continue;
+                int older = next.tick - state.tick > 1 ? p.impact >> 2 : 0;
+                int current = p.impact & 3;
+                int first = older != 0 ? older : current;
+                if (first == 0 && previous.hp > p.hp) first = 2;
+                if (first != 0)
+                {
+                    int second = older != 0 ? current : 0;
+                    int tick = older != 0 ? next.tick-1 : next.tick;
+                    impacts[p.id] = new Impact(previous, first, second, now, room.rules.tickMs / 1000.0,
+                        previous.hp-p.hp, Push(p, tick, first), Push(p, next.tick, second));
+                }
+
+                if (next.phase != "battle" || p.hp <= 0 || p.hidden || p.mode == "evade" ||
+                    p.stunUntil > next.tick || (impacts.TryGetValue(p.id, out var hit) && !hit.Finished(now)))
+                {
+                    motions.Remove(p.id);
+                    continue;
+                }
+                if (p.aim >= 0 && previous.aim < 0)
+                    motions[p.id] = new AttackMotion(Motion.Aim, Face(p.id, p.aim), now);
+                else if (p.spraying && !previous.spraying)
+                    motions[p.id] = new AttackMotion(Motion.Spray, Vector2.zero, now);
+                else if (p.aim < 0 && motions.TryGetValue(p.id, out var motion) && motion.kind == Motion.Aim)
+                    motions.Remove(p.id);
+            }
+        }
+
+        static float BladeProgress(double elapsed)
+        {
+            float t = Mathf.Clamp01((float)(elapsed / SlashSeconds));
+            return t * (1.5f - .5f*t);
         }
 
         // The arena keeps its aspect ratio inside the fixed 960 x 600 panel.
@@ -424,7 +564,6 @@ namespace Hyunja
 
         void DrawSkills(bool crowded)
         {
-            flurries.Clear();
             float elapsed = (float)(Time.unscaledTimeAsDouble - receivedAt);
             float opacity = crowded ? .46f : .88f;
             GUI.BeginGroup(new Rect(68, 215, 960, 600));
@@ -441,12 +580,10 @@ namespace Hyunja
                 switch (cue.kind)
                 {
                     case "SU1":
-                        flurries[cue.owner] = cue;
                         if (t >= 2.5f && t < 3)
                             SkillFrame(skillFist, 12, 10, Mathf.Min(89, (int)(t * 30)), center, 240 * ArenaScale, .25f, .5f, cue.angle, opacity);
                         break;
                     case "SU1Finish":
-                        flurries[cue.owner] = cue;
                         if (t < .7f)
                             SkillFrame(skillFist, 12, 10, 90 + (int)(t * 30), at, 240 * ArenaScale, .25f, .5f, cue.angle, opacity);
                         break;
@@ -475,19 +612,22 @@ namespace Hyunja
         // The supplied graph faces left. Cell coordinates are measured from its right edge.
         void DrawThrust(Swing swing, float age, bool crowded)
         {
-            if (fist == null || age <= 0 || age >= fist.travel + fist.fade) return;
+            if (fist == null || age < 0 || age >= fist.travel + fist.fade) return;
+            if (age == 0 && swing.reach <= 0) return;
             flurries.TryGetValue(swing.from, out var cue);
             // A pre-finish swing may still be present for eight ticks after release.
             if (cue?.kind == "SU1Finish" && swing.tick < cue.start) return;
             if (cue?.kind == "SU1" && swing.tick >= cue.start)
             {
+                if (age == 0) return;
                 float t = (swing.tick - cue.start + age) * room.rules.tickMs / 1000f;
                 if (t < 2.5f)
                     SkillFrame(skillFist, 12, 10, (int)(t * 30), Origin(swing), (swing.reach > 0 ? swing.reach : 108) * ArenaScale / .44f,
                         .25f, .5f, swing.angle, crowded ? .65f : 1);
                 return;
             }
-            float progress = Mathf.Min(1f, age / fist.travel);
+            // Card punches resolve the entire strip at release. Only the non-card wave travels.
+            float progress = swing.reach > 0 ? 1 : Mathf.Min(1f, age / fist.travel);
             int index = Mathf.Max(0, (int)((age - fist.travel) * 16 / fist.fade));
             var origin = Origin(swing);
             float length = (swing.reach > 0 ? swing.reach : fist.reach) * progress * ArenaScale;
@@ -539,7 +679,7 @@ namespace Hyunja
             GUI.color = new Color(1f, 1f, 1f, crowded ? 0.58f : 1f);
             foreach (var slash in slashes)
             {
-                int index = (int)((now - slash.start) * frames / SlashSeconds);
+                int index = (int)(BladeProgress(now - slash.start) * frames);
                 if (index >= frames) continue;
                 size = (slash.reach > 0 ? slash.reach : room.rules.reach) * ArenaScale * 128f / 53f;
                 var center = ArenaPoint(slash.center.x, slash.center.y);
@@ -795,7 +935,7 @@ namespace Hyunja
                     {
                         var bounds = new Rect(center.x - reach, center.y - reach, reach*2, reach*2);
                         GUI.DrawTexture(bounds, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0,
-                            new Color(.02f,.46f,.28f,crowded ? .55f : .95f), 2, reach);
+                            new Color(.02f,.46f,.28f,crowded ? .65f : 1), 3, reach);
                     }
                     break;
                 }

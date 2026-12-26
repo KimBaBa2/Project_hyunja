@@ -159,7 +159,8 @@ namespace Hyunja
             translucent = false;
         }
 
-        public void Body(Fighter p, Fighter pose, Vector2 center, int radius, int flash, Vector2 scale)
+        public void Body(Fighter p, Fighter pose, Vector2 center, int radius, int flash, Vector2 scale,
+                         Vector2 offset, float lean, bool facingRight)
         {
             if (bodyCount == bodies.Count)
             {
@@ -179,8 +180,12 @@ namespace Hyunja
                 : swordsman ? 3 + (p.hair >= 1 && p.hair <= 3 ? p.hair : 0) : 0;
             var frame = frames[row, pose.walkFrame];
             var mat = materials[flash];
-            // Pin the feet at the shadow's centre while the torso springs upward.
-            body.transform.position = new Vector3(center.x, -center.y + .875f * radius * (scale.y - 1), 0);
+            // Rotate and scale around the feet. Shadows and labels stay on their original anchors.
+            float pivot = .875f * radius;
+            var foot = new Vector3(center.x + offset.x, -center.y - offset.y - pivot, 0);
+            var rotation = Quaternion.Euler(0, 0, -lean);
+            body.transform.SetPositionAndRotation(foot + rotation * (Vector3.up * (pivot * scale.y)), rotation);
+            body.flipX = facingRight;
             body.transform.localScale = new Vector3(scale.x, scale.y, 1) * (radius / 16f);
             if (body.sprite != frame) body.sprite = frame;
             if (body.sharedMaterial != mat) body.sharedMaterial = mat;
@@ -260,17 +265,22 @@ namespace Hyunja
                 .9f * Mathf.Min(1,(1-progress)*1.6f));
         }
 
-        public void Combat(BattleState state, Dictionary<int,Fighter> players, AugmentOption fist, float tick)
+        public void Combat(BattleState state, Dictionary<int,Fighter> players, AugmentOption fist, float tick,
+                           Dictionary<int,Hazard> flurries)
         {
             foreach (var p in state.players)
                 if (p.hp > 0 && p.spraying && sprays.TryGetValue(p.id, out int start))
-                    Glow(Mint, new Vector2(p.x,p.y), p.reach > 0 ? p.reach : 86.4f, .83f * (1 - (tick-start)/4));
+                    Glow(Mint, new Vector2(p.x,p.y), p.reach > 0 ? p.reach : 86.4f, 1 - (tick-start)/4);
 
             foreach (var s in state.swings)
             {
                 float age = tick - s.tick;
-                if (!s.thrust || fist == null || age <= 0 || age >= fist.travel + fist.fade) continue;
-                float distance = (s.reach > 0 ? s.reach : fist.reach) * Mathf.Min(1, age / fist.travel);
+                if (!s.thrust || fist == null || age < 0 || age >= fist.travel + fist.fade) continue;
+                bool flurry = flurries.TryGetValue(s.from, out var cue) &&
+                              (cue.kind == "SU1" ? s.tick >= cue.start : s.tick < cue.start);
+                float progress = s.reach > 0 && !flurry ? 1 : Mathf.Min(1, age / fist.travel);
+                if (progress <= 0) continue;
+                float distance = (s.reach > 0 ? s.reach : fist.reach) * progress;
                 float radius = (s.width > 0 ? s.width : fist.width) / 2 + 22;
                 int count = Mathf.Max(1,Mathf.CeilToInt(distance / radius));
                 var step = Direction(s.angle * Mathf.Deg2Rad) * (distance/count);

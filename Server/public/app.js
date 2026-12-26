@@ -304,7 +304,7 @@ if (wall) {
 }
 
 // Gameplay stays on the server. Only the sprite pose and the local camera pause here.
-const hitStopMs = 50, flashMs = 32, reboundMs = 120, impactMs = 220, shakeMs = 100;
+const flashMs = 32, reboundMs = 120, impactMs = 220, shakeMs = 100;
 const impacts = new Map();
 let shake = null;
 
@@ -315,10 +315,69 @@ function shakeStrength(damage) {
   return Math.min(2, 1.5 + (damage - 10) / 20);
 }
 
+// All offsets are local to the fighter sprite. Keep camera, shadows and hit tests fixed.
+const attacks = new Map(), facingRight = new Map();
+const bladeMotion = {forward:4, tilt:8, push:40, recoil:50, recover:90};
+const fistMotion = {forward:6, tilt:10, push:50, recoil:80, recover:150};
+const smooth = t => t*t*(3-2*t);
+const bladeProgress = t => t*(1.5-.5*t);
+
+function startMotion(id,kind,angle,start,windup=0) {
+  const radians = angle*Math.PI/180, dx = Math.cos(radians);
+  if (kind !== 'spray' && Math.abs(dx) >= .15) facingRight.set(id,dx>0);
+  attacks.set(id,{kind,dx,dy:Math.sin(radians),start,windup});
+}
+
+function attackPose(motion,now) {
+  const age = now-motion.start;
+  const {kind,dx,dy} = motion;
+  if (kind==='spray') {
+    if (age>=250) return null;
+    const size = age<50 ? 1-.08*smooth(age/50) :
+      age<130 ? .92+.18*smooth((age-50)/80) : 1.1-.1*smooth((age-130)/120);
+    return {x:0,y:0,tilt:0,sx:size,sy:size};
+  }
+  if (kind==='aim') {
+    const t = smooth(Math.min(1,age/300));
+    return {x:-3*dx*t,y:-3*dy*t,tilt:0,sx:1,sy:1-.1*t};
+  }
+  const {forward,tilt,push,recoil,recover} = kind==='thrust' ? fistMotion : bladeMotion;
+  if (age>=push+recoil+recover) return null;
+  const impulse = age<push ? smooth(age/push) :
+    age<push+recoil ? 1-1.5*smooth((age-push)/recoil) :
+    -.5*(1-smooth((age-push-recoil)/recover));
+  const windup = motion.windup * (age<push ? 1-impulse : 0);
+  const distance = forward*impulse - 3*windup;
+  return {x:dx*distance,y:dy*distance,tilt:tilt*dx*impulse*Math.PI/180,sx:1,sy:1-.1*windup};
+}
+
+// Same-tick contacts can come from multiple sides. Only push when the hit log
+// supplies an unambiguous attacker who is still present on this screen.
+function recoil(p,tick,hits,players) {
+  let source;
+  for (const h of hits) {
+    if (h.tick!==tick || h.to!==p.id || !h.damage) continue;
+    if (!h.from || (source && h.from!==source)) return null;
+    source=h.from;
+  }
+  const other = players.get(source);
+  if (!p.hp || !other?.hp) return null;
+  const x = p.x-other.x, y = p.y-other.y, length = Math.hypot(x,y);
+  return length ? {x:x/length,y:y/length} : null;
+}
+
+const shieldHit = {stop:50, squash:.08};
+const damageHits = [
+  {stop:40, squash:.12}, {stop:55, squash:.18},
+  {stop:70, squash:.23}, {stop:85, squash:.28}
+];
+
 function resetEffects() {
   lighting.reset();
   slashes.length = 0;
   impacts.clear();
+  attacks.clear();
+  facingRight.clear();
   shake = null;
 }
 
@@ -330,32 +389,56 @@ function updateEffects(state, now) {
     return;
   }
   if (state.tick === frame.tick || frame.phase !== 'battle') return;
+  const before = new Map(frame.players.map(p=>[p.id,p]));
+  const players = new Map(state.players.map(p=>[p.id,p]));
+  for (const p of frame.players) {
+    if (!players.has(p.id)) {
+      attacks.delete(p.id);
+      facingRight.delete(p.id);
+    }
+  }
   for (const s of state.swings) {
-    if (s.thrust || s.tick <= frame.tick || s.tick > state.tick) continue;
+    if (s.tick <= frame.tick || s.tick > state.tick) continue;
     const age = (state.tick - s.tick) * rules.tickMs;
-    if (age < slashMs) slashes.push({reach:s.reach,x:s.x, y:s.y, angle:s.angle * Math.PI / 180, start:now-age});
+    if (!s.thrust && age < slashMs)
+      slashes.push({reach:s.reach,x:s.x,y:s.y,angle:s.angle*Math.PI/180,start:now-age});
+    if (!players.has(s.from) || !before.has(s.from) || age >= (s.thrust ? 280 : 180)) continue;
+    const prev = attacks.get(s.from);
+    const windup = s.thrust && prev?.kind==='aim' ? smooth(Math.min(1,(now-prev.start)/300)) : 0;
+    startMotion(s.from,s.thrust?'thrust':'blade',s.angle,now,windup);
   }
 
-  const before = new Map(frame.players.map(p=>[p.id,p]));
   for (const p of state.players) {
     const prev = before.get(p.id);
     if (!prev) {
       impacts.delete(p.id);
       continue;
     }
+    const aiming = attacks.get(p.id)?.kind==='aim';
+    const hit = impacts.get(p.id);
+    if (state.phase!=='battle' || !p.hp || p.hidden || p.mode==='evade' ||
+        p.stunUntil>state.tick || (hit && now-hit.last<impactMs)) attacks.delete(p.id);
+    else if (p.aim>=0 && prev.aim<0) startMotion(p.id,'aim',p.aim,now);
+    else if (p.spraying && !prev.spraying) startMotion(p.id,'spray',0,now);
+    else if (p.aim<0 && aiming) attacks.delete(p.id);
     // A packet may contain two strikes. Ignore the older pair if already shown.
     const older = state.tick - frame.tick > 1 ? p.impact >> 2 : 0;
     const current = p.impact & 3;
     const first = older || current || (prev.hp > p.hp ? 2 : 0);
     if (!first) continue;
+    attacks.delete(p.id);
     const second = older && current;
+    const damage = prev.hp - p.hp;
+    const tier = damageHits[damage<=6 ? 0 : damage<=15 ? 1 : damage<=29 ? 2 : 3];
     const origin = glide.get(p.id);
-    if (origin) origin.hold = hitStopMs;
+    if (origin) origin.hold = first===1 ? shieldHit.stop : tier.stop;
     const own = !wall && !state.watching && state.selfId === p.id;
     const last = now + (second ? rules.tickMs : 0);
-    impacts.set(p.id,{start:now,last,first,second,own,pose:prev.walkFrame});
+    const dir = first===2 && recoil(p,state.tick-(older?1:0),state.hits,players);
+    const nextDir = second===2 && recoil(p,state.tick,state.hits,players);
+    impacts.set(p.id,{start:now,last,first,second,own,tier,dir,nextDir,pose:prev.walkFrame});
     if (own && (first === 2 || second === 2)) {
-      shake = {start:first === 2 ? now : last, strength:shakeStrength(prev.hp - p.hp)};
+      shake = {start:first === 2 ? now : last, strength:shakeStrength(damage)};
     }
   }
 }
@@ -366,15 +449,19 @@ function impactPose(hit,now) {
   const follow = hit.second && now >= hit.last;
   const age = now - (follow ? hit.last : hit.start);
   const kind = follow ? hit.second : hit.first;
-  const power = (hit.own ? 1 : .5) * (kind === 1 ? .4 : 1);
+  const {stop,squash} = kind===1 ? shieldHit : hit.tier;
+  const power = squash*(hit.own ? 1 : .5);
   const rising = age < reboundMs;
   const t = rising ? age/reboundMs : (age-reboundMs)/(impactMs-reboundMs);
-  const ease = t*t*(3-2*t);
+  const ease = smooth(t);
+  const dir = follow ? hit.nextDir : hit.dir;
+  const kick = dir && rising ? (hit.own ? 4 : 2)*(1-ease) : 0;
   return {
     flash:age < flashMs ? kind : 0,
-    pose:age < hitStopMs ? hit.pose : null,
-    sx:1 + power*(rising ? .2-.3*ease : -.1*(1-ease)),
-    sy:1 + power*(rising ? -.2+.35*ease : .15*(1-ease))
+    pose:age < stop ? hit.pose : null,
+    x:kick ? dir.x*kick : 0, y:kick ? dir.y*kick : 0,
+    sx:1 + power*(rising ? 1-1.5*ease : -.5*(1-ease)),
+    sy:1 + power*(rising ? -1+1.75*ease : .75*(1-ease))
   };
 }
 
@@ -498,8 +585,9 @@ function drawThrust(s, ox, oy, scale, now, crowded) {
       (s.reach||108)*scale/.44,.25,.5,s.angle,crowded ? .65 : 1);
     return true;
   }
-  if (!thrust.naturalWidth || !age) return true;
-  const length = fist.reach * scale * Math.min(1, age / fist.travel);
+  // Card punches resolve the whole strip immediately. Only legacy thrusts travel.
+  if (!thrust.naturalWidth || (!age && !s.reach)) return true;
+  const length = fist.reach * scale * (s.reach ? 1 : Math.min(1,age/fist.travel));
   const height = fist.width * scale * 128 / 90;
   const index = Math.max(0, Math.floor((age - fist.travel) * 16 / fist.fade));
   if (frame.phase === 'battle') {
@@ -558,13 +646,14 @@ function drawSwings(ox, oy, scale, now, crowded) {
       continue;
     }
     if (!cell) continue;
-    const index = Math.floor(progress * (attack.naturalWidth / cell));
+    const sweep = bladeProgress(progress);
+    const index = Math.floor(sweep * (attack.naturalWidth / cell));
     if (frame.phase === 'battle') {
       // The first frames sweep from the lower right towards the top of the arc.
       const reach = slash.reach || rules.reach;
-      const angle = slash.angle + 0.93 - Math.min(1,progress*4)*1.42;
+      const angle = slash.angle + 0.93 - Math.min(1,sweep*4)*1.42;
       lighting.add(fire,slash.x+Math.cos(angle)*reach*0.68,slash.y+Math.sin(angle)*reach*0.68,
-        reach*1.07,0.9*Math.min(1,(1-progress)*1.6));
+        reach*1.07,0.9*Math.min(1,(1-sweep)*1.6));
     }
     ctx.save();
     ctx.translate(ox + slash.x * scale, oy + slash.y * scale);
@@ -1014,15 +1103,15 @@ function draw() {
       ctx.fillStyle = '#a43e0e';
       ctx.fillRect(0,-1,option.reach*scale,2);
     } else {
+      const age = tick-(lighting.sprays.get(p.id) ?? tick);
       if (frame.phase === 'battle' && p.spraying) {
         const at = world.get(p.id);
-        const age = tick-lighting.sprays.get(p.id);
-        lighting.add(mint,at.x,at.y,option.reach,0.83*(1-age/4));
+        lighting.add(mint,at.x,at.y,option.reach,1-age/4);
       }
       ctx.beginPath();
       ctx.arc(0,0,option.reach*scale,0,2*Math.PI);
       ctx.strokeStyle = crowded ? '#0575478c' : '#057547';
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 2 + Math.max(0,1-age/4);
       ctx.stroke();
     }
     ctx.restore();
@@ -1040,6 +1129,13 @@ function draw() {
   drawDust(ox, oy, scale, r);
   const swingWarning = drawSwings(ox, oy, scale, now, crowded);
   for (const [id,impact] of impacts) if (now - impact.last >= impactMs) impacts.delete(id);
+  let posing = false;
+  for (const [id,motion] of attacks) {
+    const age = now-motion.start;
+    if (motion.kind==='aim') posing ||= age<300;
+    else if (age >= (motion.kind==='thrust' ? 280 : motion.kind==='blade' ? 180 : 250)) attacks.delete(id);
+    else posing = true;
+  }
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.strokeStyle = '#081324ed';
@@ -1056,10 +1152,14 @@ function draw() {
     if (!wall && (x < -r || x > w+r || y < top-r || y > h-46+r)) continue;
     const color = p.hp ? colors[p.mode] : '#8898ad';
     ctx.save();
-    if (impact) {
+    const motion = attacks.get(p.id);
+    const pose = impact || (motion && attackPose(motion,now));
+    const flip = facingRight.get(p.id);
+    if (pose || flip) {
       const foot = y + r*.875;
-      ctx.translate(x,foot);
-      ctx.scale(impact.sx,impact.sy);
+      ctx.translate(x + (pose?.x ?? 0),foot + (pose?.y ?? 0));
+      if (pose?.tilt) ctx.rotate(pose.tilt);
+      ctx.scale((flip ? -1 : 1)*(pose?.sx ?? 1),pose?.sy ?? 1);
       ctx.translate(-x,-foot);
     }
     if (!impact?.flash && (p.hidden??(p.mode === 'evade'))) ctx.globalAlpha = 0.45;
@@ -1069,7 +1169,7 @@ function draw() {
       ctx.imageSmoothingEnabled = false;
       const size = Math.round(r * 2);
       lighting.sprite(ctx, row, impact?.pose ?? p.walkFrame ?? 0, world.get(p.id),
-        Math.round(x-r), Math.round(y-r), size, impact?.flash);
+        Math.round(x-r), Math.round(y-r), size, impact?.flash, flip);
     } else {
       ctx.beginPath(); ctx.arc(x,y,r,0,2*Math.PI); ctx.fillStyle = impact?.flash === 1 ? '#8de5ff' : impact?.flash ? '#fff' : color; ctx.fill();
     }
@@ -1180,7 +1280,7 @@ function draw() {
   const moving = frame.players.some(p => world.get(p.id).x !== p.x || world.get(p.id).y !== p.y);
   const effects = (frame.hazards.length || frame.cues?.length || frame.walls?.length) &&
     now-tickArrived < (frame.phase==='finished' ? 2000 : 150);
-  if ((moving || dust.length || swingWarning || effects || slashes.length || impacts.size || shake || lighting.lights.length) && !animation) {
+  if ((moving || posing || dust.length || swingWarning || effects || slashes.length || impacts.size || shake || lighting.lights.length) && !animation) {
     animation = requestAnimationFrame(() => {
       animation = 0;
       draw();

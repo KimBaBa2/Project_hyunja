@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
-import { Match, nearby } from '../src/match.js';
+import { Match, nearby, RULES } from '../src/match.js';
 import { serve } from '../src/server.js';
 
 // Replay real server snapshots on a fixed clock to sample effects shorter than a frame broadcast.
@@ -36,6 +36,30 @@ function otherSect(augment) {
   assert.equal(setup.hits.length,0);
   m.step();
   return [setup,m.snapshot()];
+}
+
+// Use the normal six-card path. The second fighter stays in range without attacking.
+function cardAttack(augment) {
+  const cards = {
+    hwasan:'H02 H04 H09 H10 H13 HU1', shaolin:'S02 S04 S07 S10 S13 SU1', tang:'T02 T04 T07 T10 T13 TU1'
+  };
+  const m = new Match({random:()=>.5});
+  Object.assign(m.join(), {x:480,y:300,augment,cards:cards[augment].split(' ')});
+  Object.assign(m.join(), {x:augment==='hwasan'?432:528,y:300,augment:'shaolin',cards:cards.shaolin.split(' '),ready:100});
+  const states = [m.snapshot()];
+  m.step();
+  states.push(m.snapshot());
+  if (augment==='shaolin') {
+    while (m.tick<7) m.step();
+    assert.equal(m.tickHits[0].damage,24);
+    states.push(m.snapshot());
+  }
+  return states;
+}
+
+function cardView(states) {
+  const {encodeFrame,decodeFrame} = globalThis.battleFrame;
+  return view(states,1).map(s=>decodeFrame(encodeFrame(s,s.players.find(p=>p.id===1),RULES),RULES,s,{}));
 }
 
 const fan = scenario([[480,300],[535,300],[490,234],[490,366],[415,300]], [1]);
@@ -100,7 +124,7 @@ async function inspect(page, states, capture = false) {
   if (capture) await page.screenshot({path:'../Logs/browser/strike.png'});
   assert.equal((await page.evaluate(()=>paint(149))).impacts,at.impacts);
   const release = await page.evaluate(()=>paint(150));
-  assert.equal(release.impacts,at.impacts); // pose has released, rebound is still running
+  assert.equal(release.impacts,at.impacts); // rebound is still running
   assert.equal(release.shake,at.shake);
   const rest = await page.evaluate(()=>paint(200));
   assert.deepEqual(rest.offset,[0,0]);
@@ -117,7 +141,7 @@ async function inspect(page, states, capture = false) {
 
 // Sample what was actually drawn, including the sprite transform, not the health bar.
 async function checkRebound(page, state, own) {
-  const samples = await page.evaluate(state=>{
+  const {samples,tiers} = await page.evaluate(state=>{
     frame = null;
     let clock = 0;
     performance.now = () => clock;
@@ -135,15 +159,18 @@ async function checkRebound(page, state, own) {
       if (at.x !== victim.x || at.y !== victim.y) return;
       const t = c.getTransform(), dpr = canvas.width/canvas.clientWidth;
       const center = t.transformPoint(new DOMPoint(x+size/2,y+size/2));
-      const pixels = c.getImageData(Math.round(center.x)-8,Math.round(center.y)-8,16,16).data;
-      let tinted = 0;
+      const pixels = c.getImageData(Math.round(center.x)-24,Math.round(center.y)-24,48,48).data;
+      let tinted = 0, ink = 0;
       for (let i=0;i<pixels.length;i+=4) {
+        if (pixels[i]===33 && pixels[i+1]===27 && pixels[i+2]===43) ink++;
         if (pixels[i]===(flash===1?141:255) && pixels[i+1]===(flash===1?229:255) && pixels[i+2]===255) tinted++;
       }
-      draws.push({time,flash:flash||0,sx:t.a/dpr,sy:t.d/dpr,tinted});
+      draws.push({time,flash:flash||0,sx:Math.abs(t.a)/dpr,sy:t.d/dpr,tinted,ink});
     };
+    const tiers = [];
+    let samples;
     try {
-      for (time of [0,40,50,90,170,270,280,290]) {
+      for (time of [0,31,32,50,81,82,170,270,280,290]) {
         clock = 100+time;
         if (time===0 || time===280) update(next);
         else if (time===290) {
@@ -153,15 +180,61 @@ async function checkRebound(page, state, own) {
           update(overlapping);
         } else draw();
       }
+      samples = draws.splice(0);
+      if (!wall && state.selfId===2) for (const loss of [6,7,15,16,29,30]) {
+        frame = null;
+        update(state);
+        victim.hp = state.players.find(p=>p.id===2).hp - loss;
+        victim.impact = 2;
+        clock += 100;
+        update(next);
+        const {sx,sy} = draws.at(-1);
+        tiers.push([glide.get(2).hold,Math.round(100*sx),Math.round(100*sy)]);
+      }
     } finally { lighting.sprite=original; }
-    return draws;
+    return {samples,tiers};
   },state);
-  assert.deepEqual(samples.map(d=>d.flash),[1,0,2,0,0,0,0,0]);
-  assert.ok(samples[0].tinted>15 && samples[2].tinted>15,JSON.stringify(samples));
+  if (own) assert.deepEqual(tiers,[[40,112,88],[55,118,82],[55,118,82],[70,123,77],[70,123,77],[85,128,72]]);
+  assert.deepEqual(samples.map(d=>d.flash),[1,1,0,2,2,0,0,0,0,0]);
+  for (const d of samples.filter(d=>d.flash)) assert.ok(d.tinted>15 && d.ink>10,JSON.stringify(d));
   const strength = own ? 1 : .5;
-  for (const [i,x,y] of [[0,.08,-.08],[2,.2,-.2],[4,-.1,.15],[5,0,0]]) {
+  for (const [i,x,y] of [[0,.08,-.08],[3,.12,-.12],[6,-.06,.09],[7,0,0]]) {
     assert.ok(Math.abs(samples[i].sx-1-x*strength)<.002 && Math.abs(samples[i].sy-1-y*strength)<.002,
       JSON.stringify(samples[i]));
+  }
+}
+
+// Read the sprite's foot pivot and local axes on the phone. The camera stays on the caster.
+async function checkMotion(page, states, expected) {
+  const poses = await page.evaluate(([states,times])=>{
+    frame = null;
+    let now = 0, pose;
+    performance.now = ()=>now;
+    update(states[0]);
+    const original = lighting.sprite;
+    lighting.sprite = function(c,row,index,at,x,y,size) {
+      original.apply(this,arguments);
+      if (Math.abs(at.x-480)>10) return;
+      const t = c.getTransform(), dpr = canvas.width/canvas.clientWidth;
+      const foot = t.transformPoint(new DOMPoint(x+size/2,y+size*15/16));
+      pose = [foot.x/dpr-canvas.clientWidth/2,Math.atan2(-t.c,t.d)*180/Math.PI,
+        Math.sign(t.a)*Math.hypot(t.a,t.b)/dpr,Math.hypot(t.c,t.d)/dpr];
+    };
+    try {
+      if (states.length===3) { now=100; update(states[1]); }
+      return times.map(ms=>{
+        now = (states.length===3 ? 400 : 100) + ms;
+        pose = null;
+        if (ms===0) update(states.at(-1));
+        else draw();
+        return pose;
+      });
+    } finally { lighting.sprite = original; }
+  },[cardView(states),expected.map(row=>row[0])]);
+  for (const [i,[ms,dx,angle,sx,sy]] of expected.entries()) {
+    const [x,a,w,h] = poses[i];
+    assert.ok(Math.abs(x-dx)<.6 && Math.abs(a-angle)<.1 &&
+      Math.abs(w-sx)<.01 && Math.abs(h-sy)<.01,JSON.stringify({ms,expected:expected[i],actual:poses[i]}));
   }
 }
 
@@ -175,7 +248,7 @@ try {
   await wall.goto(game.screen.replace('ws:', 'http:').replace('/screen','/'));
   await phone.goto(game.url);
   for (const page of [wall,phone]) {
-    await page.waitForFunction(()=>frame && rules && characters.naturalWidth && attack.naturalHeight && thrust.naturalHeight);
+    await page.waitForFunction(()=>frame && rules && background.naturalWidth && characters.naturalWidth && attack.naturalHeight && thrust.naturalHeight);
     await page.evaluate(()=>{ ws.onmessage = null; });
   }
   assert.deepEqual(await inspect(wall,fan),[1,3,0]);
@@ -196,7 +269,7 @@ try {
     now = 100;
     update(after);
     const victim = frame.players.find(p=>p.id===2);
-    return [100,149,175,200].map(ms=>{
+    return [100,139,170,200].map(ms=>{
       now = ms;
       return position(victim).x;
     });
@@ -205,32 +278,44 @@ try {
   // Shaolin deals 24, guarded Tang deals 14. Neither should create a sword blade.
   assert.deepEqual(await inspect(phone,view(otherSect('shaolin'),2)),[0,1,2]);
   assert.deepEqual(await inspect(phone,view(otherSect('tang'),2)),[0,1,1.7]);
-  // With one snapshot held still, the tip must reach exactly the advertised distance
-  // at 150 ms and the same cast must expire even without another server update.
-  for (const page of [phone,wall]) {
-    const pair = otherSect('shaolin');
-    const widths = await page.evaluate(state=>{
+  const punch = cardAttack('shaolin');
+  await checkMotion(phone,cardAttack('hwasan'),[[0,0,0,1,1],[40,-4,-8,1,1],[90,2,4,1,1],[180,0,0,1,1]]);
+  await checkMotion(phone,punch,[[-1,-3,0,-1,.9],[0,-3,0,-1,.9],[50,6,10,-1,1],[130,-3,-5,-1,1],[280,0,0,-1,1]]);
+  await checkMotion(phone,cardAttack('tang'),[[0,0,0,1,1],[50,0,0,.92,.92],[130,0,0,1.1,1.1],[250,0,0,1,1]]);
+  // Compare actual world lengths on the first cast frame, through extension and expiry.
+  for (const page of [phone,wall]) for (const cards of [false,true]) {
+    const pair = cards ? punch : otherSect('shaolin');
+    const frames = page===wall ? pair : cards ? cardView(pair) : view(pair,1);
+    const state = cards ? frames.at(-1) : frames[0];
+    const {widths,light} = await page.evaluate(state=>{
       let time = 0;
       performance.now = () => time;
       frame = null;
       update(state);
       const original = ctx.drawImage;
-      const result = [];
+      let scale, light;
+      const widths = [];
       ctx.drawImage = function(image,...args) {
-        if (image === thrust) result.push(args[6]);
+        if (image === background) scale = args[2]/rules.width;
+        if (image === thrust) widths.push(args[6]/scale);
         original.call(this,image,...args);
       };
       try {
-        for (time of [0,50,100,350]) draw();
+        draw();
+        const tip = lighting.lights.findLast(l=>l.colour===gold);
+        const swing = state.swings[0];
+        light = tip && Math.hypot(tip.x-swing.x,tip.y-swing.y);
+        for (time of [50,100,150,400-(state.tick-swing.tick)*rules.tickMs]) draw();
         update(state); // A repeated snapshot must not restart the effect.
       } finally { ctx.drawImage = original; }
-      return result;
-    },page===phone ? view(pair,1)[0] : pair[0]);
-    assert.equal(widths.length,3);
-    assert.ok(Math.abs(widths[0]*3-widths[2])<1e-5);
-    assert.ok(Math.abs(widths[1]*1.5-widths[2])<1e-5);
+      return {widths,light};
+    },state);
+    const expected = cards ? [108,108,108,108] : [110/3,220/3,110,110];
+    assert.equal(widths.length,expected.length);
+    assert.ok(Math.abs(light-expected[0])<1e-5);
+    assert.ok(widths.every((w,i)=>Math.abs(w-expected[i])<1e-5),JSON.stringify(widths));
     await page.evaluate(()=>{ performance.now=()=>100; draw(); });
-    await page.screenshot({path:'../Logs/browser/thrust-'+(page===phone?'phone':'wall')+'.png'});
+    await page.screenshot({path:'../Logs/browser/thrust-'+(cards?'cards-':'')+(page===phone?'phone':'wall')+'.png'});
   }
   const crowded = view(group,150);
   assert.equal(crowded[1].hits.length,3);
@@ -250,7 +335,7 @@ try {
     return [...first, slashes.length,impacts.size,shake];
   },{previous,current,watch});
   assert.deepEqual(baseline,[0,0,null,0,0,null]);
-  console.log('Hwasan area strike, Shaolin, Tang, miss, victim-only shake, shield and white pixels, 50/100/220 ms timing, bounded rebound, grouped damage, repeat, reconnect and cut passed');
+  console.log('Card and no-card attacks, sect motion, miss, victim-only shake, shield and white pixels with ink, four hit strengths, bounded rebound, grouped damage, repeat, reconnect and cut passed');
 } finally {
   await browser?.close();
   game.close();

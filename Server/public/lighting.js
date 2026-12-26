@@ -87,16 +87,21 @@ function lightSheet(characters, row) {
       }
     }
   }
-  ctx.putImageData(atlas,0,0);
-  for (const [i,colour] of ['#8de5ff','#fff'].entries()) {
-    const n = litVariants + i;
-    const x = (n%columns)*strip, y = Math.floor(n/columns)*cell;
-    ctx.globalCompositeOperation = 'source-over';
-    ctx.drawImage(source.canvas,x,y);
-    ctx.globalCompositeOperation = 'source-atop';
-    ctx.fillStyle = colour;
-    ctx.fillRect(x,y,strip,cell);
+  // Keep the 1px ink baked by bake-characters.js, even against a white blade.
+  for (let i=0; i<pixels.length; i+=4) {
+    if (!pixels[i+3]) continue;
+    const outline = pixels[i]===33 && pixels[i+1]===27 && pixels[i+2]===43;
+    const x=i/4%strip, y=Math.floor(i/4/strip);
+    for (let k=0; k<2; k++) {
+      const n = litVariants+k;
+      const at = 4*((n%columns)*strip+x+(Math.floor(n/columns)*cell+y)*canvas.width);
+      out[at] = outline ? 33 : k ? 255 : 141;
+      out[at+1] = outline ? 27 : k ? 255 : 229;
+      out[at+2] = outline ? 43 : 255;
+      out[at+3] = 255;
+    }
   }
+  ctx.putImageData(atlas,0,0);
   return canvas;
 }
 
@@ -233,7 +238,7 @@ class ArenaLighting {
     return sheet;
   }
 
-  sprite(ctx,row,pose,at,x,y,size,flash) {
+  sprite(ctx,row,pose,at,x,y,size,flash,flip) {
     const sheet = this.sheet(row);
     let strength = 0, best;
     if (!flash) for (const light of this.lights) {
@@ -244,7 +249,7 @@ class ArenaLighting {
     const level = Math.round(strength*levels);
     let n = flash ? litVariants + flash - 1 : 0;
     if (level) {
-      const angle = Math.atan2(best.y-at.y,best.x-at.x);
+      const angle = Math.atan2(best.y-at.y,flip ? at.x-best.x : best.x-at.x);
       const d = (directions+Math.round(angle*directions/tau))%directions;
       n = (best.colour*directions+d)*levels+level;
     }
