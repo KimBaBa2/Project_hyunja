@@ -14,11 +14,11 @@ function setup(n) {
   });
   assert.equal(room.start(0),true);
   room.step(5000);
-  room.step(84999);
-  assert.equal(room.selectZone(members[0],{type:'zone',zone:'A'},84999),'invalid');
-  room.step(85000);
-  assert.equal(room.snapshot(85000).remaining,10);
-  const choose = (i,zone,now=85001) => room.selectZone(members[i],{type:'zone',zone},now);
+  room.step(64999);
+  assert.equal(room.selectZone(members[0],{type:'zone',zone:'A'},64999),'invalid');
+  room.step(65000);
+  assert.equal(room.snapshot(65000).remaining,10);
+  const choose = (i,zone,now=65001) => room.selectZone(members[i],{type:'zone',zone},now);
   return {room, members, choose};
 }
 
@@ -51,10 +51,10 @@ test('all primary and reserve sites, including opposite sides of boundaries', t 
 for (const name of zoneNames) test('150 players in '+name, t => {
   const {room,members,choose}=setup(150);
   for (let i=149;i>=0;i--) assert.equal(choose(i,name),'applied');
-  room.step(94999);
-  assert.equal(room.snapshot(94999).phase,'zone');
-  room.step(95000);
-  const start = room.snapshot(95000);
+  room.step(74999);
+  assert.equal(room.snapshot(74999).phase,'zone');
+  room.step(75000);
+  const start = room.snapshot(75000);
   assert.equal(start.phase,'battle');
   assert.equal(start.tick,0);
   assert.equal(start.players.length,150);
@@ -65,7 +65,7 @@ for (const name of zoneNames) test('150 players in '+name, t => {
   const min = nearest(points);
   assert.ok(min>=minDistance);
   t.diagnostic(name+' sites='+sites.get(name).length+' min='+min+' pairs=11175');
-  room.step(95050);
+  room.step(75050);
   assert.equal(room.match.tick,1);
 });
 
@@ -79,35 +79,35 @@ test('changes, same-zone retries, reconnect, privacy and exact cutoff',()=>{
   const {room,members,choose}=setup(4);
   const spectator=room.enter('late');
   const input={type:'zone',zone:'A'};
-  assert.equal(room.selectZone(spectator,input,85001),'invalid');
-  assert.equal(room.selectZone(members[0],{...input,id:2},85001),'invalid');
+  assert.equal(room.selectZone(spectator,input,65001),'invalid');
+  assert.equal(room.selectZone(members[0],{...input,id:2},65001),'invalid');
   assert.equal(choose(0,'G'),'invalid');
-  assert.deepEqual(room.snapshot(85001).density,[0,0,0,0,0,0]);
+  assert.deepEqual(room.snapshot(65001).density,[0,0,0,0,0,0]);
   choose(0,'A'); choose(1,'A'); choose(2,'A');
   choose(0,'B'); choose(1,'A');
   room.leave(members[1]);
-  const state=room.snapshot(86000);
+  const state=room.snapshot(66000);
   assert.deepEqual(state.density,[3,1,0,0,0,0]);
   assert.equal(state.zone,undefined);
   assert.equal(room.view(state,room.enter('1')).zone,'A');
   assert.equal(room.view(state,spectator).zone,'');
-  assert.equal(choose(0,'A',94999),'applied');
-  assert.equal(choose(0,'B',95000),'invalid');
-  room.step(95000);
+  assert.equal(choose(0,'A',74999),'applied');
+  assert.equal(choose(0,'B',75000),'invalid');
+  room.step(75000);
   for (const [i,id] of [1,2,0].entries()) {
     const {x,y}=members[id].player;
     const point=sites.get('A')[i];
     assert.deepEqual([x,y],[point.x,point.y]);
   }
-  assert.equal(choose(0,'B',95001),'invalid');
+  assert.equal(choose(0,'B',75001),'invalid');
 });
 
 test('24-player example fills actual minima one at a time and preserves manual order',()=>{
   const {room,members,choose}=setup(24);
   [...'AAAAAABBBCCCCCDDDDEEE'].forEach((name,i)=>choose(i,name));
   choose(6,'A');
-  assert.deepEqual(room.snapshot(92000).density,[3,1,2,2,2,0]);
-  room.step(95000);
+  assert.deepEqual(room.snapshot(72000).density,[3,1,2,2,2,0]);
+  room.step(75000);
   const points=members.map(m=>m.player);
   const zones=points.map(p=>zoneAt(p.x,p.y));
   assert.ok(zones.slice(21).filter(z=>z==='F').length>=2);

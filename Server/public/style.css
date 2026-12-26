@@ -51,9 +51,9 @@ button small { display:block; font-size:12px; font-weight:600; opacity:.8; margi
 #picker h2 { font-size:23px; letter-spacing:-.05em }
 #pickerTime { color:var(--amber); font-size:20px }
 #pickProgress { display:block; width:100%; height:5px; accent-color:var(--amber); margin:6px 0 16px }
-#choices [data-choice=hwasan] { --accent:var(--hot) }
-#choices [data-choice=shaolin] { --accent:var(--amber) }
-#choices [data-choice=tang] { --accent:var(--sea) }
+#sects [data-choice=hwasan] { --accent:var(--hot) }
+#sects [data-choice=shaolin] { --accent:var(--amber) }
+#sects [data-choice=tang] { --accent:var(--sea) }
 #pickerHint { font-size:14px; color:#c8d8ec; margin:6px 0 16px; word-break:keep-all }
 #choices { --accent:var(--amber); display:grid; gap:8px }
 #choices button { display:grid; text-align:left; gap:3px; color:var(--accent);
@@ -224,7 +224,7 @@ dd { font-weight:700; font-size:18px; margin:2px 0 0 }
 #start:disabled { color:#c4d5e8; background:#293e59; opacity:1 }
 #spectators { color:var(--dim); font-size:14px; font-weight:600 }
 .phone:has(#lobby:not([hidden])) { display:flex; flex-direction:column; min-height:0; height:auto }
-.phone #lobby { gap:24px; padding-block:clamp(8px,6vh,64px) 12px }
+.phone #lobby { gap:16px; padding-block:12px }
 .phone:has(#lobby:not([hidden])) .controls { width:100% }
 .phone:has(#lobby:not([hidden])) .skills { display:none }
 .phone .lobby-title h2 { font-size:30px }
@@ -232,7 +232,7 @@ dd { font-weight:700; font-size:18px; margin:2px 0 0 }
 #profile { padding:20px; background:#12243c; border:1px solid #304861; border-radius:18px }
 #profile label { font-weight:700 }
 #profile small, #profile span { color:var(--dim); font-size:13px; font-weight:500 }
-#profile input { display:block; width:100%; margin:9px 0 22px; padding:14px 12px;
+#profile input { display:block; width:100%; margin:7px 0 14px; padding:12px;
   background:#0b192e; border-radius:10px; border:1px solid #415b78; color:var(--ink); font:inherit }
 #profile input::placeholder { color:#8ba3be; font-size:14px }
 #profile input:focus { outline:2px solid var(--sea); outline-offset:1px }
@@ -264,14 +264,19 @@ dd { font-weight:700; font-size:18px; margin:2px 0 0 }
   .phone .lobby-total { grid-column:1 }
 }
 
+#sects { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; margin-top:10px }
+#sects button { color:var(--accent); padding:9px 2px; font-size:16px }
+#sects button small { display:block; margin-top:4px; font-size:12px; color:var(--ink); word-break:keep-all }
+#sects button[aria-pressed=true], #hairOptions button[aria-pressed=true] {
+  border-color:var(--accent); box-shadow:inset 0 0 0 2px var(--accent); background:#263750; color:white }
 #appearanceTime { color:var(--amber) }
 #appearanceHint { display:block; color:var(--dim); font-size:13px; margin-top:7px }
-#hairOptions:not([hidden]) { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:10px }
-#hairOptions button { --accent:var(--amber); padding:6px; font-size:15px }
-#hairOptions span { display:block; width:80px; height:80px; margin:auto; image-rendering:pixelated;
+#hairOptions:not([hidden]) { display:grid; grid-template-columns:repeat(auto-fit,minmax(62px,1fr)); gap:6px; margin-top:10px }
+#hairOptions button { --accent:var(--amber); padding:5px 0; font-size:13px }
+#hairOptions span { display:block; width:52px; height:52px; margin:auto; image-rendering:pixelated;
   background-size:600% 100%; background-repeat:no-repeat }
 @media (orientation:landscape) and (max-height:510px) {
-  #appearance { grid-column:2 }
+  #appearance { grid-column:1 / -1; grid-row:3 }
   #hairOptions span { width:48px; height:48px }
 }
 

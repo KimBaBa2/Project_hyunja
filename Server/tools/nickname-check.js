@@ -61,8 +61,8 @@ try {
     assert.equal(await client.profile('현자'+id),'saved');
   }
   await wall.click('#start');
-  const prepareSeconds = RULES.countdownSeconds + RULES.selectionSeconds*RULES.selectionRounds + RULES.customSeconds + RULES.zoneSeconds;
-  await wall.waitForFunction(()=>frame?.phase==='custom' && frame.alive===17, null,
+  const prepareSeconds = RULES.countdownSeconds + RULES.selectionSeconds*RULES.selectionRounds + RULES.zoneSeconds;
+  await wall.waitForFunction(()=>frame?.phase==='selection' && frame.round===6 && frame.alive===17, null,
     {timeout:(prepareSeconds+10)*1000});
   const [self,near] = match.players;
   // Establish the overlap fixture before the first combat tick. Otherwise

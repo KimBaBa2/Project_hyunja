@@ -60,16 +60,17 @@ try {
   await see(wall,'#editing','입력 중 1명');
   await wall.click('#start');
   await see(wall,'#join','관전하기');
-  await see(a,'#countdown','문파 선택');
+  await see(a,'#countdown','선택 마감');
   for (const tab of [wall,a]) {
     assert.ok(await tab.locator('#credits').isHidden());
     assert.ok(await tab.locator('#openCredits').isHidden());
   }
+  await Promise.all(phones.map(p=>p.locator('[data-choice=hwasan]').tap()));
   await late.goto(url);
   await see(late,'#stage','관전 대기실');
   assert.ok(await late.locator('#nickname').isHidden());
   await capture(wall,'countdown');
-  await Promise.all(phones.map(p=>p.locator('[data-choice=hwasan]').tap()));
+  await a.waitForSelector('#picker[open]');
   await capture(wall,'selection');
   await a.waitForSelector('[data-mode=evade]:enabled',{timeout:92000});
   await Promise.all(phones.map((phone,i) =>

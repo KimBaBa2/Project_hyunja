@@ -9,7 +9,7 @@ import { Hazards, applyHazardPushes, inSight } from './hazards.js';
 
 // Distances are in world units. All simulation time is counted in server ticks.
 export const RULES = Object.freeze({
-  width: arenaWidth, height: arenaHeight, sight: 300, capacity: 150, countdownSeconds: 5, customSeconds: 10, zoneSeconds: 10, selectionRounds: 7, selectionSeconds: 10, nearbyEnemies: 12, augments,
+  width: arenaWidth, height: arenaHeight, sight: 300, capacity: 150, countdownSeconds: 5, zoneSeconds: 10, selectionRounds: 6, selectionSeconds: 10, nearbyEnemies: 12, augments,
   nameLimit: 12, lineLimit: 60,
   maxHp: 300, tickMs, speed: 5, reach:sword.reach, halfArc:sword.halfArc, windup:sword.windup,
   evadeSeconds: 3, evadeCooldownSeconds: 10
@@ -110,17 +110,6 @@ export class Match {
     }
     if(this.tick && previous!==player.mode)fx.transition(player,player.mode,this.tick);
     player.seq = message.seq;
-    return 'applied';
-  }
-
-  augment(player, message) {
-    if (message?.type !== 'augment' || Object.keys(message).length !== 2 ||
-        !augments.some(option => option.id === message.choice)) return 'invalid';
-    if (this.result) return 'finished';
-    if (player.hp === 0) return 'out';
-    // One immutable slot per fighter per round, independent of strategy sequence numbers.
-    if (player.augment) return player.augment === message.choice ? 'duplicate' : 'locked';
-    player.augment = message.choice;
     return 'applied';
   }
 

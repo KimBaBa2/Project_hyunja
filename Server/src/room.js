@@ -15,7 +15,7 @@ function validBotPlan(plan) {
     RULES.augments.some(a => a.id === augment) &&
     Number.isInteger(preset?.count) && preset.count >= 1 &&
     preset.count <= RULES.capacity / RULES.augments.length &&
-    Array.isArray(preset.cards) && preset.cards.length === RULES.selectionRounds - 1 &&
+    Array.isArray(preset.cards) && preset.cards.length === RULES.selectionRounds &&
     preset.cards.every((id, i) => id === null ||
       choices({augment, cards:[]}, i + 1).some(card => card.id === id)));
 }
@@ -30,7 +30,6 @@ export class Room {
   members = new Map();
   deadline = null;
   selectionEnd = null;
-  customEnd = null;
   zoneEnd = null;
   zones = null;
   round = 0;
@@ -50,7 +49,7 @@ export class Room {
     let member = this.members.get(token);
     if (!member) {
       member = {id:this.waiting ? this.nextId++ : 0, nickname:'', victoryLine:'',
-        watching:0, player:null, loadout:{augment:'', mode:'attack', seq:0}};
+        watching:0, hairBySect:new Map(), player:null, loadout:{augment:'', mode:'attack', seq:0}};
       this.members.set(token, member);
     }
     member.online = true;
@@ -99,12 +98,18 @@ export class Room {
       player.hair = options[Math.floor(Math.random() * options.length)];
   }
 
+  canSelect(member, now) {
+    return member.id && member.nickname && !this.started &&
+      (this.deadline === null || now < this.deadline);
+  }
+
   customize(member, request, now) {
-    const player = member.player;
-    if (this.customEnd === null || now >= this.customEnd || !player ||
-        request?.type !== 'custom' || Object.keys(request).length !== 2 ||
-        !hairChoices[player.augment]?.includes(request.hair)) return 'invalid';
-    player.hair = request.hair;
+    const {augment} = member.loadout;
+    if (!this.canSelect(member, now) || request?.type !== 'custom' ||
+        Object.keys(request).length !== 3 || request.augment !== augment ||
+        !hairChoices[augment]?.includes(request.hair)) return 'invalid';
+    member.hairBySect.set(augment, request.hair);
+    member.loadout.hair = request.hair;
     return 'applied';
   }
 
@@ -117,13 +122,16 @@ export class Room {
   }
 
   pick(member, request, now) {
+    if (request?.type === 'augment') {
+      if (!this.canSelect(member, now) || Object.keys(request).length !== 2 ||
+          !RULES.augments.some(a => a.id === request.choice)) return 'invalid';
+      if (member.loadout.augment === request.choice) return 'duplicate';
+      member.loadout.augment = request.choice;
+      member.loadout.hair = member.hairBySect.get(request.choice);
+      return 'applied';
+    }
     if (!member.player || this.selectionEnd === null || now >= this.selectionEnd) return 'invalid';
     const p = member.player;
-    if (!this.round) {
-      const status = this.match.augment(p,request);
-      if (status === 'applied') this.assignAppearance(p);
-      return status;
-    }
     if(request?.type!=='card' || request.round!==this.round ||
       !choices(p,this.round).some(c=>c.id===request.choice)) return 'invalid';
     if(p.cards.length===this.round) return p.cards.at(-1)===request.choice?'duplicate':'locked';
@@ -150,7 +158,7 @@ export class Room {
       counts.set(sect, index + 1);
       const preset = this.botPlan[sect];
       const cards = preset && index < preset.count ? preset.cards : [];
-      for (let round = 1; round < RULES.selectionRounds; round++) {
+      for (let round = 1; round <= RULES.selectionRounds; round++) {
         this.autoPick(player, round, cards[round - 1]);
       }
     }
@@ -160,23 +168,17 @@ export class Room {
     // Keep broadcasting the room clock without advancing a single combat timer.
     if (this.selectionEnd !== null) {
       while (this.selectionEnd!==null && now >= this.selectionEnd) {
-        if (!this.round) this.assignDefaults();
-        else for (const p of this.match.players) {
+        for (const p of this.match.players) {
           if (p.cards.length < this.round) this.autoPick(p, this.round);
         }
         this.round++;
-        if (this.round === RULES.selectionRounds) {
-          this.customEnd = this.selectionEnd + RULES.customSeconds * 1000;
+        if (this.round > RULES.selectionRounds) {
+          this.zoneEnd = this.selectionEnd + RULES.zoneSeconds * 1000;
+          this.zones = new ZoneSelection();
           this.selectionEnd = null;
         } else this.selectionEnd += RULES.selectionSeconds * 1000;
       }
       if (this.selectionEnd !== null) return;
-    }
-    if (this.customEnd !== null) {
-      if (now < this.customEnd) return;
-      this.zoneEnd = this.customEnd + RULES.zoneSeconds * 1000;
-      this.customEnd = null;
-      this.zones = new ZoneSelection();
     }
     if (this.zoneEnd !== null) {
       if (now < this.zoneEnd) return;
@@ -204,6 +206,8 @@ export class Room {
       new ZoneSelection().place(this.match.players, this.match.random);
       return;
     }
+    this.assignDefaults();
+    this.round = 1;
     this.selectionEnd = now + RULES.selectionSeconds * 1000;
   }
 
@@ -228,12 +232,8 @@ export class Room {
     if (this.selectionEnd !== null) {
       state.phase = 'selection';
       state.round = this.round;
-      state.picked = this.match.players.filter(p=>this.round?p.cards.length===this.round:p.augment).length;
+      state.picked = this.match.players.filter(p=>p.cards.length===this.round).length;
       state.remaining = Math.max(0, Math.ceil((this.selectionEnd - now) / 1000));
-    }
-    if (this.customEnd !== null) {
-      state.phase = 'custom';
-      state.remaining = Math.max(0, Math.ceil((this.customEnd - now) / 1000));
     }
     if (this.zoneEnd !== null) {
       state.phase = 'zone';

@@ -201,10 +201,10 @@ test('a last-second registration keeps normal timing even after disconnect', () 
   room.step(5000);
   assert.equal(room.snapshot(5000).phase,'selection');
   assert.equal(room.match.bots,149);
+  room.step(64999);
+  assert.equal(room.snapshot(64999).round,6);
   room.step(75000);
-  assert.equal(room.snapshot(75000).phase,'custom');
-  room.step(95000);
-  assert.equal(room.snapshot(95000).phase,'battle');
+  assert.equal(room.snapshot(75000).phase,'battle');
 });
 
 test('bad bot count, sect, card or round cannot start a countdown', () => {

@@ -86,6 +86,17 @@ async function run(game,browser) {
   assert.ok(await display.locator('#start').isDisabled());
   users.push(await join());
   await wall.until(m=>m.phase==='waiting' && m.count===150 && m.tick===0);
+  await Promise.all(users.map(async u=>{
+    const ack=u.client.until(m=>m.type==='augmentAck');
+    // Concentrate sustained area attacks on the outer ring for the input stress phase.
+    u.choice = u.client.id>120 ? 'tang' : u.client.id%2 ? 'hwasan' : 'shaolin';
+    u.client.ws.send(JSON.stringify({type:'augment',choice:u.choice}));
+    assert.equal((await ack).status,'applied');
+  }));
+  await Promise.all([a,b].map(async p=>{
+    await p.locator('[data-choice=shaolin]').tap();
+    await p.waitForFunction(()=>document.querySelector('#appearanceTitle').textContent.includes('소림'));
+  }));
   const startAt = elapsed();
   await display.locator('#start').click();
   const ready = await wall.until(m=>m.phase==='countdown');
@@ -102,7 +113,7 @@ async function run(game,browser) {
   assert.equal((await denied).status,'invalid');
   assert.ok(await a.locator('#augment').isHidden());
   const first = await wall.until(m=>m.phase==='selection' && m.tick===0,8000);
-  assert.ok(first.players.every(p=>p.online && !p.augment));
+  assert.ok(first.players.every(p=>p.online && p.augment));
   const selectionStart=elapsed();
   const countdownMs=selectionStart-startAt;
   assert.ok(countdownMs>=5000 && countdownMs<7000, 'unexpected countdown: '+countdownMs);
@@ -110,17 +121,6 @@ async function run(game,browser) {
   assert.ok(!JSON.stringify(first).includes('승리 '));
   const targets = await extra.until(m=>m.targets?.length===150);
   assert.equal(targets.selfId,0);
-  await Promise.all(users.map(async u=>{
-    const ack=u.client.until(m=>m.type==='augmentAck');
-    // Concentrate sustained area attacks on the outer ring for the input stress phase.
-    u.choice = u.client.id>120 ? 'tang' : u.client.id%2 ? 'hwasan' : 'shaolin';
-    u.client.ws.send(JSON.stringify({type:'augment',choice:u.choice}));
-    assert.equal((await ack).status,'applied');
-  }));
-  await Promise.all([a,b].map(async p=>{
-    await p.locator('[data-choice=shaolin]').tap();
-    await p.waitForFunction(()=>document.querySelector('#augmentName').textContent.includes('소림'));
-  }));
   await wall.until(m=>m.players?.filter(p=>p.online && p.augment).length===150);
   const watch = extra.until(m=>m.type==='watchAck');
   extra.ws.send(JSON.stringify({type:'watch',target:1}));
@@ -131,12 +131,12 @@ async function run(game,browser) {
   assert.equal((await extra.send({type:'choose',mode:'guard',seq:1})).status,'invalid');
   console.log('150 registered, 151st spectating, countdown',countdownMs,'ms');
 
-  const setupMs = (rules.selectionRounds * rules.selectionSeconds + rules.customSeconds + rules.zoneSeconds) * 1000;
+  const setupMs = (rules.selectionRounds * rules.selectionSeconds + rules.zoneSeconds) * 1000;
   const started = await wall.until(m=>m.phase==='battle',setupMs+12000);
   const battleStart = elapsed();
   const selectionMs = battleStart-selectionStart;
   assert.ok(selectionMs>=setupMs-200 && selectionMs<setupMs+1500,
-    'selection and appearance: '+selectionMs+'ms, expected '+setupMs+'ms');
+    'card selection: '+selectionMs+'ms, expected '+setupMs+'ms');
   assert.ok(started.players.every(p=>p.augment));
   async function touch(p) {
     const times=[];

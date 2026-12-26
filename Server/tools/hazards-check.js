@@ -39,15 +39,18 @@ try {
   const third=peer(game.url,await ticket(game.url));
   await third.ready;
   await third.profile('달빛');
+  for (const page of [left,right]) await page.click('[data-choice=tang]');
+  const ack=third.until(m=>m.type==='augmentAck');
+  third.ws.send(JSON.stringify({type:'augment',choice:'tang'}));
+  assert.equal((await ack).status,'applied');
   await wall.click('#start');
   await see(()=>frame?.phase==='selection');
   const [a,b,c]=match.players;
   for (const [i,p] of match.players.entries()) {
-    assert.equal(match.augment(p,{type:'augment',choice:'tang'}),'applied');
-
+    assert.equal(p.augment,'tang');
   }
   assert.equal(match.choose(c,{type:'choose',mode:'guard',seq:1}),'applied');
-  const setup=RULES.selectionRounds*RULES.selectionSeconds+RULES.customSeconds+RULES.zoneSeconds;
+  const setup=RULES.selectionRounds*RULES.selectionSeconds+RULES.zoneSeconds;
   await wall.waitForFunction(()=>frame?.tick>0,undefined,{timeout:(setup+5)*1000});
   match.players.forEach((p,i)=>Object.assign(p,{x:[400,460,860][i],y:300}));
   assert.ok([a,b].every(p=>p.augment==='tang' && p.cards.length>0));

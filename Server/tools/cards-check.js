@@ -16,10 +16,27 @@ try{
   await phone.goto(game.url);
   await phone.fill('#nickname','테스트');
   await wall.until(m=>m.count===2);
-  const started=wall.start();
   const hwasan = process.argv.includes('--hwasan');
   const picks=hwasan ? ['hwasan','H02','H06','H08','H11','H14','HU1'] : ['shaolin','S02','S06','S08','S11','S14','SU1'];
+  await phone.locator('[data-choice="'+picks[0]+'"]').tap();
+  const hair = n => phone.locator('[data-hair="'+n+'"]');
+  await hair(2).waitFor({state:'visible',timeout:15000});
+  assert.equal(await phone.locator('[data-hair]:visible').count(), hwasan ? 4 : 2);
+  for (const n of hwasan ? [0,1,3,2] : [0,2]) {
+    await hair(n).tap();
+    await phone.waitForFunction(n=>frame?.loadout?.hair===n,n);
+  }
+  await phone.screenshot({path:'../Logs/lobby-'+picks[0]+'.png',fullPage:true});
+  await phone.locator('[data-choice=tang]').tap();
+  await phone.waitForFunction(()=>frame.loadout.augment==='tang');
+  assert.ok(await phone.locator('#hairOptions').isHidden());
+  await phone.locator('[data-choice="'+picks[0]+'"]').tap();
+  await phone.waitForFunction(()=>frame.loadout.hair===2);
+  await phone.reload();
+  await phone.locator('[data-hair="2"][aria-pressed="true"]').waitFor({timeout:6000});
+  const started=wall.start();
   for(const [round,id] of picks.entries()){
+    if(!round) continue;
     const button=phone.locator('[data-choice="'+id+'"]');
     await button.waitFor({state:'visible',timeout:18000});
     if(round===6)await phone.screenshot({path:'../Logs/cards.png'});
@@ -27,15 +44,6 @@ try{
     await wall.until(m=>m.phase==='selection'&&m.round===round&&m.picked===1);
     if(round===3)await phone.reload();
   }
-  const hair = n => phone.locator('[data-hair="'+n+'"]');
-  await hair(2).waitFor({state:'visible',timeout:15000});
-  assert.equal(await phone.locator('[data-hair]:visible').count(), hwasan ? 4 : 2);
-  for (const n of hwasan ? [0,1,3,2] : [0,2]) {
-    await hair(n).tap();
-    await wall.until(m=>m.phase==='custom' && m.players.some(p=>p.augment===picks[0] && p.hair===n));
-  }
-  await phone.reload();
-  await phone.locator('[data-hair="2"][aria-pressed="true"]').waitFor({timeout:6000});
   await phone.locator('[data-zone="A"]').waitFor({timeout:13000});
   assert.equal(await phone.locator('[data-zone]').count(),6);
   for (const zone of ['A','B','A']) {

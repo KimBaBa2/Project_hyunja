@@ -197,12 +197,12 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
           }
           if (request?.type === 'custom') {
             const status = room.customize(member, request, performance.now());
-            send(ws, {type:'customAck', status, hair:player?.hair});
+            send(ws, {type:'customAck', status, hair:loadout?.hair});
             return;
           }
           if (request?.type === 'augment' || request?.type==='card') {
             const status = room.pick(member, request, performance.now());
-            send(ws, {type:request.type==='card'?'cardAck':'augmentAck', status, augment:player?.augment, tick:match.tick});
+            send(ws, {type:request.type==='card'?'cardAck':'augmentAck', status, augment:loadout?.augment, tick:match.tick});
             return;
           }
           if(request?.type==='ultimate' && player && match.tick && !match.result){

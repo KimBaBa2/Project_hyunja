@@ -7,43 +7,39 @@ import { peer, ticket } from '../tools/peer.js';
 
 const pick = choice => ({type:'augment', choice});
 
-test('only three sects, one immutable pick; countdown, spectator and expired requests denied', () => {
+test('only three sects, editable until deadline; spectator and expired requests denied', () => {
   const game = new Match(), room = new Room(game);
   const a = room.enter('a'), b = room.enter('b'), c = room.enter('c');
   for (const [i,m] of [a,b,c].entries()) room.save(m,{nickname:'현자'+i,victoryLine:''},0);
   room.start(0);
-  assert.equal(room.pick(a,pick('hwasan'),4999),'invalid');
-  room.step(5000);
-  assert.equal(room.snapshot(5000).remaining,10);
-  assert.equal(room.pick(room.enter('late'),pick('tang'),6000),'invalid');
+  assert.equal(room.pick(room.enter('late'),pick('tang'),4000),'invalid');
   for (const request of [null, {}, pick(''), pick('power'), pick('haste'), pick('armor'), pick(['tang']), {...pick('tang'),id:2}]) {
-    assert.equal(room.pick(a,request,6000),'invalid');
+    assert.equal(room.pick(a,request,4000),'invalid');
   }
-  assert.equal(room.pick(a,pick('hwasan'),6000),'applied');
-  assert.equal(room.pick(a,pick('hwasan'),6100),'duplicate');
-  assert.equal(room.pick(a,pick('tang'),6200),'locked');
-  assert.equal(a.player.seq,0);
+  assert.equal(room.pick(a,pick('tang'),4100),'applied');
+  assert.equal(room.pick(a,pick('tang'),4200),'duplicate');
+  assert.equal(room.pick(a,pick('hwasan'),4999),'applied');
+  assert.equal(room.pick(b,pick('tang'),4999),'applied');
+  assert.equal(room.pick(c,pick('tang'),5000),'invalid');
   room.leave(a);
   room.leave(c);
-  room.step(14000);
+  room.step(5000);
   assert.equal(room.enter('a').player.augment,'hwasan');
-  assert.equal(room.snapshot(14000).remaining,1);
-  assert.equal(room.pick(b,pick('tang'),14999),'applied');
-  assert.equal(room.pick(c,pick('tang'),15000),'invalid');
-  room.step(15000);
+  assert.equal(a.player.seq,0);
+  assert.equal(room.snapshot(5000).round,1);
   assert.equal(game.tick,0);
   assert.deepEqual(game.players.map(p=>p.augment),['hwasan','tang','shaolin']);
-  assert.equal(room.pick(b,pick('tang'),15001),'invalid');
-  assert.equal(room.pick(a,{type:'card',round:1,choice:'S01'},15010),'invalid');
+  assert.equal(room.pick(b,pick('tang'),5001),'invalid');
+  assert.equal(room.pick(a,{type:'card',round:1,choice:'S01'},5010),'invalid');
   const card={type:'card',round:1,choice:'H01'};
-  assert.equal(room.pick(a,card,15020),'applied');
-  assert.equal(room.pick(a,card,15030),'duplicate');
-  room.step(25000);
-  assert.equal(room.pick(a,card,25001),'invalid');
-  room.step(95000);
+  assert.equal(room.pick(a,card,5020),'applied');
+  assert.equal(room.pick(a,card,5030),'duplicate');
+  room.step(15000);
+  assert.equal(room.pick(a,card,15001),'invalid');
+  room.step(75000);
   assert.equal(a.player.cards[0],'H01');
   assert.ok(game.players.every(p=>p.cards.length===6));
-  room.step(95050);
+  room.step(75050);
   assert.equal(game.tick,1);
 });
 
@@ -52,14 +48,14 @@ test('everyone choosing early still leaves all clocks and players frozen for ten
   const players = ['a','b'].map(name=>room.enter(name));
   for(const member of players) room.save(member,{nickname:String(member.id),victoryLine:''},0);
   room.start(0);
+  for(const member of players) room.pick(member,pick('tang'),4999);
   room.step(5000);
-  for(const member of players) room.pick(member,pick('tang'),5001);
   const before = room.snapshot(5002);
   for(let now=5050; now<15000; now+=50) room.step(now);
   assert.deepEqual(room.snapshot(14999),{...before,remaining:1});
   assert.equal(before.phase,'selection');
-  room.step(95000);
-  assert.equal(room.snapshot(95000).phase,'battle');
+  room.step(75000);
+  assert.equal(room.snapshot(75000).phase,'battle');
 });
 
 test('wall and phones see one confirmed choice across retries, reconnect and rematch', async t => {
@@ -82,12 +78,10 @@ test('wall and phones see one confirmed choice across retries, reconnect and rem
   await request(a,pick('hwasan'),'invalid');
   assert.equal(await a.profile('하늘'),'saved');
   assert.equal(await b.profile('구름'),'saved');
-  await request(a,pick('hwasan'),'invalid');
+  await request(a,pick('hwasan'),'applied');
   const starting = wall.start();
   await a.until(m=>m.phase==='countdown');
-  await request(a,pick('shaolin'),'invalid');
-  await a.until(m=>m.phase==='selection',7000);
-  assert.ok(match.players.every(p=>!p.augment));
+  await request(a,pick('shaolin'),'applied');
   await request(a,{...pick('hwasan'),id:b.id},'invalid');
   await request(a,pick('hwasan'),'applied');
   await request(a,pick('hwasan'),'duplicate');
@@ -96,7 +90,9 @@ test('wall and phones see one confirmed choice across retries, reconnect and rem
   const back = peer(game.url,cookie);
   await back.ready;
   assert.equal(back.id,a.id);
-  await request(back,pick('tang'),'locked');
+  assert.equal((await back.until(m=>m.registered)).loadout.augment,'hwasan');
+  await back.until(m=>m.phase==='selection',7000);
+  await request(back,pick('tang'),'invalid');
   const spectator = peer(game.url,await ticket(game.url));
   await spectator.ready;
   await request(spectator,pick('shaolin'),'invalid');
@@ -115,5 +111,5 @@ test('wall and phones see one confirmed choice across retries, reconnect and rem
   await next.ready;
   assert.equal(await next.profile('하늘'),'saved');
   assert.equal((await next.until(m=>m.registered)).loadout.augment,'');
-  await request(next,pick('shaolin'),'invalid');
+  await request(next,pick('shaolin'),'applied');
 });
