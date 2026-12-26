@@ -89,9 +89,13 @@ try {
   await see(()=>frame.players.some(p=>p.stunUntil>frame.tick));
   const outlines=await wall.evaluate(()=>{
     const colors=[];
-    ctx.strokeText=()=>colors.push(ctx.strokeStyle);
-    draw();
-    delete ctx.strokeText;
+    // Compact tags use fillText on a dark plate, regular ones also strokeText.
+    const original=ctx.fillText;
+    ctx.fillText=function(...args){
+      colors.push(this.strokeStyle);
+      original.apply(this,args);
+    };
+    try { draw(); } finally { delete ctx.fillText; }
     return colors;
   });
   assert.ok(outlines.length>0 && !outlines.includes('#ffda60'),'stun ring color leaked into the tags');
