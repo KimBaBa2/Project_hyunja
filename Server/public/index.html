@@ -22,6 +22,7 @@
         <button type="button" id="soundToggle" aria-label="효과음" aria-pressed="false" hidden>효과음 끔</button>
       </div>
     </header>
+    <p id="exitReason" role="alert" hidden></p>
     <section id="lobby" hidden>
       <div class="lobby-title">
         <div class="row">
@@ -38,6 +39,7 @@
         <div class="row"><label for="victoryLine">승리 대사 <small>선택</small></label><span id="lineLength"></span></div>
         <input id="victoryLine" type="text" placeholder="우승하면 모두에게 보여 줄 한마디" autocomplete="off" enterkeyhint="done" disabled>
         <p id="saveStatus" role="status"></p>
+        <small>닉네임과 승리 대사에 실명이나 연락처를 쓰지 마세요.</small>
       </div>
       <section id="appearance" hidden aria-labelledby="appearanceTitle">
         <div class="row"><h2 id="appearanceTitle">문파 선택</h2><b id="appearanceTime" role="timer"></b></div>

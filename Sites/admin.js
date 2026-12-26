@@ -1,0 +1,390 @@
+const $ = id => document.getElementById(id);
+const dialog = document.querySelector('dialog');
+const phases = {
+  standby:'개설 대기', waiting:'참가 접수 중', countdown:'시작 준비',
+  selection:'무공 선택', zone:'구역 선택', battle:'전투 중', finished:'경기 종료'
+};
+const commands = {standby:'open',waiting:'start',finished:'next'};
+const labels = {open:'방 개설',start:'게임 시작',next:'다음 경기 열기',close:'방 닫기',kick:'강제 퇴장'};
+let state, poll, busy, pending, target, queued;
+let session, epoch=0, expiry;
+function forget() {
+  const old=session;
+  session=undefined;
+  epoch++;
+  clearTimeout(poll);
+  clearTimeout(expiry);
+  busy=queued=null;
+  $('password').value='';
+  $('unlock').disabled=false;
+  reset();
+  if(old) return fetch('/api/admin',{method:'POST',keepalive:true,redirect:'error',cache:'no-store',
+    headers:{'Content-Type':'application/json','X-Arena-Session':old},body:JSON.stringify({action:'logout'})})
+    .then(r=>r.ok || r.status===401).catch(()=>false);
+}
+function armLock() {
+  clearTimeout(expiry);
+  expiry=setTimeout(()=>{
+    forget();
+    message('관리 시간이 만료되었습니다. 다시 로그인하세요.');
+  },15*60*1000);
+}
+$('lock').onclick=async()=>{
+  const result=forget(), current=epoch;
+  message('이 탭에서 로그아웃했습니다.');
+  if(!await result && epoch===current && !session)message('이 탭은 잠겼습니다. 서버 로그아웃 확인에 실패해 기존 권한은 만료 시 해제됩니다.',true);
+};
+$('passwordForm').onsubmit=e=>{
+  e.preventDefault();
+  if (busy || session) return;
+  const password=$('password').value;
+  $('password').value='';
+  request({action:'login',password});
+};
+let recoveryTicket, recoveryTimer, securityVersion=0;
+function feedback(text,failed=true) {
+  $('changeResult').textContent=text;
+  $('changeResult').classList.toggle('error',failed);
+}
+function securityMode(ticket) {
+  securityVersion++;
+  clearTimeout(recoveryTimer);
+  recoveryTicket=ticket;
+  $('changeForm').reset();
+  $('currentField').hidden=!!ticket;
+  $('currentPassword').disabled=!!ticket;
+  $('recoveryHint').hidden=!ticket;
+  $('recover').disabled=$('savePassword').disabled=false;
+  $('recover').textContent=ticket?'재설정 취소':'현재 비밀번호를 잊으셨나요?';
+  $('savePassword').textContent=ticket?'비밀번호 재설정 및 진행자 로그아웃':'비밀번호 변경 및 진행자 로그아웃';
+  feedback('',false);
+  if(ticket) recoveryTimer=setTimeout(()=>{
+    securityMode();
+    feedback('재설정 시간이 만료됐습니다. 다시 시작해 주세요.');
+  },300000);
+}
+function clearSecurity() {
+  $('security').open=false;
+  $('security').hidden=true;
+  securityMode();
+}
+$('security').ontoggle=()=>{
+  if (!$('security').open) securityMode();
+};
+const securityRequest=body=>fetch('/api/admin',{
+  method:'POST',headers:{'Content-Type':'application/json'},body,
+  redirect:'error',cache:'no-store',signal:AbortSignal.timeout(9000)
+});
+function securityError(status) {
+  return ({
+    400:'현재와 다른 새 비밀번호를 사용하고 길이와 문자를 확인해 주세요.',
+    401:'소유자 계정으로 다시 로그인하세요.',403:'소유자 계정으로 다시 로그인하세요.',
+    409:'재설정 요청이 만료되었거나 다른 요청으로 대체됐습니다. 다시 시작해 주세요.',
+    422:'현재 관리자 비밀번호를 확인해 주세요.',
+    429:'요청이 많습니다. 1분 후 다시 시도하세요.',
+    503:'운영 PC의 연결 상태를 확인해 주세요.'
+  })[status];
+}
+$('recover').onclick=async()=>{
+  if(session || !state?.canChangePassword || $('recover').disabled) return;
+  if(recoveryTicket) return securityMode();
+  const version=securityVersion;
+  $('changeForm').reset();
+  $('recover').disabled=$('savePassword').disabled=true;
+  feedback('소유자 계정을 확인하고 있습니다.',false);
+  try {
+    const result=await securityRequest(JSON.stringify({action:'beginReset'}));
+    if(version!==securityVersion) return;
+    if(result.status!==200) return feedback(securityError(result.status)||'재설정을 시작하지 못했습니다.');
+    const {ticket}=await result.json();
+    if(version!==securityVersion) return;
+    if(typeof ticket!=='string'||!/^[a-f0-9]{64}$/.test(ticket))throw Error();
+    securityMode(ticket);
+    $('newPassword').focus();
+  } catch {
+    if(version===securityVersion) feedback('재설정을 시작하지 못했습니다. 다시 시도해 주세요.');
+  } finally {
+    if(version===securityVersion) $('recover').disabled=$('savePassword').disabled=false;
+  }
+};
+$('changeForm').onsubmit=async event=>{
+  event.preventDefault();
+  if (session || !state?.canChangePassword || $('savePassword').disabled) return;
+  const current=$('currentPassword').value, next=$('newPassword').value;
+  if (next!==$('repeatPassword').value) return feedback('새 비밀번호 두 개가 일치하지 않습니다.');
+  if (next===current) return feedback('현재와 다른 비밀번호를 입력하세요.');
+  if (!next.trim() || [...next].length<15 || new TextEncoder().encode(next).length>128)
+    return feedback('새 비밀번호는 15자 이상, 128바이트 이하로 입력하세요.');
+  const reset=!!recoveryTicket;
+  const body=JSON.stringify(reset ? {action:'resetPassword',ticket:recoveryTicket,next} : {action:'changePassword',current,next});
+  if(new TextEncoder().encode(body).length>512) return feedback('요청이 너무 깁니다. 새 비밀번호의 길이를 줄여 주세요.');
+  const version=securityVersion;
+  clearTimeout(recoveryTimer);
+  $('changeForm').reset();
+  $('recover').disabled=$('savePassword').disabled=true;
+  feedback('저장 중입니다.',false);
+  let status;
+  try { status=(await securityRequest(body)).status; } catch {}
+  if(version!==securityVersion) return;
+  securityMode();
+  if (status===204) {
+    feedback((reset?'비밀번호를 재설정했습니다.':'비밀번호를 변경했습니다.')+' 기존 진행자는 새 비밀번호로 다시 로그인하세요.',false);
+  } else {
+    const error=securityError(status);
+    feedback(error ? error+(reset?' 재설정은 처음부터 진행하세요.':'') :
+      '저장 결과를 확인할 수 없습니다. 새 비밀번호로 로그인이 되는지 확인해 주세요.');
+  }
+};
+function message(text, error=false) {
+  $('message').textContent = text;
+  $('message').classList.toggle('error',error);
+}
+function reset(signedIn=false) {
+  state = null;
+  clearSecurity();
+  dialog.close();
+  pending = target = queued = null;
+  $('explain').textContent = $('entryCode').textContent = $('hint').textContent = '';
+  $('access').hidden = true;
+  $('roster').replaceChildren();
+  $('phase').textContent = '진행자 전용';
+  $('panel').hidden = $('invite').hidden = true;
+  $('lock').hidden = !session;
+  $('passwordForm').hidden = !!session;
+  $('logout').hidden = !signedIn || !!session;
+  $('signin').hidden = signedIn || !!session;
+  $('login').hidden = false;
+}
+function presets() {
+  for (const button of document.querySelectorAll('[data-n]'))
+    button.setAttribute('aria-pressed',String(button.dataset.n === $('required').value));
+}
+function codeFor(s) {
+  if (['standby','finished'].includes(s.phase)) return '';
+  return typeof s.entryCode === 'string' && /^\d{6}$/.test(s.entryCode) ? s.entryCode : '';
+}
+function canKick(s,p) {
+  return codeFor(s) && ['waiting','selection','zone','battle'].includes(s.phase) &&
+    Number.isSafeInteger(p.id) && p.id > 0 && !p.kicked;
+}
+function applicable(s,input,person) {
+  if (!s || !input || s.round !== input.round) return false;
+  if (input.action === 'close') return ['waiting','finished'].includes(s.phase);
+  if (input.action === 'kick') {
+    const p = s.roster.find(row=>row.id === input.playerId);
+    return p && canKick(s,p) && p.nickname === person.nickname && p.online === person.online;
+  }
+  return input.action === commands[s.phase] && (input.action !== 'start' || s.count >= s.required);
+}
+function kick(p) {
+  if (!canKick(state,p) || (busy && busy !== 'status')) return;
+  pending = {action:'kick',round:state.round,playerId:p.id};
+  target = p;
+  $('question').textContent = labels.kick;
+  $('explain').textContent = '#'+p.id+' '+p.nickname+' 님을 퇴장시킬까요? 이 브라우저는 이번 경기에 다시 입장할 수 없습니다. '+
+    (state.phase === 'waiting' ? '참가 자리가 비게 됩니다.' : '전장에 남은 현자는 자동으로 전투를 계속합니다.');
+  $('confirm').textContent = labels.kick;
+  dialog.showModal();
+}
+function display(s) {
+  if (!state || state.round !== s.round || state.phase !== s.phase) {
+    $('required').value = s.required;
+    presets();
+  }
+  if (dialog.open && !applicable(s,pending,target)) dialog.close();
+  const rosterChanged = !state || state.round !== s.round || state.phase !== s.phase ||
+    !!codeFor(state) !== !!codeFor(s) || JSON.stringify(state.roster) !== JSON.stringify(s.roster);
+  state = s;
+  if (!session && s.canChangePassword) $('security').hidden=false;
+  else if (!$('security').hidden) clearSecurity();
+  $('entryCode').textContent = codeFor(s);
+  $('access').hidden = !codeFor(s);
+  $('login').hidden = true;
+  $('lock').hidden = !session;
+  $('logout').hidden = !!session;
+  $('panel').hidden = $('invite').hidden = false;
+  $('phase').textContent = phases[s.phase];
+  $('settings').hidden = !['standby','finished'].includes(s.phase);
+  $('stats').hidden = $('attendees').hidden = s.phase === 'standby';
+  $('count').textContent = s.count;
+  $('spectators').textContent = s.spectators;
+  const seats = s.seats;
+  $('seats').hidden = !seats || s.phase === 'standby';
+  $('seats').textContent = seats ? '사용 중 '+seats.used+' / '+seats.limit+'석 · 복귀 예약 '+seats.reserved+'석 포함' : '';
+  const alive = ['battle','finished'].includes(s.phase);
+  $('second').textContent = alive ? '생존' : '최소 인원';
+  $('number').textContent = alive ? s.alive : s.required;
+  const action = commands[s.phase];
+  const missing = Math.max(0,s.required - s.count);
+  const hints = {
+    standby:'방을 열면 6자리 참가번호가 자동으로 발급됩니다.',
+    waiting:missing ? missing+'명이 더 참가하면 시작할 수 있습니다.' : '시작하면 참가 접수가 마감되고 5초 카운트다운이 시작됩니다.',
+    countdown:'시작까지 '+s.remaining+'초',
+    selection:'이번 선택 마감까지 '+s.remaining+'초',
+    zone:'전투 시작까지 '+s.remaining+'초',
+    battle:seats?.used === 150 ? '정원이 찼습니다. 기존 참가자는 복귀할 수 있습니다.' : '지금 접속하는 사람은 전투를 관전합니다.',
+    finished:s.winner ? '우승자 · '+s.winner : '경기가 종료되었습니다.'
+  };
+  $('hint').textContent = hints[s.phase];
+  $('endRoom').hidden = !['waiting','finished'].includes(s.phase);
+  $('endRoom').disabled = false;
+  $('command').hidden = !action;
+  $('command').disabled = action === 'start' && missing > 0;
+  $('command').textContent = labels[action] || '';
+  $('empty').hidden = s.roster.length > 0;
+  if (!rosterChanged) return;
+  const rows = s.roster.map(p=>{
+    const li = document.createElement('li');
+    const name = document.createElement('bdi');
+    name.textContent = '#'+p.id+'　'+p.nickname;
+    const status = document.createElement('span');
+    status.textContent = p.kicked ? '퇴장 처리' : p.online ? '접속 중' : '연결 끊김';
+    if (p.kicked || !p.online) status.className = 'away';
+    li.append(name,status);
+    if (canKick(s,p)) {
+      const button = document.createElement('button');
+      button.textContent = labels.kick;
+      button.dataset.kick = p.id;
+      button.setAttribute('aria-label','#'+p.id+' '+p.nickname+' '+labels.kick);
+      button.onclick = ()=>kick(p);
+      li.append(button);
+    }
+    return li;
+  });
+  $('roster').replaceChildren(...rows);
+}
+async function request(input,person) {
+  const action = input.action;
+  if (busy) {
+    // A deliberate action wins over the next automatic refresh.
+    if (busy === 'status' && action !== 'status' && !queued) queued = {input,person};
+    return;
+  }
+  clearTimeout(poll);
+  busy = action;
+  const current=epoch;
+  const login=action==='login';
+  if (login) {
+    $('unlock').disabled=true;
+    message('비밀번호를 확인하고 있습니다.');
+  }
+  if (action !== 'status') {
+    $('command').disabled = $('endRoom').disabled = true;
+    $('roster').inert = true;
+  }
+  let retry = true;
+  try {
+    const result = await fetch('/api/admin',{
+      method:'POST',headers:{'Content-Type':'application/json',...(session?{'X-Arena-Session':session}:{})},body:JSON.stringify(input),
+      signal:AbortSignal.timeout(7500),redirect:'error',cache:'no-store'
+    });
+    if(current!==epoch)return;
+    if(login) {
+      retry=false;
+      if(!result.ok) {
+        message(result.status===429 ? '로그인 시도가 많습니다. 1분 후 다시 시도하세요.' :
+          result.status===401 ? '관리자 비밀번호를 확인해 주세요.' : '진행자 PC 연결을 확인한 뒤 다시 로그인하세요.',true);
+        return;
+      }
+      const data=await result.json();
+      if(current!==epoch)return;
+      if(!/^[a-f0-9]{64}$/.test(data.token))throw Error();
+      session=data.token;
+      armLock();
+      reset(true);
+      message('로그인 완료 · 경기 상태를 확인합니다.');
+      poll=setTimeout(()=>request({action:'status'}),0);
+      return;
+    }
+    if (result.status === 401 || result.status === 403) {
+      const expired=!!session;
+      session=undefined;
+      clearTimeout(expiry);
+      const denied = result.status === 403;
+      reset(denied);
+      retry = false;
+      message(expired ? '관리 시간이 만료되었습니다. 다시 로그인하세요.' :
+        denied ? '소유자 관리 권한이 없는 계정입니다. 관리자 비밀번호로 로그인하세요.' :
+        '진행자는 관리자 비밀번호로 로그인하세요.',denied);
+      return;
+    }
+    if (result.status === 409) {
+      message(action === 'kick' ? '참가자 상태가 바뀌었습니다. 명단을 다시 확인해 주세요.' : '경기 상태가 변경되었습니다. 최신 정보를 확인해 주세요.',true);
+      return;
+    }
+    if (result.status === 503) {
+      reset(true);
+      message('PC 서버 연결을 기다립니다. Windows에 로그인한 뒤 인터넷 연결이 준비되면 자동으로 갱신됩니다.');
+      return;
+    }
+    if (!result.ok) throw Error();
+    const data=await result.json();
+    if(current!==epoch)return;
+    if(session && action!=='status')armLock();
+    display(data);
+    message(action === 'kick' ? '#'+input.playerId+' 참가자를 퇴장시켰습니다.' : '');
+  } catch {
+    if(current!==epoch)return;
+    if(login) {
+      retry=false;
+      message('로그인 요청에 실패했습니다. 연결을 확인한 뒤 다시 시도하세요.',true);
+      return;
+    }
+    reset(!$('logout').hidden);
+    message('서버 응답을 확인하지 못했습니다. 다음 갱신까지 기다려 주세요.', true);
+  } finally {
+    if(current!==epoch)return;
+    $('unlock').disabled=false;
+    busy = false;
+    $('roster').inert = false;
+    const next = queued;
+    queued = null;
+    if (next && applicable(state,next.input,next.person)) request(next.input,next.person);
+    else if (!document.hidden && retry) {
+      if (next) message('상태가 바뀌어 요청하지 않았습니다. 다시 확인해 주세요.',true);
+      poll = setTimeout(()=>request({action:'status'}),state ? 2000 : 6000);
+    }
+  }
+}
+$('required').oninput = presets;
+for (const button of document.querySelectorAll('[data-n]')) button.onclick = () => {
+  $('required').value = button.dataset.n;
+  presets();
+};
+$('command').onclick = () => {
+  const action = commands[state.phase];
+  if (!action) return;
+  pending = {round:state.round,action};
+  if (action !== 'start') {
+    if (!$('required').reportValidity()) return;
+    pending.required = $('required').valueAsNumber;
+  }
+  if (action === 'open') {
+    request(pending);
+    return;
+  }
+  $('question').textContent = labels[action];
+  $('explain').textContent = action === 'start' ?
+    '지금 참가 접수를 마감하고 5초 뒤 무공 선택을 시작할까요?' :
+    (action === 'next' ? '이전 경기 결과를 닫습니다. ' : '')+'최소 '+pending.required+'명으로 새 대기실을 열까요?';
+  $('confirm').textContent = labels[action];
+  dialog.showModal();
+};
+$('cancel').onclick = () => dialog.close();
+$('confirm').onclick = () => {
+  dialog.close();
+  if (applicable(state,pending,target)) request(pending,target);
+};
+$('endRoom').onclick = () => {
+  pending = {round:state.round,action:'close'};
+  $('question').textContent = '방 닫기';
+  $('explain').textContent = '현재 경기의 참가 명단과 결과를 지우고 모든 연결을 종료할까요? PC 서버는 다음 방을 열 수 있도록 대기합니다.';
+  $('confirm').textContent = '방 닫기';
+  dialog.showModal();
+};
+document.addEventListener('visibilitychange',()=>{
+  if (document.hidden) clearTimeout(poll);
+  else request({action:'status'});
+});
+window.addEventListener('pagehide',forget);
+window.addEventListener('pageshow',()=>request({action:'status'}));

@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b1527">
+  <title>경기 입장 · 현자 배틀로얄</title>
+  <link rel="stylesheet" href="/entry.css">
+  <script defer src="/entry.js"></script>
+</head>
+<body>
+  <main>
+    <header><b aria-hidden="true">賢</b>현자 배틀로얄</header>
+    <section>
+      <h1 id="entryTitle">경기 입장</h1>
+      <p id="entryHint">행사장 공용 화면에 표시된 참가번호를 입력하세요. 관전할 때도 필요합니다.</p>
+      <form id="entryForm" method="post" autocomplete="off" novalidate>
+        <label for="entryCode">참가번호 <span>숫자 6자리</span></label>
+        <input id="entryCode" type="text" inputmode="numeric" enterkeyhint="go" autocomplete="off"
+          maxlength="6" pattern="[0-9]{6}" required spellcheck="false" aria-describedby="entryStatus">
+        <button id="enter" type="submit">입장하기</button>
+      </form>
+      <p id="entryStatus" role="status"></p>
+      <noscript>입장하려면 브라우저에서 자바스크립트를 허용해 주세요.</noscript>
+    </section>
+    <footer>경기마다 참가번호가 달라집니다.<br>닉네임과 승리 대사에는 실명이나 연락처를 쓰지 마세요.</footer>
+  </main>
+</body>
+</html>

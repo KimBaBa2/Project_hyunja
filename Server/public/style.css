@@ -95,6 +95,13 @@ button small { display:block; font-size:12px; font-weight:600; opacity:.8; margi
   grid-template-columns:minmax(0,1fr) clamp(230px,23vw,346px); grid-template-rows:auto 1fr;
   padding:clamp(18px,3vw,54px); gap:26px }
 .wall header { grid-column:1/-1 }
+#roomCodePanel { display:flex; align-items:center; gap:14px; padding:6px 16px;
+  background:#142c43; border:1px solid #376971; border-radius:14px;
+  font-size:clamp(16px,1.5vw,24px); font-weight:700; color:var(--sea) }
+#roomCode { color:var(--amber); font:800 clamp(35px,4vw,64px)/1.15 ui-monospace,monospace; letter-spacing:.07em }
+#exitReason { padding:18px; font-weight:700; color:var(--amber); background:#152741; border-radius:16px }
+.phone:has(#exitReason:not([hidden])) { display:block }
+#exitReason:not([hidden]) ~ section { display:none !important }
 .wall h1 { font-size:clamp(27px,3vw,48px) }
 .wall header small { font-weight:700; color:var(--sea); font-size:15px; letter-spacing:.14em }
 .wall header .row { gap:26px }
@@ -137,6 +144,8 @@ aside { display:flex; flex-direction:column; justify-content:space-between; gap:
   .wall .arena { height:58vw; min-height:250px }
   .wall.packed .arena { min-height:756px }
   .wall header .row { flex-direction:column; gap:4px; align-items:flex-end }
+  .wall header:has(#roomCodePanel:not([hidden])) { flex-wrap:wrap }
+  #roomCodePanel { flex-basis:100%; order:1; justify-content:center; gap:8px; padding:6px }
   .wall #count, .wall .overlay { font-size:12px }
   .wall h1 { font-size:22px }
   #qr { max-width:210px }
@@ -292,7 +301,7 @@ dd { font-weight:700; font-size:18px; margin:2px 0 0 }
 #hairOptions:not([hidden]) { display:grid; grid-template-columns:repeat(auto-fit,minmax(62px,1fr)); gap:6px; margin-top:10px }
 #hairOptions button { --accent:var(--amber); padding:5px 0; font-size:13px }
 #hairOptions span { display:block; width:52px; height:52px; margin:auto; image-rendering:pixelated;
-  background-image:url("/characters.png?v=12"); background-size:600% auto; background-repeat:no-repeat }
+  background-image:var(--characters,url("characters.png?v=12")); background-size:600% auto; background-repeat:no-repeat }
 @media (orientation:landscape) and (max-height:510px) {
   #appearance { grid-column:1 / -1; grid-row:3 }
   #hairOptions span { width:48px; height:48px }
@@ -308,7 +317,7 @@ dd { font-weight:700; font-size:18px; margin:2px 0 0 }
 #zoneTime { color:var(--amber) }
 #zoneClock { width:100%; height:6px; flex:none; accent-color:var(--amber) }
 #zoneMap { position:relative; width:100%; aspect-ratio:8/5; margin:auto; flex:none; container-type:inline-size;
-  border-radius:15px; overflow:hidden; background:#09182b url('/BG.webp') center/contain no-repeat }
+  border-radius:15px; overflow:hidden; background:#09182b var(--arena-bg,url('BG.webp')) center/contain no-repeat }
 .wall #zoneMap { width:min(100%,108cqh) }
 @container (max-height:490px) {
   .wall #zoneMap { width:min(100%,99cqh) }

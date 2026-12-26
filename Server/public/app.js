@@ -7,11 +7,26 @@ const colors = {attack:'#ff9776', guard:'#59e3ba', evade:'#95c7ff'};
 const canvas = $('map');
 const ctx = canvas.getContext('2d');
 const feedback = createBattleFeedback(ctx,wall);
-const characters = new Image();
-const lighting = new ArenaLighting(characters);
-const background = new Image();
-background.onload = draw;
-background.src = '/BG.webp';
+// The hosted phone bundle lives with its images. The local wall uses the root.
+const assetBase = new URL('.',document.currentScript?.src || location.origin + '/');
+function loadImage(file, onload = draw) {
+  const image = new Image();
+  image.onload = onload;
+  if (assetBase.origin !== location.origin) {
+    // The lighting renderer reads character pixels from the canvas.
+    image.crossOrigin = 'anonymous';
+    image.onerror = () => {
+      image.onerror = null;
+      image.src = '/' + file;
+      const css = file === 'characters.png?v=12' ? '--characters' : file === 'BG.webp' ? '--arena-bg' : null;
+      if (css) document.documentElement.style.setProperty(css,'url("/' + file + '")');
+    };
+  }
+  image.src = new URL(file,assetBase).href;
+  return image;
+}
+
+const background = loadImage('BG.webp');
 // Atlas rows from the top. Row 0 is the base sage.
 const appearances = {
   shaolin: {0:1, 1:11, 2:2},
@@ -19,11 +34,11 @@ const appearances = {
   tang: {0:7, 1:8, 2:9, 3:10}
 };
 const lastAppearanceRow = Math.max(...Object.values(appearances).flatMap(Object.values));
-characters.onload = () => {
+const characters = loadImage('characters.png?v=12',() => {
   for (let row = 0; row <= lastAppearanceRow; row++) lighting.warm(row);
   draw();
-};
-characters.src = '/characters.png?v=12';
+});
+const lighting = new ArenaLighting(characters);
 
 if (!wall) {
   for (const option of document.querySelectorAll('[data-hair]')) {
@@ -33,20 +48,12 @@ if (!wall) {
     };
   }
 }
-const attack = new Image();
-attack.onload = draw;
-attack.src = '/attack.png';
-const attackStrong = new Image();
-attackStrong.onload = draw;
-attackStrong.src = '/attack-strong.png';
-const dustSheet = new Image();
-dustSheet.onload = draw;
-dustSheet.src = '/foot-dust.png';
+const attack = loadImage('attack.png');
+const attackStrong = loadImage('attack-strong.png');
+const dustSheet = loadImage('foot-dust.png');
 const dustMs = 300;
 const dust = [];
-const thrust = new Image();
-thrust.onload = draw;
-thrust.src = '/thrust.png';
+const thrust = loadImage('thrust.png');
 const slashMs = 300;
 const slashes = [];
 const forceMarks = new Map(), forceCombos = new Map();
@@ -649,9 +656,7 @@ function drawDust(ox, oy, scale, r) {
 // Each sheet is a lossless WebP with the same pixels as the Unity Resources PNG. Time comes from
 // the server tick, never from the first snapshot that happened to arrive.
 function skillSheet(name, width, height, columns) {
-  const image = new Image();
-  image.onload = draw;
-  image.src = '/Skill' + name + '.webp';
+  const image = loadImage('Skill' + name + '.webp');
   return {image, width, height, columns};
 }
 const skills = {
@@ -1681,7 +1686,7 @@ function showLobby(state) {
   label('joined', '참가 확정 ' + state.count + '명' + (state.bots ? ' · 봇 ' + state.bots + '명 포함' : ''));
   label('editing', '입력 중 ' + state.entering + '명');
   label('countdown', counting ? '선택 마감까지 ' + state.remaining + '초' :
-    wall ? '참가자 명단' : !state.editable ? '관전 대기 중' : state.registered ? '참가가 확정됐습니다' : '현자의 이름을 지어 주세요');
+    wall ? (state.standby ? '경기 개설 대기 중' : '참가자 명단') : !state.editable ? '관전 대기 중' : state.registered ? '참가가 확정됐습니다' : '현자의 이름을 지어 주세요');
   if (wall) {
     label('lobbyHint', counting ? '신규 참가는 마감됐습니다. 문파와 외형을 확인하세요.' :
       state.notice || (state.bots ? '게임 시작 전까지 새 참가자가 봇 자리를 대신합니다.' :
@@ -1722,26 +1727,34 @@ function showLobby(state) {
   }
 }
 
+function showRoomCode(code) {
+  $('roomCodePanel').hidden = !code;
+  label('roomCode',code || '');
+}
+
 function showWall(state) {
-  const waiting = state.phase === 'waiting';
+  showRoomCode(state.standby || state.result ? null : state.entryCode);
+  const waiting = state.phase === 'waiting' && !state.standby;
   $('invite').hidden = !!state.result;
   $('closed').hidden = !state.result;
-  $('next').hidden = !state.result;
+  $('next').hidden = !roomKey || !state.result;
   $('fill').hidden = !allowBots || !waiting || state.count === rules.capacity;
   $('botSetup').hidden = !allowBots || !waiting || state.bots !== rules.capacity;
   if ($('botSetup').hidden && $('botDialog').open) $('botDialog').close();
   label('bots',state.bots ? '봇 ' + state.bots + '명 포함' : '');
-  $('start').hidden = !waiting;
-  $('start').disabled = !waiting || state.count < state.required;
+  $('start').hidden = !roomKey || !waiting;
+  $('start').disabled = !roomKey || !waiting || state.count < state.required;
   label('start', state.count < state.required ? state.required + '명 모이면 시작 가능' : '게임 시작');
   label('spectators', '관전 ' + state.spectators + '명');
-  const action = !state.canJoin ? '관전하기' : '참가하기';
-  label('join', ($('link').href.startsWith('https:') ? 'QR로 ' : '이 PC에서 ') + action);
+  $('link').hidden = !!state.standby;
+  const action = state.standby ? '개설 대기' : !state.canJoin ? '관전하기' : '참가하기';
+  label('join', state.standby ? '경기 개설 대기 중' : ($('link').href.startsWith('https:') ? 'QR로 ' : '이 PC에서 ') + action);
   $('qr').alt = action + ' QR 코드';
   if (!state.result) return;
   label('phase', '경기 종료');
   label('summary', state.count + '명 참가');
-  label('note', '다음 경기를 열면 참가자가 새 대기실로 이동합니다.');
+  label('note', roomKey ? '다음 경기를 열면 참가자가 새 대기실로 이동합니다.' :
+    '다음 경기가 열리면 새 참가번호를 입력하세요.');
 }
 
 function showRecord(state, previous) {
@@ -1985,7 +1998,8 @@ function connect() {
       } else {
         lastProfile = '';
         sound?.play('error');
-        saved(msg.status === 'full' ? '정원이 찼습니다. 이번 경기는 관전할 수 있어요.' : '입력이 마감됐습니다.');
+        if (msg.status === 'taken') saved('이미 사용 중인 닉네임입니다. 다른 닉네임을 입력하세요.');
+        else saved(msg.status === 'full' ? '정원이 찼습니다. 이번 경기는 관전할 수 있어요.' : '입력이 마감됐습니다.');
       }
     } else if (msg.type === 'state') update(msg);
     else if (msg.type === 'info') info = msg;
@@ -2030,6 +2044,7 @@ function connect() {
     if (wall) { $('qr').hidden = true; $('link').removeAttribute('href'); label('link', ''); }
     if (!wall) { label('latency', '확정 대기 중'); label('current', '연결 끊김'); }
     if (wall) {
+      showRoomCode(null);
       $('next').hidden = true;
       $('fill').hidden = true;
       $('start').disabled = true;
@@ -2043,21 +2058,33 @@ function connect() {
       return;
     }
     const reason = {
-      4001:'다른 탭에서 참가 중입니다', 4002:'전장 정원이 찼습니다'
+      4001:'다른 탭에서 참가 중입니다', 4002:'전장 정원이 찼습니다', 4005:'대기실이 닫혔습니다. 새 경기에는 QR로 다시 참가하세요.',
+      4006:'진행자가 퇴장 처리했습니다. 이번 경기에는 다시 입장할 수 없습니다.'
     }[event.code];
     if (reason) {
       stopped = true;
       status('연결 종료');
       label('notice', reason);
-      if (!wall) saved(reason);
+      if (!wall) {
+        saved(reason);
+        if (event.code === 4006) {
+          credits.close();
+          rememberName('');
+          label('exitReason',reason);
+          $('exitReason').hidden = false;
+        }
+      }
       return;
     }
     status('다시 연결 중');
     label('notice', attempt > 3 ? '서버와 최신 QR 코드를 확인하세요' : '연결 복구 중');
     // A sleeping phone can miss the round-change close frame.
     if (!wall && event.code === 1006) {
-      fetch(location.pathname).then(response => {
-        if (socket === ws && !stopped && response.redirected) location.replace(response.url);
+      fetch(location.pathname).then(async response => {
+        if (socket !== ws || stopped) return;
+        if (response.redirected) location.replace(response.url);
+        else if (response.ok && (await response.text()).includes('id="entryCode"') &&
+                 socket === ws && !stopped) location.reload();
       }).catch(() => {});
     }
     reconnect = setTimeout(connect, Math.min(4000, 350 * 2 ** attempt++));
@@ -2070,7 +2097,12 @@ window.addEventListener('pagehide', () => {
   ws.close();
 });
 window.addEventListener('pageshow', event => {
-  if (event.persisted) { stopped = false; enable(false); pending.clear(); connect(); }
+  if (event.persisted && (wall || $('exitReason').hidden)) {
+    stopped = false;
+    enable(false);
+    pending.clear();
+    connect();
+  }
 });
 setInterval(() => {
   if (stopped) return;

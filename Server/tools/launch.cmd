@@ -19,6 +19,7 @@ if not exist "node_modules\ws\package.json" (
 )
 set "MODE="
 if /i "%~1"=="internet" set "MODE=--internet"
+if /i "%~2"=="admin" set "MODE=%MODE% --admin"
 if /i "%~2"=="150" set "MODE=%MODE% --150"
 "%NODE_EXE%" src\start.js %MODE% --wall
 exit /b %ERRORLEVEL%

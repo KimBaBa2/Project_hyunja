@@ -79,7 +79,7 @@ export class Room {
     return true;
   }
 
-  save(member, request, now) {
+  save(member, request, now, uniqueName = false) {
     if (!member.id || this.started || (this.deadline !== null && now >= this.deadline)) return 'closed';
     const {nickname, victoryLine} = request;
     if (typeof nickname !== 'string' || typeof victoryLine !== 'string' ||
@@ -87,6 +87,11 @@ export class Room {
     const name = clean(nickname);
     const hasName = /[^\s\p{Default_Ignorable_Code_Point}]/u.test(name);
     if (hasName && !member.nickname && this.roster.length >= RULES.capacity) return 'full';
+    if (uniqueName && hasName) {
+      const key = value=>value.normalize('NFKC').replace(/[\s\p{Default_Ignorable_Code_Point}]/gu,'').toLowerCase();
+      const wanted = key(name);
+      if (this.roster.some(m=>m!==member && key(m.nickname)===wanted)) return 'taken';
+    }
     member.nickname = hasName ? name : '';
     member.victoryLine = clean(victoryLine);
     return 'saved';

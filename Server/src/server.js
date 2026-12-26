@@ -8,6 +8,9 @@ import { Match, RULES } from './match.js';
 import {ultimate} from './effects.js';
 import { cards } from './cards.js';
 import { Room } from './room.js';
+import { createHostHandler, hostStatus } from './admin.js';
+import { createAdmission } from './admission.js';
+import { portalUrl } from './portal.js';
 import '../public/frame.js';
 
 const skillSheets = ['Fist','Gold','Mint','Wall','Rain','Fan','InkSlash','PlumSeal','PlumBlink','PlumAfterimage'].map(name=>'/Skill'+name+'.webp');
@@ -19,6 +22,9 @@ const pages = new Map([
   ['/sfx-events.js', ['sfx-events.js', 'text/javascript']],
   ...skillSheets.map(file=>[file,[file.slice(1),'image/webp']]),
   ['/phone', ['index.html', 'text/html']],
+  ['/entry', ['entry.html', 'text/html']],
+  ['/entry.js', ['entry.js', 'text/javascript']],
+  ['/entry.css', ['entry.css', 'text/css']],
   ['/wall', ['screen.html', 'text/html']],
   ['/BG.webp', ['BG.webp', 'image/webp']],
   ['/Abata_run_sorim_1.png', ['Abata_run_sorim_1.png', 'image/png']],
@@ -59,6 +65,18 @@ const pages = new Map([
 // Bypass the previous seven-row sheet cached by returning clients.
 pages.set('/characters.png?v=12', pages.get('/characters.png'));
 
+// Keep the private HTML, admission and sockets on the PC. Distribute public
+// assets via the fixed Site, pinning scripts and styles to this server build.
+const assetRoot = portalUrl + '/arena/';
+function sitePage(route) {
+  return pages.get(route)[0].toString('utf8').replace(/(src|href)="\/([\w-]+\.(?:css|js))"/g,(_,attr,file)=>{
+    const source = pages.get('/'+file)[0].toString('utf8').replaceAll('\r\n','\n');
+    const hash = createHash('sha384').update(source).digest('base64');
+    return attr+'="'+assetRoot+file+'" crossorigin="anonymous" integrity="sha384-'+hash+'"';
+  });
+}
+const siteEntry = sitePage('/entry'), sitePhone = sitePage('/phone');
+
 function session(req) {
   return /(?:^|; *)hyunja=([a-zA-Z0-9_-]{32})(?:;|$)/.exec(req.headers.cookie || '')?.[1];
 }
@@ -73,51 +91,152 @@ async function listen(server, port) {
   return server.address().port;
 }
 
-export async function serve({port = 8787, screenPort = 8788, publicOrigin, openTunnel, fullRoster = false, match = new Match({fullRoster})} = {}) {
-  const allowBots = match.fullRoster && !publicOrigin && !openTunnel;
+export async function serve({port = 8787, screenPort = 8788, publicOrigin, openTunnel, portal,
+    adminCode, operators, standby = false, fullRoster = standby, match = new Match({fullRoster})} = {}) {
+  if ((standby || adminCode !== undefined) && (typeof adminCode !== 'string' || !/^[0-9a-f]{64}$/.test(adminCode)))
+    throw new Error('서버 인증 키가 필요합니다.');
+  const allowBots = match.fullRoster && !adminCode && !publicOrigin && !openTunnel;
   // Only previously issued links can lead to a fresh session. Never forward old sockets.
   const retired = new Set();
-  const lobbyId = randomBytes(12).toString('hex');
-  let key, path, rotating = false;
+  const host = adminCode && createHostHandler(adminCode,manage,operators);
+  let lobbyId = randomBytes(12).toString('hex');
+  let key, path, adminRound, rotating = false;
+  let admission, previousCode;
+  function beginAdmission() {
+    if (!adminCode) return;
+    admission = createAdmission(previousCode);
+    previousCode = admission.code;
+  }
+  if (!standby) beginAdmission();
   let room = new Room(match);
   const connections = new Map();
+  // Players, spectators and unnamed lobby clients share one budget. The local
+  // display and admin requests do not occupy a phone seat.
+  const phoneLimit = RULES.capacity, screenLimit = 8;
+  function seats() {
+    let reserved = 0;
+    for (const m of room.members.values()) if (m.nickname && !m.online) reserved++;
+    return {used:connections.size + reserved, reserved, limit:phoneLimit};
+  }
+  function hasSeat(token) {
+    const member = room.members.get(token);
+    return member?.online || !!member?.nickname || seats().used < phoneLimit;
+  }
+  function announce(state) {
+    // Occupancy is only needed for the portal, never in the per-phone frame.
+    return portal?.update(origin + path, {...state,full:seats().used >= phoneLimit}, !!adminCode);
+  }
+  let screens = 0;
   const sockets = new WebSocketServer({noServer: true, maxPayload: 512, perMessageDeflate: false});
   let origin, qr, timer, heartbeat;
 
   async function invite() {
     const nextKey = randomBytes(12).toString('hex');
     const nextPath = '/join/' + nextKey;
-    const image = await QRCode.toBuffer(origin + nextPath, {margin:4, scale:6, errorCorrectionLevel:'M'});
+    const image = await QRCode.toBuffer(portal ? portalUrl : origin + nextPath, {margin:4, scale:6, errorCorrectionLevel:'M'});
     if (path) retired.add(path);
     key = nextKey;
+    adminRound = randomBytes(12).toString('hex');
     path = nextPath;
     qr = image.toString('base64');
   }
 
-  async function nextRound(expectedKey) {
-    if (rotating || !match.result || expectedKey !== key) return false;
+  function snapshot() {
+    if (match.result && admission?.code) admission.expire();
+    const state = room.snapshot(performance.now());
+    // Keep the existing waiting phase for Unity and the browser wall.
+    if (standby) Object.assign(state,{standby:true,canJoin:false,notice:'진행자가 홈페이지에서 경기를 개설하면 참가할 수 있습니다.'});
+    return state;
+  }
+
+  // The local screen and authenticated owner are the only recipients of the code.
+  function wallState(state) {
+    return admission ? {...state,entryCode:admission.code} : state;
+  }
+
+  async function nextRound(expectedKey, required = match.required, closing = false) {
+    if (rotating || standby || expectedKey !== key || (!match.result && !(closing && room.waiting))) return false;
     rotating = true;
     try {
       await invite();
-      match = new Match({fullRoster:match.fullRoster});
+      if (closing) {
+        standby = true;
+        admission = undefined;
+        retired.clear();
+        lobbyId = randomBytes(12).toString('hex');
+      } else beginAdmission();
+      match = new Match({fullRoster:required === RULES.capacity});
+      match.required = required;
       connections.clear();
       room = new Room(match);
+      announce(snapshot());
       // A new socket also renews the Unity welcome/QR. Old inputs lose ownership first.
-      for (const ws of sockets.clients) ws.close(ws.member ? 4003 : 4004, 'New round');
+      for (const ws of sockets.clients) {
+        if (closing && ws.member) ws.close(4005, 'Room closed');
+        else ws.close(ws.member ? 4003 : 4004, 'New round');
+      }
       return true;
     } finally {
       rotating = false;
     }
   }
 
+  async function manage({action,round,playerId,required = match.required}) {
+    if (action !== 'status' && (rotating || round !== adminRound)) return null;
+    if (action === 'open') {
+      if (!standby) return null;
+      match.required = required;
+      match.fullRoster = required === RULES.capacity;
+      beginAdmission();
+      standby = false;
+      adminRound = randomBytes(12).toString('hex');
+      broadcast();
+    } else if (action === 'kick') {
+      if (!admission || standby || match.result || room.deadline !== null || admission.kicked.has(playerId)) return null;
+      const target = [...room.members].find(([,m])=>m.id===playerId && m.nickname);
+      if (!target) return null;
+      const [token, member] = target;
+      admission.revoke(token,playerId);
+      const ws = connections.get(member);
+      connections.delete(member);
+      room.leave(member);
+      // Never rewrite the simulation or ranks after the countdown.
+      room.members.delete(token); // Keep the fighter in match.players, release the revoked seat.
+      ws?.close(4006,'Removed by host');
+      broadcast();
+    } else if (action === 'start') {
+      if (standby || match.result || !room.start(performance.now())) return null;
+      broadcast();
+    } else if (action === 'next' || action === 'close') {
+      if (!await nextRound(key,required,action === 'close')) return null;
+    }
+    return {...hostStatus(adminRound,snapshot(),admission),seats:seats()};
+  }
+
   function handleRequest(screen, req, res) {
     res.setHeader('Cache-Control', 'no-store');
     const expectedHost = screen ? display.host : origin && new URL(origin).host;
     const wsOrigin = screen ? 'ws://' + expectedHost : origin?.replace(/^http/, 'ws');
-    res.setHeader('Content-Security-Policy', "default-src 'self'; img-src 'self' data:; connect-src 'self' " +
+    const fromSite = !screen && portal && adminCode && openTunnel && req.url === path;
+    const assets = fromSite ? ' '+assetRoot : '';
+    res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'"+assets+
+      "; style-src 'self'"+assets+"; img-src 'self' data:"+assets+"; connect-src 'self' " +
       wsOrigin + "; frame-ancestors 'none'; base-uri 'none'; object-src 'none'");
     res.setHeader('Referrer-Policy', 'no-referrer');
     res.setHeader('X-Content-Type-Options', 'nosniff');
+    if (!screen && qr && adminCode && req.headers.host === expectedHost) {
+      if (req.url === '/host-ready' && req.method === 'GET')
+        return res.writeHead(200,{'Content-Type':'text/plain'}).end('ready');
+      if (req.url === '/host' || req.url === '/host-session')
+        return host(req,res).catch(() => res.writeHead(500).end());
+      if (standby) return res.writeHead(404).end('Waiting for the host.');
+      if (req.url === path && req.method === 'POST') {
+        const active = admission;
+        return active.verify(req,res,session(req),origin,
+          ()=>active===admission && !standby && !rotating && !match.result)
+          .catch(()=>{ if (!res.headersSent) res.writeHead(400).end(); });
+      }
+    }
     if (!screen && qr && req.method === 'GET' && req.headers.host === expectedHost && retired.has(req.url)) {
       res.writeHead(302, {Location:path}).end();
       return;
@@ -125,12 +244,22 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
     const entry = req.url === (screen ? '/' : path);
     let asset;
     if (entry) asset = pages.get(screen ? '/wall' : '/phone');
-    else if (req.url !== '/phone' && req.url !== '/wall') asset = pages.get(req.url);
+    else if (!['/phone','/wall','/entry'].includes(req.url)) asset = pages.get(req.url);
     if (!qr || req.method !== 'GET' || !asset || req.headers.host !== expectedHost) {
       res.writeHead(404).end('This match is unavailable.');
       return;
     }
-    if (entry && !screen && !session(req)) {
+    if (entry && !screen && (admission || !hasSeat(session(req)))) {
+      if (match.result && admission?.code) admission.expire();
+      const token = session(req);
+      const action = admission ? admission.entry(token,res,path,origin.startsWith('https:'),!hasSeat(token)) : 'full';
+      if (action !== 'member') {
+        const page = fromSite ? siteEntry : pages.get('/entry')[0];
+        const body = action === 'prompt' ? page : page.toString('utf8').replace('<body>','<body data-'+action+'>');
+        return res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}).end(body);
+      }
+      if (fromSite) return res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}).end(sitePhone);
+    } else if (entry && !screen && !session(req)) {
       const secure = origin.startsWith('https:') ? '; Secure' : '';
       res.setHeader('Set-Cookie', 'hyunja=' + randomBytes(24).toString('base64url') +
         '; Path=' + path + '; HttpOnly; SameSite=Lax' + secure);
@@ -159,19 +288,40 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
       const allowed = screen
         ? req.url === '/screen' && req.headers.host === display.host &&
           (!req.headers.origin || req.headers.origin === 'http://' + display.host)
-        : origin && req.url === path + '/play' && token && req.headers.origin === origin &&
-          req.headers.host === new URL(origin).host;
+        : !standby && origin && req.url === path + '/play' && token && req.headers.origin === origin &&
+          req.headers.host === new URL(origin).host && (!adminCode || admission?.canConnect(token));
       if (!qr || !allowed) return socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+      const refuse = () => socket.end('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n');
+      if (screen) {
+        if (screens >= screenLimit) return refuse();
+      } else {
+        // Include sockets closing after a replacement but leave room for a full reconnect.
+        if (sockets.clients.size >= phoneLimit + RULES.capacity + screenLimit) return refuse();
+        // Recheck even for previously authenticated guests racing for the last seat.
+        if (!hasSeat(token)) return refuse();
+        const existing = room.members.get(token);
+        // Discard only inactive, unregistered sessions when their pool fills.
+        if (!existing && room.members.size >= phoneLimit) {
+          for (const [id,member] of room.members) {
+            if (member.online || member.nickname) continue;
+            room.members.delete(id);
+            break;
+          }
+        }
+      }
       sockets.handleUpgrade(req, socket, head, ws => {
         ws.on('error', () => ws.terminate());
         ws.on('pong', () => { ws.active = true; });
         ws.active = true;
         if (screen) {
-          send(ws, {type:'welcome', key, qr, url:origin + path, rules:RULES, allowBots,
+          screens++;
+          ws.once('close', () => { screens--; });
+          send(ws, {type:'welcome', key:adminCode ? undefined : key, qr, url:origin + path, rules:RULES, allowBots,
             botCards:allowBots ? cards.map(({id,name,sect,round}) => ({id,name,sect,round})) : undefined});
-          send(ws, room.snapshot(performance.now()));
+          send(ws, wallState(snapshot()));
+          if (adminCode) return; // Display sockets never accept commands in hosted games.
           ws.on('message', (data, binary) => {
-            if (binary || ws.readyState !== WebSocket.OPEN) return;
+            if (standby || binary || ws.readyState !== WebSocket.OPEN) return;
             let message;
             try { message = JSON.parse(data.toString()); }
             catch { return ws.close(1007, 'Bad JSON'); }
@@ -210,7 +360,7 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
           try { request = JSON.parse(data.toString()); }
           catch { return ws.close(1007, 'Bad JSON'); }
           if (request?.type === 'profile') {
-            const status = room.save(member, request, performance.now());
+            const status = room.save(member, request, performance.now(), !!admission);
             send(ws, {type:'profileAck', status, nickname:member.nickname, registered:!!member.nickname, revision:request.revision});
             return;
           }
@@ -246,7 +396,7 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
           send(ws, {type:'ack', status, seq:strategy?.seq,
             rejectedSeq:status==='stunned' ? request.seq : undefined, mode:strategy?.mode, tick:match.tick});
         });
-        send(ws, {type:'welcome', key, lobbyId, id:member.id, rules:RULES,
+        send(ws, {type:'welcome', key:adminCode ? undefined : key, lobbyId, id:member.id, rules:RULES,
           nickname:member.nickname, victoryLine:member.victoryLine});
         sendView(ws, room.snapshot(performance.now()));
       });
@@ -273,13 +423,37 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
   }
 
   function broadcast() {
-    const state = room.snapshot(performance.now());
+    const state = snapshot();
+    announce(state);
     for (const ws of sockets.clients) {
       // A slow link skips to the newest state. The heartbeat drops one that never recovers.
       if (ws.bufferedAmount > 1024) continue;
-      if (!ws.member) send(ws, state);
+      if (!ws.member) send(ws, wallState(state));
       else if (connections.get(ws.member) === ws) sendView(ws, state);
     }
+  }
+
+  function reconnectTunnel(nextOrigin) {
+    if (!openTunnel || typeof nextOrigin !== 'string' ||
+        !/^https:\/\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.trycloudflare\.com$/.test(nextOrigin))
+      throw new Error('유효한 Quick Tunnel 주소가 필요합니다.');
+    origin = nextOrigin;
+    if (portal) {
+      portal.resume?.();
+      announce(snapshot());
+    } else {
+      return QRCode.toBuffer(origin + path,{margin:4,scale:6,errorCorrectionLevel:'M'}).then(image=>{
+        qr = image.toString('base64');
+        refreshDisplays();
+      });
+    }
+    refreshDisplays();
+    return true;
+  }
+
+  function refreshDisplays() {
+    // Renew only the display welcome, keeping all players and their match intact.
+    for (const ws of sockets.clients) if (!ws.member) ws.close(4004, 'New tunnel');
   }
 
   function close() {
@@ -291,6 +465,7 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
       server.close();
       server.closeAllConnections();
     }
+    return portal?.close();
   }
   try {
     const local = 'http://127.0.0.1:' + await listen(phones, port);
@@ -299,7 +474,9 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
     if (origin !== local && (new URL(origin).protocol !== 'https:' || new URL(origin).origin !== origin)) {
       throw new Error('PUBLIC_URL must be an HTTPS origin without a trailing slash or path.');
     }
+    if (origin === local) portal = undefined;
     await invite();
+    announce(snapshot());
     let pulse = 0;
     // Anchor deadlines to a monotonic clock. A late Windows timer must not slow every later tick.
     let due = performance.now() + RULES.tickMs;
@@ -321,7 +498,7 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
         if (++pulse % 2 === 0) shouldBroadcast = true;
       }
       timer = setTimeout(advance, Math.max(1, Math.ceil(due - performance.now())));
-      if (shouldBroadcast && sockets.clients.size) broadcast();
+      if (shouldBroadcast && (sockets.clients.size || portal)) broadcast();
     }
     timer = setTimeout(advance, RULES.tickMs);
     heartbeat = setInterval(() => {
@@ -332,7 +509,7 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
       }
     }, 5000);
     return {get url() { return origin + path; }, local, screen:'ws://' + display.host + '/screen',
-      restart:() => nextRound(key), close};
+      restart:() => nextRound(key), reconnectTunnel, close};
   } catch (error) {
     close();
     throw error;

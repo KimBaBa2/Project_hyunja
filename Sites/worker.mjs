@@ -1,0 +1,189 @@
+// One short-lived match announcement for the whole event. No participant data.
+const key = 'current-match.json';
+const ttl = 30_000;
+const headers = {'cache-control':'no-store', 'referrer-policy':'no-referrer',
+  'x-content-type-options':'nosniff'};
+const empty = status => new Response(null, {status,headers});
+const hexBytes = hex => Uint8Array.from(hex.match(/../g), byte => parseInt(byte,16));
+
+function allowed(url, origin) {
+  if (typeof url !== 'string' || url.length > 512) return false;
+  try {
+    const target = new URL(url);
+    return target.protocol === 'https:' && url === target.origin + target.pathname &&
+      /^\/join\/[a-f0-9]{24}$/.test(target.pathname) &&
+      (/^[a-z0-9-]+\.trycloudflare\.com$/.test(target.host) || target.origin === origin);
+  } catch { return false; }
+}
+
+async function update(request, env) {
+  const signature = request.headers.get('x-arena-signature') || '';
+  if (!/^[a-f0-9]{128}$/.test(signature) || !/^04[a-f0-9]{128}$/.test(env.ARENA_PUBLIC_KEY)) return empty(403);
+  if (Number(request.headers.get('content-length') || Infinity) > 1024) return empty(413);
+  const raw = await request.text();
+  const publicKey = await crypto.subtle.importKey('raw',hexBytes(env.ARENA_PUBLIC_KEY),
+    {name:'ECDSA',namedCurve:'P-256'},false,['verify']);
+  const verified = await crypto.subtle.verify({name:'ECDSA',hash:'SHA-256'},publicKey,
+    hexBytes(signature),new TextEncoder().encode(raw));
+  if (!verified) return empty(403);
+  let data;
+  try { data = JSON.parse(raw); } catch { return empty(400); }
+  const {start,seq,url,mode,signedAt} = data || {};
+  const gated = data?.protected === true;
+  const now = Date.now();
+  if (![start,seq,signedAt].every(Number.isSafeInteger) || start <= 0 || start > signedAt ||
+      seq < 1 || Math.abs(now-signedAt) > ttl ||
+      !['join','watch','full','result','offline','standby'].includes(mode) ||
+      (data.protected !== undefined && typeof data.protected !== 'boolean') ||
+      (mode === 'standby' && data.admin !== true) ||
+      (data.admin && mode !== 'offline' && !/^[a-f0-9]{64}$/.test(data.grant || '')) || !allowed(url,env.ARENA_ORIGIN)) return empty(400);
+  // A delayed heartbeat or shutdown must never replace a newer session.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const item = await env.BUCKET.get(key);
+    const prev = item && await item.json();
+    if (prev && (prev.start > start || (prev.start === start && prev.seq >= seq))) return empty(409);
+    // Probe the signed public URL from the Site, independently of the host PC's DNS.
+    if (mode !== 'offline' && (!prev || prev.url !== url || prev.expires <= now ||
+        !!prev.protected !== gated ||
+        (prev.mode === 'standby') !== (mode === 'standby'))) {
+      try {
+        const standby = mode === 'standby';
+        const page = await fetch(standby ? new URL('/host-ready',url).href : url,{redirect:'error',signal:AbortSignal.timeout(3000)});
+        const body = await page.text();
+        const marker = gated ? 'id="entryCode"' : 'id="nickname"';
+        if (!page.ok || (standby ? body !== 'ready' : !body.includes(marker))) return empty(503);
+      } catch { return empty(503); }
+    }
+    const onlyIf = item ? {etagMatches:item.etag} : {etagDoesNotMatch:'*'};
+    // The PC holds the actual entry code. The announcement stores only the gate flag.
+    const state = {start,seq,protected:gated,url:mode === 'offline' ? null : url,mode,
+      grant:data.admin === true && mode !== 'offline' ? data.grant : null,expires:now + ttl};
+    if (await env.BUCKET.put(key,JSON.stringify(state),{onlyIf})) return empty(204);
+  }
+  return empty(409);
+}
+
+// Only the signed PC endpoint can receive host requests. Never persist the roster in R2.
+async function manage(request,env) {
+  if (request.method !== 'POST') return empty(405);
+  if (request.headers.get('origin') !== new URL(request.url).origin ||
+      request.headers.get('content-type') !== 'application/json') return empty(403);
+  // Sites Dispatch authenticates visitors. Never trust an email or role from the JSON payload.
+  const uid = request.headers.get('oai-authenticated-user-id');
+  const email = request.headers.get('oai-authenticated-user-email');
+  const owner=!!(uid && email && env.ARENA_OWNER_EMAIL && email.toLowerCase()===env.ARENA_OWNER_EMAIL);
+  const token=request.headers.get('x-arena-session');
+  if (token!==null && !/^[0-9a-f]{64}$/.test(token)) return empty(401);
+  if (Number(request.headers.get('content-length') || Infinity)>512) return empty(413);
+  let input;
+  try { input = await request.json(); } catch { return empty(400); }
+  const {action,round,required,playerId} = input || {};
+  const login=action==='login', logout=action==='logout';
+  const delegated=login || token!==null;
+  const begin=action==='beginReset', reset=action==='resetPassword';
+  const change=action==='changePassword'||begin||reset;
+  if (!owner && !delegated) return empty(uid && email ? 403 : 401);
+  if (logout && !token) return empty(401);
+  const payload = {action};
+  if (change) {
+    if (!owner || delegated) return empty(403);
+    if (begin || reset) {
+      // Bind both steps to the Site-verified identity. Ignore any owner in the body.
+      const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(uid));
+      payload.owner=Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,'0')).join('');
+      if (reset) {
+        if (typeof input.ticket!=='string'||!/^[0-9a-f]{64}$/.test(input.ticket)) return empty(400);
+        payload.ticket=input.ticket;
+      }
+    }
+    for (const name of begin ? [] : reset ? ['next'] : ['current','next']) {
+      const value=input[name];
+      if (typeof value!=='string' || !value || new TextEncoder().encode(value).length>128) return empty(400);
+      payload[name]=value;
+    }
+  } else if (login) {
+    if (token || typeof input.password!=='string' || !input.password || new TextEncoder().encode(input.password).length>128) return empty(400);
+    payload.password=input.password;
+  } else if (!['status','open','start','next','close','kick','logout'].includes(action)) return empty(400);
+  if (!change && !login && !logout && action !== 'status') {
+    if (typeof round !== 'string' || !round || round.length>100) return empty(400);
+    payload.round = round;
+    if (action === 'open' || action === 'next') {
+      if (!Number.isInteger(required) || required < 2 || required > 150) return empty(400);
+      payload.required = required;
+    } else if (action === 'kick') {
+      if (!Number.isSafeInteger(playerId) || playerId <= 0) return empty(400);
+      payload.playerId = playerId;
+    }
+  }
+  const item = await env.BUCKET.get(key);
+  const match = item && await item.json();
+  if (!match?.grant || match.expires <= Date.now() || !allowed(match.url,env.ARENA_ORIGIN)) return empty(503);
+  try {
+    // Delegate traffic always goes to a separate authenticated endpoint. Never
+    // forward browser-supplied destinations, identity or relay credentials.
+    const extra={};
+    if (token) extra['X-Arena-Session']=token;
+    if (login) extra['X-Arena-Source']=request.headers.get('cf-connecting-ip') || 'unknown';
+    const upstream = await fetch(new URL(delegated?'/host-session':'/host',match.url).href,{
+      method:'POST',redirect:'error',signal:AbortSignal.timeout(5000),
+      headers:{'Content-Type':'application/json',Authorization:'Bearer '+match.grant,...extra},
+      body:JSON.stringify(payload)
+    });
+    if (begin && upstream.status===200) {
+      const {ticket}=await upstream.json();
+      return typeof ticket==='string' && /^[a-f0-9]{64}$/.test(ticket) ? Response.json({ticket},{headers}) : empty(502);
+    }
+    if (change) return empty([204,400,409,422,429,503].includes(upstream.status) ? upstream.status : 502);
+    if (logout && upstream.status===204) return empty(204);
+    if (delegated && [401,429,503].includes(upstream.status)) return empty(upstream.status);
+    if (upstream.status !== 200) return empty([400,409,429].includes(upstream.status) ? upstream.status : 502);
+    const state = await upstream.json();
+    if (login) return /^[a-f0-9]{64}$/.test(state?.token) ? Response.json({token:state.token},{headers}) : empty(502);
+    if (typeof state.round !== 'string' || !Array.isArray(state.roster)) return empty(502);
+    if (state.phase === 'standby' || state.phase === 'finished') delete state.entryCode;
+    state.canChangePassword=owner && !delegated;
+    return Response.json(state,{headers});
+  } catch { return empty(502); }
+}
+
+export async function handle(request,env,assets) {
+  const path = new URL(request.url).pathname;
+  if (path === '/api/admin') return manage(request,env);
+  if (path === '/api/match' && request.method === 'PUT') return update(request,env);
+  if (request.method !== 'GET' && request.method !== 'HEAD') return empty(405);
+  if (path === '/api/match' || path === '/join') {
+    const item = await env.BUCKET.get(key);
+    const match = item && await item.json();
+    const live = match && match.mode !== 'standby' && match.expires > Date.now() && allowed(match.url,env.ARENA_ORIGIN);
+    if (path === '/join') {
+      return new Response(null,{status:302,headers:{...headers,location:live ? match.url : '/?closed'}});
+    }
+    return Response.json({mode:live ? match.mode : 'offline'},{headers});
+  }
+  if (!Object.hasOwn(assets,path)) return empty(404);
+  const asset = assets[path];
+  const [type,body,binary] = asset;
+  if (path.startsWith('/arena/')) {
+    // Public, credential-free subresources. Revalidate on deployment and preserve SRI bytes.
+    return new Response(request.method === 'HEAD' ? null : binary ? imageBytes(asset) : body, {
+      headers:{...headers,'content-type':type,'access-control-allow-origin':'*',
+        'cache-control':'public, no-cache, no-transform'}
+    });
+  }
+  return new Response(request.method === 'HEAD' ? null : binary ? imageBytes(asset) : body, {
+    headers:{...headers,...(path === '/admin' ? {'content-security-policy':"default-src 'self'; script-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"} : {}),
+      'content-type':type,'cache-control':path === '/admin' ? 'no-store' : binary ? 'public,max-age=3600' : 'no-cache'}
+  });
+}
+
+// Decode each image only once per Worker instance, even during a simultaneous join.
+function imageBytes(asset) {
+  if (typeof asset[1] === 'string') {
+    const raw = atob(asset[1]);
+    const bytes = new Uint8Array(raw.length);
+    for (let i=0;i<raw.length;i++) bytes[i] = raw.charCodeAt(i);
+    asset[1] = bytes;
+  }
+  return asset[1];
+}

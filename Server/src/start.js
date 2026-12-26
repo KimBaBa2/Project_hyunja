@@ -1,64 +1,78 @@
+import { existsSync, writeFileSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
 import { spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { quickTunnel } from './tunnel.js';
+import { setTimeout as delay } from 'node:timers/promises';
 import { createInterface } from 'node:readline';
 import { serve } from './server.js';
+import {loadOperators} from './operators.js';
+import { createPortal, portalUrl } from './portal.js';
 
-let tunnel, game, commands, stopping = false;
+const background = process.argv.includes('--background');
+const stopFile = new URL('../.tools/login.stop',import.meta.url);
+function report(status) {
+  if (!background) return;
+  try { writeFileSync(new URL('../.tools/login.status',import.meta.url),status); }
+  catch { /* A locked status file must not interrupt a match. */ }
+}
+let game, portal, commands, stopCheck, stopping = false;
+const tunnel = quickTunnel(url=>game.reconnectTunnel(url), {
+  onDisconnect:()=>portal?.pause()
+});
 function shutdown(code = 0) {
   if (stopping) return;
   stopping = true;
+  clearInterval(stopCheck);
   commands?.close();
   game?.close();
-  tunnel?.kill();
+  tunnel.close();
   process.exitCode = code;
 }
 
-function openTunnel(local) {
-  const binary = fileURLToPath(new URL('../.tools/cloudflared.exe', import.meta.url));
-  return new Promise((resolve, reject) => {
-    tunnel = spawn(existsSync(binary) ? binary : 'cloudflared',
-      ['tunnel', '--no-autoupdate', '--url', local], {windowsHide:true});
-    const timeout = setTimeout(() => reject(new Error('인터넷 주소 발급 시간 초과')), 30000);
-    tunnel.once('error', () => {
-      clearTimeout(timeout);
-      reject(new Error('cloudflared 실행 실패. Server/README.md의 인터넷 시연 준비를 확인하세요.'));
-    });
-    tunnel.once('exit', () => {
-      clearTimeout(timeout);
-      if (!stopping) {
-        console.error('인터넷 연결이 종료되었습니다.');
-        reject(new Error('터널 연결 실패'));
-        shutdown(1);
-      }
-    });
-    for (const stream of [tunnel.stdout, tunnel.stderr]) {
-      createInterface({input: stream}).on('line', line => {
-        const url = line.match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com\b/)?.[0];
-        if (url) { clearTimeout(timeout); resolve(url); }
-        if (/\bERR\b/.test(line)) console.error(line);
-      });
-    }
-  });
-}
 process.on('SIGINT', () => shutdown());
 process.on('SIGTERM', () => shutdown());
-process.on('exit', () => tunnel?.kill());
+process.on('exit', () => tunnel.close());
 try {
   const internet = process.argv.includes('--internet');
-  const fullRoster = process.argv.includes('--150');
-  game = await serve({
-    fullRoster,
+  const standby = process.argv.includes('--admin');
+  if (background) {
+    if (!standby || !internet) throw new Error('자동 실행은 인터넷 관리 모드에서만 지원합니다.');
+    stopCheck = setInterval(()=>{ if (existsSync(stopFile)) shutdown(); },1000);
+  }
+  const fullRoster = standby || process.argv.includes('--150');
+  const secret = internet ? randomBytes(32).toString('hex') : undefined;
+  portal = internet ? await createPortal(undefined,fetch,secret,report) : undefined;
+  if (stopping) process.exit(0);
+  if (standby && !portal) throw new Error('홈페이지 경기 관리는 등록한 Windows 계정에서만 사용할 수 있습니다.');
+  const adminCode = portal ? secret : undefined;
+  if (internet && !portal) console.warn('홈페이지 등록 키가 없어 경기별 직통 QR을 사용합니다.');
+  const options = {
+    portal, adminCode, standby, fullRoster, operators:background ? loadOperators() : undefined,
     publicOrigin: internet ? process.env.PUBLIC_URL : undefined,
-    openTunnel: internet && !process.env.PUBLIC_URL ? openTunnel : null
-  });
-  if (fullRoster) console.log('150인 배틀로얄 · 150명 등록 후 진행자가 시작하면 5초 뒤 전투' +
+    openTunnel: internet && !process.env.PUBLIC_URL ? tunnel.open : null
+  };
+  for (;;) {
+    try {
+      game = await serve(options);
+      break;
+    } catch (error) {
+      if (!background || error.code !== 'EADDRINUSE') throw error;
+      // Do not take over another server or publish anything until both listeners are ours.
+      report('waiting-port');
+      await delay(10000);
+      if (stopping) process.exit(0);
+    }
+  }
+  if (adminCode) console.log('홈페이지 경기 관리',portalUrl+'/admin');
+  if (standby) console.log('홈페이지 연결 완료 후 경기 관리에서 최소 인원을 정하고 경기를 개설하세요.');
+  else if (fullRoster) console.log('150인 배틀로얄 · 150명 등록 후 진행자가 시작하면 5초 뒤 전투' +
     (internet ? '' : ' · 공용 브라우저에서 빈자리 봇 채우기 가능'));
-  console.log(game.url.startsWith('https:') ? '인터넷 참가 주소' : '이 PC에서만 사용할 수 있는 테스트 주소', game.url);
+  if (!standby) console.log(game.url.startsWith('https:') ? '인터넷 참가 주소' : '이 PC에서만 사용할 수 있는 테스트 주소', game.url);
   console.log('공용 화면  http://127.0.0.1:8788/  또는 Unity SampleScene 재생  ·  종료 Ctrl+C');
-  console.log('PC 브라우저 공용 화면에서 참가 명단을 확인하고 게임 시작을 누르세요.');
-  if (process.stdin.isTTY) {
-    console.log('경기 종료 후 새 QR을 발급하려면 이 창에서 N을 입력하고 Enter를 누르세요.');
+  console.log(adminCode ? '홈페이지 경기 관리에서 로그인 후 진행하세요. 공용 화면은 표시 전용입니다.' :
+    'PC 브라우저 공용 화면에서 참가 명단을 확인하고 게임 시작을 누르세요.');
+  if (!adminCode && process.stdin.isTTY) {
+    console.log('경기 종료 후 새 경기를 열려면 이 창에서 N을 입력하고 Enter를 누르세요.');
     commands = createInterface({input:process.stdin, terminal:false});
     commands.on('line', async line => {
       if (line.trim().toLowerCase() !== 'n') return;
