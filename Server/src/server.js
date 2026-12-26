@@ -6,6 +6,7 @@ import { WebSocket, WebSocketServer } from 'ws';
 import QRCode from 'qrcode';
 import { Match, RULES } from './match.js';
 import { Room } from './room.js';
+import '../public/frame.js';
 
 const pages = new Map([
   ['/phone', ['index.html', 'text/html']],
@@ -13,6 +14,7 @@ const pages = new Map([
   ['/sage.png', ['sage.png', 'image/png']],
   ['/attack.png', ['attack.png', 'image/png']],
   ['/app.js', ['app.js', 'text/javascript']],
+  ['/frame.js', ['frame.js', 'text/javascript']],
   ['/style.css', ['style.css', 'text/css']]
 ].map(([route, [file, mime]]) => [route, [readFileSync(new URL('../public/' + file, import.meta.url)), mime]]));
 
@@ -82,7 +84,7 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
     const entry = req.url === (screen ? '/' : path);
     let asset;
     if (entry) asset = pages.get(screen ? '/wall' : '/phone');
-    else if (req.url === '/style.css' || req.url === '/app.js' ||
+    else if (req.url === '/style.css' || req.url === '/app.js' || req.url === '/frame.js' ||
              req.url === '/sage.png' || req.url === '/attack.png') asset = pages.get(req.url);
     if (!qr || req.method !== 'GET' || !asset || req.headers.host !== expectedHost) {
       res.writeHead(404).end('This match is unavailable.');
@@ -168,7 +170,7 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
           if (request?.type === 'watch') {
             const accepted = match.watch(player || member, request);
             send(ws, {type:'watchAck', accepted});
-            send(ws, room.view(room.snapshot(performance.now()), member));
+            sendView(ws, room.snapshot(performance.now()));
             return;
           }
           const strategy = match.fullRoster ? loadout : player;
@@ -177,19 +179,36 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
         });
         send(ws, {type:'welcome', key, lobbyId, id:member.id, rules:RULES,
           nickname:member.nickname, victoryLine:member.victoryLine});
-        send(ws, room.view(room.snapshot(performance.now()), member));
+        sendView(ws, room.snapshot(performance.now()));
       });
     });
   }
   upgrade(phones, false);
   upgrade(display, true);
 
+  // Positions change every frame and travel as binary. Names are fixed for a round and sent once.
+  // Everything else is resent only when it differs.
+  function sendView(ws, state) {
+    if (ws.readyState !== WebSocket.OPEN) return;
+    const {tick, alive, zone, players, hits, targetNames, ...rest} = room.view(state, ws.member);
+    if (room.started && !ws.named) {
+      ws.named = true;
+      send(ws, {type:'names', names:Object.fromEntries(state.players.map(p => [p.id, p.nickname]))});
+    }
+    const info = JSON.stringify({...rest, type:'info'});
+    if (info !== ws.info) ws.send(info);
+    ws.info = info;
+    const self = {id:rest.selfId, seq:ws.member.player?.seq ?? 0};
+    ws.send(globalThis.battleFrame.encodeFrame({tick, alive, zone, players, hits}, self, RULES));
+  }
+
   function broadcast() {
     const state = room.snapshot(performance.now());
     for (const ws of sockets.clients) {
-      if (ws.bufferedAmount > 256 * 1024) { ws.terminate(); continue; }
+      // A slow link skips to the newest state. The heartbeat drops one that never recovers.
+      if (ws.bufferedAmount > 1024) continue;
       if (!ws.member) send(ws, state);
-      else if (connections.get(ws.member) === ws) send(ws, room.view(state, ws.member));
+      else if (connections.get(ws.member) === ws) sendView(ws, state);
     }
   }
 

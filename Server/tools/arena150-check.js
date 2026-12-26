@@ -59,7 +59,8 @@ async function run(game,browser) {
 
   async function connect(user) {
     const client = peer(url,user.cookie);
-    client.ws.on('message', raw => {
+    client.ws.on('message', (raw, binary) => {
+      if (binary) return;
       const msg = JSON.parse(raw);
       if (msg.type==='ack' && msg.status==='applied') ackCount++;
     });

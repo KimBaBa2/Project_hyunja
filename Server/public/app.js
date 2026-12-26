@@ -18,7 +18,9 @@ let animation = 0;
 const pending = new Map();
 const augments = new Map();
 let choosing = false, canAugment = false, allowBots = false;
-let ws, rules, me, roomKey, frame, seq = 0, confirmed = 0, active = false;
+// Where each fighter was drawn when the newest state arrived, to glide from there.
+let glide = new Map(), arrived = 0;
+let ws, rules, me, roomKey, info, nicknames = {}, frame, seq = 0, confirmed = 0, active = false;
 let reconnect, attempt = 0, lastUpdate, stopped = false;
 let sent = 0, fast = 0, lastInput = 0;
 
@@ -203,19 +205,21 @@ function drawSlashes(ox, oy, scale, radius) {
     ctx.drawImage(attack, index*cell, 0, cell, cell, -size/2, -size/2, size, size);
     ctx.restore();
   }
-  if (slashes.length && !animation) {
-    animation = requestAnimationFrame(() => {
-      animation = 0;
-      draw();
-    });
-  }
+}
+
+// States arrive every 100 ms. Cover that gap instead of jumping, the camera included.
+function position(p) {
+  const from = glide.get(p.id);
+  const left = from ? Math.max(0, 1 - (performance.now() - arrived) / 100) : 0;
+  return {x:p.x + (from?.x - p.x || 0) * left, y:p.y + (from?.y - p.y || 0) * left};
 }
 
 function draw() {
   if (!frame || frame.phase === 'waiting' || frame.phase === 'countdown') return;
   const w = canvas.clientWidth, h = canvas.clientHeight;
   const focusId = frame.watching || me;
-  const focus = wall ? null : frame.players.find(p => p.id === focusId);
+  const world = new Map(frame.players.map(p => [p.id, position(p)]));
+  const focus = wall ? null : world.get(focusId);
   if (!wall && !focus) {
     ctx.clearRect(0,0,w,h);
     return;
@@ -223,7 +227,7 @@ function draw() {
   // Tighten the phone view in a duel without dropping the other player's marker.
   const nearest = wall ? 0 : Math.min(rules.sight, ...frame.players
     .filter(p => p.id !== focusId && p.hp)
-    .map(p => Math.hypot(p.x - focus.x, p.y - focus.y)));
+    .map(p => Math.hypot(world.get(p.id).x - focus.x, world.get(p.id).y - focus.y)));
   const extent = Math.max(115, nearest + 12);
   const scale = wall ? Math.min((w - 70) / rules.width, (h - 100) / rules.height) :
     Math.max(0.2, Math.min(w - 52, h - 148) / (extent * 2));
@@ -266,10 +270,10 @@ function draw() {
     ctx.stroke();
   }
   ctx.restore();
-  const positions = new Map(frame.players.map(p => [p.id, {x:ox + p.x*scale, y:oy + p.y*scale}]));
+  const positions = new Map([...world].map(([id, p]) => [id, {x:ox + p.x*scale, y:oy + p.y*scale}]));
   const crowded = frame.players.filter(p => p.hp).length > (wall ? 16 : 6);
   const r = crowded ? 10 : wall ? Math.min(20,Math.max(12,scale * 23)) : Math.min(18, Math.max(10, scale * 18));
-  if (focus && focus.hp) {
+  if (focus && frame.players.find(p => p.id === focusId).hp) {
     ctx.beginPath();
     ctx.arc(w/2, h/2, rules.reach * scale, 0, Math.PI * 2);
     ctx.setLineDash([4,5]);
@@ -322,6 +326,13 @@ function draw() {
     }
   }
   ctx.restore();
+  const moving = frame.players.some(p => world.get(p.id).x !== p.x || world.get(p.id).y !== p.y);
+  if ((moving || slashes.length) && !animation) {
+    animation = requestAnimationFrame(() => {
+      animation = 0;
+      draw();
+    });
+  }
 }
 
 new ResizeObserver(() => {
@@ -485,6 +496,9 @@ function showRecord(state, previous) {
 function update(state) {
   updateSlashes(state);
   const previous = frame;
+  // A new spectator target is a camera cut, not a movement.
+  glide = new Map(previous && previous.watching === state.watching ? previous.players.map(p => [p.id, position(p)]) : []);
+  arrived = performance.now();
   frame = state;
   const lobby = state.phase === 'waiting' || state.phase === 'countdown';
   $('lobby').hidden = !lobby;
@@ -554,10 +568,15 @@ function connect() {
   const endpoint = new URL(wall ? '/screen' : location.pathname + '/play', location.href);
   endpoint.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
   const socket = ws = new WebSocket(endpoint);
+  socket.binaryType = 'arraybuffer';
   lastUpdate = Date.now();
   socket.onmessage = event => {
     if (socket !== ws) return;
     lastUpdate = Date.now();
+    if (typeof event.data !== 'string') {
+      update(decodeFrame(event.data, rules, info, nicknames));
+      return;
+    }
     const msg = JSON.parse(event.data);
     if (msg.type === 'welcome') {
       rules = msg.rules;
@@ -596,6 +615,8 @@ function connect() {
         saved(msg.status === 'full' ? '정원이 찼습니다. 이번 경기는 관전할 수 있어요.' : '입력이 마감됐습니다.');
       }
     } else if (msg.type === 'state') update(msg);
+    else if (msg.type === 'info') info = msg;
+    else if (msg.type === 'names') nicknames = msg.names;
     else if (msg.type === 'augmentAck' && canAugment) {
       choosing = false;
       showAugment(msg.augment);
