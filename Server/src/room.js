@@ -1,3 +1,4 @@
+import { choices } from './cards.js';
 import { RULES, nearby } from './match.js';
 
 const countdownMs = RULES.countdownSeconds * 1000;
@@ -12,6 +13,7 @@ export class Room {
   members = new Map();
   deadline = null;
   selectionEnd = null;
+  round = 0;
   notice = '';
   nextId = 1;
   fillBots = false;
@@ -68,15 +70,25 @@ export class Room {
 
   pick(member, request, now) {
     if (!member.player || this.selectionEnd === null || now >= this.selectionEnd) return 'invalid';
-    return this.match.augment(member.player, request);
+    const p = member.player;
+    if (!this.round) return this.match.augment(p,request);
+    if(request?.type!=='card' || request.round!==this.round ||
+      !choices(p,this.round).some(c=>c.id===request.choice)) return 'invalid';
+    if(p.cards.length===this.round) return p.cards.at(-1)===request.choice?'duplicate':'locked';
+    p.cards.push(request.choice);
+    return 'applied';
   }
 
   step(now) {
     // Keep broadcasting the room clock without advancing a single combat timer.
     if (this.selectionEnd !== null) {
-      if (now >= this.selectionEnd) {
-        this.match.assignSects();
-        this.selectionEnd = null;
+      while (this.selectionEnd!==null && now >= this.selectionEnd) {
+        if(!this.round) this.match.assignSects();
+        else for(const p of this.match.players){
+          if(p.cards.length<this.round) p.cards.push(choices(p,this.round)[Math.floor(Math.random()*3)].id);
+        }
+        this.round++;
+        this.selectionEnd = this.round===RULES.selectionRounds ? null : this.selectionEnd + RULES.selectionSeconds*1000;
       }
       return;
     }
@@ -117,6 +129,8 @@ export class Room {
     }
     if (this.selectionEnd !== null) {
       state.phase = 'selection';
+      state.round = this.round;
+      state.picked = this.match.players.filter(p=>this.round?p.cards.length===this.round:p.augment).length;
       state.remaining = Math.max(0, Math.ceil((this.selectionEnd - now) / 1000));
     }
     state.canJoin = this.waiting && !full;
@@ -129,6 +143,7 @@ export class Room {
       selfId:member.id, loadout:member.nickname ? member.loadout : null,
       registered:!!member.nickname, watching:0, record:null};
     const self = member.player || member;
-    return {...nearby(shared, self), selfId:member.player?.id || 0};
+    return {...nearby(shared, self), cards:self.cards,
+      options:member.player && state.round ? choices(self,state.round):undefined, selfId:member.player?.id || 0};
   }
 }

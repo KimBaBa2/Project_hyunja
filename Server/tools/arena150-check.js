@@ -131,10 +131,10 @@ async function run(game,browser) {
   assert.equal((await extra.send({type:'choose',mode:'guard',seq:1})).status,'invalid');
   console.log('150 registered, 151st spectating, countdown',countdownMs,'ms');
 
-  const started = await wall.until(m=>m.phase==='battle',12000);
+  const started = await wall.until(m=>m.phase==='battle',72000);
   const battleStart = elapsed();
   const selectionMs = battleStart-selectionStart;
-  assert.ok(selectionMs>=9800 && selectionMs<11500);
+  assert.ok(selectionMs>=69800 && selectionMs<71500);
   assert.ok(started.players.every(p=>p.augment));
   async function touch(p) {
     const times=[];
@@ -275,7 +275,7 @@ async function run(game,browser) {
   await display.waitForFunction(()=>frame?.phase==='countdown' && frame.bots===148);
   await a.waitForFunction(()=>frame?.phase==='countdown' && frame.count===150);
   await capture(display,'local-demo');
-  await display.waitForFunction(()=>frame?.phase==='battle' && frame.players.length===150,undefined,{timeout:18000});
+  await display.waitForFunction(()=>frame?.phase==='battle' && frame.players.length===150,undefined,{timeout:79000});
   assert.equal(await display.evaluate(()=>frame.players.filter(p=>p.bot && p.augment).length),148);
   assert.deepEqual(errors,[]);
   delays.sort((x,y)=>x-y);

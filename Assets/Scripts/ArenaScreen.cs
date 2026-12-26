@@ -77,7 +77,7 @@ namespace Hyunja
     {
         public int tick = 0, count = 0, alive = 0;
         public int required = 0, bots = 0;
-        public int remaining = 0, entering = 0, spectators = 0;
+        public int round = 0, picked = 0, remaining = 0, entering = 0, spectators = 0;
         public LobbyMember[] roster = Array.Empty<LobbyMember>();
         public string notice = "";
         public bool canJoin = false;
@@ -679,7 +679,7 @@ namespace Hyunja
             string detail = state.bots > 0 ? $"봇 {state.bots}명 포함" : "연결됨";
             Label(875, 63, 520, $"{count}    ·    {detail}", 24, Mint, TextAnchor.MiddleRight);
             Box(44, 150, 1008, 700, Panel);
-            Label(67, 162, 440, state.phase == "selection" ? $"문파 선택 · {state.remaining}초 후 전투 시작" : $"진행 {state.tick * room.rules.tickMs / 1000}초", 17, Dim);
+            Label(67, 162, 440, state.phase == "selection" ? (state.round == 0 ? "문파 선택" : $"카드 선택 {state.round}/6") + $" · {state.remaining}초" : $"진행 {state.tick * room.rules.tickMs / 1000}초", 17, Dim);
             Label(824, 162, 70, "공격", 17, Red);
             Label(900, 162, 70, "수비", 17, Mint);
             Label(976, 162, 70, "회피", 17, Blue);
@@ -755,7 +755,7 @@ namespace Hyunja
                 else
                     FighterLabel(p, x, y, mode, color);
             }
-            Label(520, 162, 240, state.phase == "selection" ? $"문파 확정 {augmented}명" : $"문파 {augmented}명", 17, Gold);
+            Label(520, 162, 240, state.phase == "selection" ? $"선택 확정 {state.picked}명" : $"문파 {augmented}명", 17, Gold);
             if (state.phase == "finished") DrawResult();
             DrawInvite();
             Box(1076, 652, 320, 198, Panel);

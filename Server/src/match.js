@@ -8,7 +8,7 @@ import { Hazards, applyHazardPushes, inSight } from './hazards.js';
 
 // Distances are in world units. All simulation time is counted in server ticks.
 export const RULES = Object.freeze({
-  width: arenaWidth, height: arenaHeight, sight: 300, capacity: 150, countdownSeconds: 5, selectionSeconds: 10, nearbyEnemies: 12, augments,
+  width: arenaWidth, height: arenaHeight, sight: 300, capacity: 150, countdownSeconds: 5, selectionRounds: 7, selectionSeconds: 10, nearbyEnemies: 12, augments,
   nameLimit: 12, lineLimit: 60,
   maxHp: 300, tickMs, speed: 5, reach:sword.reach, halfArc:sword.halfArc, windup:sword.windup,
   evadeSeconds: 3, evadeCooldownSeconds: 10
@@ -50,7 +50,7 @@ export class Match {
     const index = this.players.length;
     const [x,y] = spawn(index,this.fullRoster,RULES.capacity);
     const player = {
-      id: id ?? index + 1, nickname, victoryLine, hp: RULES.maxHp, mode: 'attack', augment: '', seq: 0, online: true,
+      id: id ?? index + 1, nickname, victoryLine, hp: RULES.maxHp, mode: 'attack', augment: '', cards:[], seq: 0, online: true,
       x, y,
       target:null, turn:1, windup:null, swing:null, punch:null, thrust:null, poison:new Map(), sprayUntil:0, remainder:0,
       walkTicks: 0, ready: 0, watching: 0,

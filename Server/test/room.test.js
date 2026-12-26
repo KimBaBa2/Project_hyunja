@@ -63,7 +63,7 @@ test('a confirmed phone keeps its fighter offline and can reclaim it only with i
   room.start(0);
   room.step(5000);
   room.step(15000);
-  room.step(15050);
+  room.step(75000); room.step(75050);
   assert.equal(original.player.online,false);
   assert.ok(original.player.x > 390);
   const other = room.enter('otherPhone');
@@ -117,7 +117,7 @@ for (const [hp,reason,line] of [[12,'survivor','최후의 현자'],[4,'health','
     match.players[1].hp=3;
     for (const p of match.players) Object.assign(p,{x:480,ready:0,augment:'hwasan'});
     room.step(15000);
-    room.step(15050);
+    room.step(75000); room.step(75050);
     room.step(15100);
     assert.equal(match.hits.length,0);
     room.step(15150);

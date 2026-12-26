@@ -78,6 +78,40 @@ function setupAugments() {
   }));
 }
 
+function cardPicker(state,previous) {
+  const round=state.round;
+  const done=state.cards.length===round;
+  const title=round===6?'필살기':round+'회차 증강';
+  if(previous?.round!==round){
+    choosing=false;
+    $('picker').close();
+    label('pickerTitle',title+' 선택');
+    label('pickerHint','10초 뒤 무작위로 한 장이 확정됩니다.');
+    $('picker').querySelector('.eyebrow').textContent=round+' / 6';
+    $('choices').replaceChildren(...state.options.map(c=>{
+      const button=document.createElement('button');
+      button.dataset.choice=c.id;
+      const desc=document.createElement('small');
+      desc.textContent=c.effect+(c.synergy?.length?' · 추천 조합 '+c.synergy.join(', '):'');
+      button.append(c.name,desc);
+      button.onclick=()=>{
+        if(choosing || !canAugment || frame.round!==round || ws.readyState!==1)return;
+        choosing=true;
+        ws.send(JSON.stringify({type:'card',round,choice:c.id}));
+      };
+      return button;
+    }));
+    if(!done) $('picker').showModal();
+  }
+  if(done) $('picker').close();
+  label('current',done?'선택 완료':title+' 선택 중');
+  label('pickerTime',state.remaining+'초');
+  $('pickProgress').value=state.remaining;
+  $('augment').disabled=done;
+  label('augmentName',done?state.options.find(c=>c.id===state.cards.at(-1)).name:title);
+  label('augmentEffect',done?'확정':'선택 열기');
+}
+
 function showAugment(id) {
   const selected = augments.get(id);
   if (selected && $('picker').open) $('picker').close();
@@ -906,7 +940,7 @@ function update(state) {
   const focus = wall ? null : state.players.find(p => p.id === id);
   const count = wall ? state.players.filter(p => p.hp && p.augment).length : 0;
   const selecting = state.phase === 'selection';
-  label('tick', selecting ? (wall ? '문파 확정 ' + count + '명' : '전투 준비') + ' · ' + state.remaining + '초' : '진행 ' + Math.floor(state.tick * rules.tickMs / 1000) + '초' +
+  label('tick', selecting ? (state.round ? state.round+'/6회 · 확정 '+state.picked+'명' : wall ? '문파 확정 ' + count + '명' : '전투 준비') + ' · ' + state.remaining + '초' : '진행 ' + Math.floor(state.tick * rules.tickMs / 1000) + '초' +
     (count ? ' · 문파 ' + count + '명' : ''));
   label('count', '생존 ' + state.alive + ' / ' + state.count + '명');
   label('notice', !wall && !state.watching && !state.result ?
@@ -931,6 +965,12 @@ function update(state) {
       if (active || canAugment) enable(false);
       showRecord(state, previous);
     } else {
+      if(selecting && state.round){
+        enable(false,state.cards.length<state.round);
+        cardPicker(state,previous);
+        draw();
+        return;
+      }
       enable(!selecting, selecting && !selected);
       setMode(focus);
       showAugment(focus.augment);
@@ -1001,6 +1041,7 @@ function connect() {
     } else if (msg.type === 'state') update(msg);
     else if (msg.type === 'info') info = msg;
     else if (msg.type === 'names') nicknames = msg.names;
+    else if(msg.type==='cardAck') choosing=false;
     else if (msg.type === 'augmentAck' && canAugment) {
       choosing = false;
       showAugment(msg.augment);
