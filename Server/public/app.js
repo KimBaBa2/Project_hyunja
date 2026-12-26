@@ -115,7 +115,7 @@ function cardPicker(state,previous) {
         opening.textContent='공격 전환 · '+c.opening;
         button.append(c.name,opening);
       }
-      desc.textContent=(c.opening?'지속 효과 · '+c.effect.split('. ').slice(1).join('. '):c.effect)+(c.synergy?.length?' · 추천 조합 '+c.synergy.join(', '):'');
+      desc.textContent=(c.opening?'지속 효과 · ':'')+c.effect+(c.synergy?.length?' · 추천 조합 '+c.synergy.join(', '):'');
       if(!c.opening)button.append(c.name);
       button.append(desc);
       button.onclick=()=>{
