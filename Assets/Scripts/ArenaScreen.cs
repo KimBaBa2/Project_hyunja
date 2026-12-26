@@ -108,6 +108,8 @@ namespace Hyunja
         Welcome room;
         BattleState state;
         Texture2D qr, sage, sorim, hair2, hwasan, hwasanHair1, hwasanHair2, hwasanHair3, attack, dustSheet, thrust, background;
+        Texture2D skillFist, skillGold, skillMint, skillWall, skillFan, skillRain;
+        readonly Dictionary<int, Hazard> flurries = new();
         const float DustSeconds = 0.3f;
         readonly List<(Vector2 center, double start)> dust = new();
         AugmentOption fist;
@@ -163,6 +165,12 @@ namespace Hyunja
             attack = LoadSheet("Attack.png");
             dustSheet = LoadSheet("FootDust.png");
             thrust = LoadSheet("Thrust.png");
+            skillFist = LoadSheet("SkillFist.png");
+            skillGold = LoadSheet("SkillGold.png");
+            skillMint = LoadSheet("SkillMint.png");
+            skillWall = LoadSheet("SkillWall.png");
+            skillFan = LoadSheet("SkillFan.png");
+            skillRain = LoadSheet("SkillRain.png");
             feed = new ArenaFeed(new Uri("ws://127.0.0.1:8788/screen"));
             font = Font.CreateDynamicFontFromOSFont(new[] {"Malgun Gothic", "Apple SD Gothic Neo", "Arial"}, 20);
         }
@@ -183,6 +191,13 @@ namespace Hyunja
             if (dustSheet) Destroy(dustSheet);
             dust.Clear();
             if (thrust) Destroy(thrust);
+            if (skillFist) Destroy(skillFist);
+            if (skillGold) Destroy(skillGold);
+            if (skillMint) Destroy(skillMint);
+            if (skillWall) Destroy(skillWall);
+            if (skillFan) Destroy(skillFan);
+            if (skillRain) Destroy(skillRain);
+            flurries.Clear();
             slashes.Clear();
             impacts.Clear();
             fighters.Clear();
@@ -299,10 +314,89 @@ namespace Hyunja
         Vector2 ScreenPoint(float x, float y) => new Vector2(68, 215) + ArenaPoint(x, y);
         Vector2 Origin(Swing s) => ArenaPoint(s.x, s.y);
 
+        // Sheets are shared with the canvas client. Anchor at the graph's feet or shoulder,
+        // and select a frame directly from the server clock so reconnects cannot retrigger it.
+        static void SkillFrame(Texture2D sheet, int columns, int rows, int index, Vector2 center,
+            float width, float pivotX, float pivotY, float angle, float opacity)
+        {
+            if (index < 0 || index >= columns * rows) return;
+            var saved = GUI.matrix;
+            if (angle != 0) GUIUtility.RotateAroundPivot(angle, center);
+            float height = width * sheet.height * columns / (sheet.width * rows);
+            var rect = new Rect(center.x - width * pivotX, center.y - height * pivotY, width, height);
+            var uv = new Rect(index % columns / (float)columns, (rows - 1 - index / columns) / (float)rows,
+                1f / columns, 1f / rows);
+            GUI.color = new Color(1, 1, 1, opacity);
+            GUI.DrawTextureWithTexCoords(rect, sheet, uv);
+            GUI.color = Color.white;
+            GUI.matrix = saved;
+        }
+
+        void DrawSkills(bool crowded)
+        {
+            flurries.Clear();
+            float elapsed = (float)(Time.unscaledTimeAsDouble - receivedAt);
+            float opacity = crowded ? .46f : .88f;
+            GUI.BeginGroup(new Rect(68, 215, 960, 600));
+            if (state.walls != null) foreach (var wall in state.walls)
+            {
+                int index = state.tick - (wall.until - 60) + (int)(elapsed * 1000 / room.rules.tickMs);
+                SkillFrame(skillWall, 10, 6, index, ArenaPoint(wall.x, wall.y), 72 * ArenaScale / .29f, .5f, 1 - 32f/84, 0, opacity);
+            }
+            if (state.cues != null) foreach (var cue in state.cues)
+            {
+                float t = (state.tick - cue.start) * room.rules.tickMs / 1000f + elapsed;
+                var at = ArenaPoint(cue.x, cue.y);
+                var center = fighters.TryGetValue(cue.owner, out var owner) ? Position(owner) : at;
+                switch (cue.kind)
+                {
+                    case "SU1":
+                        flurries[cue.owner] = cue;
+                        if (t >= 2.5f && t < 3)
+                            SkillFrame(skillFist, 12, 10, Mathf.Min(89, (int)(t * 30)), center, 240 * ArenaScale, .25f, .5f, cue.angle, opacity);
+                        break;
+                    case "SU1Finish":
+                        flurries[cue.owner] = cue;
+                        if (t < .7f)
+                            SkillFrame(skillFist, 12, 10, 90 + (int)(t * 30), at, 240 * ArenaScale, .25f, .5f, cue.angle, opacity);
+                        break;
+                    case "SU2":
+                    case "TU2":
+                        bool gold = cue.kind == "SU2";
+                        int radius = crowded ? 10 : 19;
+                        if (owner != null && owner.hp > 0 && t < (gold ? 6 : 3))
+                            SkillFrame(gold ? skillGold : skillMint, 12, gold ? 8 : 4, (int)(t * 16),
+                                center + Vector2.up * radius, radius * 4, .5f, 53f/60, 0, .95f);
+                        break;
+                    case "TU1":
+                        if (t < 1.2f) SkillFrame(skillFan, 8, 6, (int)(t * 24), center, 360 * ArenaScale, .5f, .68f, 0, opacity);
+                        break;
+                    case "TU3":
+                        if (t < .6f) SkillFrame(skillRain, 8, 8, (int)(t * 25), center, 360 * ArenaScale, .5f, .68f, 0, opacity);
+                        break;
+                    case "TU3Burst":
+                        if (t < 1.95f) SkillFrame(skillRain, 8, 8, 15 + (int)(t * 24), at, 360 * ArenaScale, .5f, .68f, 0, opacity);
+                        break;
+                }
+            }
+            GUI.EndGroup();
+        }
+
         // The supplied graph faces left. Cell coordinates are measured from its right edge.
         void DrawThrust(Swing swing, float age, bool crowded)
         {
             if (fist == null || age <= 0 || age >= fist.travel + fist.fade) return;
+            flurries.TryGetValue(swing.from, out var cue);
+            // A pre-finish swing may still be present for eight ticks after release.
+            if (cue?.kind == "SU1Finish" && swing.tick < cue.start) return;
+            if (cue?.kind == "SU1" && swing.tick >= cue.start)
+            {
+                float t = (swing.tick - cue.start + age) * room.rules.tickMs / 1000f;
+                if (t < 2.5f)
+                    SkillFrame(skillFist, 12, 10, (int)(t * 30), Origin(swing), (swing.reach > 0 ? swing.reach : 108) * ArenaScale / .44f,
+                        .25f, .5f, swing.angle, crowded ? .65f : 1);
+                return;
+            }
             float progress = Mathf.Min(1f, age / fist.travel);
             int index = Mathf.Max(0, (int)((age - fist.travel) * 16 / fist.fade));
             var origin = Origin(swing);
@@ -711,6 +805,7 @@ namespace Hyunja
             GUI.color = Color.white;
 
             bool crowded = CompactLabels();
+            DrawSkills(crowded);
             if (state.alive <= 16 && state.hazards != null)
             {
                 foreach (var hazard in state.hazards)
@@ -724,6 +819,15 @@ namespace Hyunja
                     Label(388, 217, 320, $"{title}  ·  {seconds:0.0}초", 16, rocks ? Red : Gold, TextAnchor.MiddleCenter);
                     break;
                 }
+            }
+            // Retain range boundaries without covering the arena in overlapping rings.
+            bool denseSkills = crowded && (state.cues?.Length ?? 0) + (state.walls?.Length ?? 0) > 8;
+            var rangeColor = Gold;
+            var wallColor = Gold;
+            if (denseSkills)
+            {
+                rangeColor.a = .2f;
+                wallColor.a = .35f;
             }
             if (state.cues != null) foreach (var cue in state.cues)
             {
@@ -744,17 +848,17 @@ namespace Hyunja
                         Box(center.x-24*ArenaScale, center.y-1,48*ArenaScale,2,Gold);
                     }
                 }
-                else if (cue.kind != "SU3")
+                else if (cue.kind is "TU1" or "TU2" or "TU3" or "HU3")
                 {
                     if (fighters.TryGetValue(cue.owner, out var caster))
                         center = ScreenPoint(caster.x, caster.y);
-                    float radius = cue.kind == "TU2" ? 172.8f : cue.kind == "TU1" || cue.kind == "TU3" ? 144 : cue.kind == "HU3" ? 108 : 22;
-                    Disc(center,radius*ArenaScale,Gold,2);
+                    float radius = cue.kind == "TU2" ? 172.8f : cue.kind == "HU3" ? 108 : 144;
+                    Disc(center,radius*ArenaScale,cue.kind == "HU3" ? Gold : rangeColor,2);
                 }
                 GUI.matrix = saved;
             }
             if (state.walls != null) foreach (var w in state.walls)
-                Disc(ScreenPoint(w.x, w.y),72*ArenaScale,Gold,3);
+                Disc(ScreenPoint(w.x, w.y),72*ArenaScale,wallColor,3);
             if (state.images != null) foreach (var w in state.images)
                 Disc(ScreenPoint(w.x, w.y),12*ArenaScale,Red,3);
             DrawAttackAreas(crowded);

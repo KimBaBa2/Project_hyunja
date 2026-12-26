@@ -10,7 +10,9 @@ import { cards } from './cards.js';
 import { Room } from './room.js';
 import '../public/frame.js';
 
+const skillSheets = ['Fist','Gold','Mint','Wall','Rain','Fan'].map(name=>'/Skill'+name+'.png');
 const pages = new Map([
+  ...skillSheets.map(file=>[file,[file.slice(1),'image/png']]),
   ['/phone', ['index.html', 'text/html']],
   ['/wall', ['screen.html', 'text/html']],
   ['/BG.webp', ['BG.webp', 'image/webp']],

@@ -103,7 +103,7 @@ test('card ranges, shields, ultimates, walls and afterimages travel in the binar
         local.players.map(({seq,nickname,bot,...p})=>shape(p)));
       assert.deepEqual(view.swings.map(({angle,...s})=>s),local.swings.map(({angle,...s})=>shape(s)));
       assert.deepEqual(view.cues,local.cues.map(({until,...c})=>({...c,...spot(c),angle:round(c.angle,100)})));
-      assert.deepEqual([view.walls,view.images],[local.walls.map(spot),local.images.map(spot)]);
+      assert.deepEqual([view.walls,view.images],[local.walls.map(w=>({...spot(w),until:w.until})),local.images.map(spot)]);
       for (const c of view.cues) seen.add(c.kind);
       if (view.walls.length) seen.add('wall');
       if (view.images.length) seen.add('image');
@@ -111,7 +111,27 @@ test('card ranges, shields, ultimates, walls and afterimages travel in the binar
       if (view.players.some(p=>p.hidden)) seen.add('hidden');
     }
   }
-  assert.deepEqual([...seen].sort(),['HU1','HU2','HU3','SU1','SU2','TU1','TU2','TU3','hidden','image','shield','wall']);
+  assert.deepEqual([...seen].sort(),['HU1','HU2','HU3','SU1','SU1Finish','SU2','TU1','TU2','TU3','TU3Burst','hidden','image','shield','wall']);
+});
+
+test('walls retain 1..60 ticks alongside images, and a finishing cue can reach an observer outside the actor list',()=>{
+  const m=new Match();
+  const a=m.join(),b=m.join();
+  Object.assign(a,{x:220,y:300});
+  Object.assign(b,{x:600,y:300});
+  const state={...m.snapshot(),tick:200,walls:[{x:RULES.width,y:RULES.height,until:260},{x:0,y:0,until:201}],
+    images:[{x:RULES.width,y:1}],cues:[{kind:'SU1Finish',owner:b.id,start:197,x:600,y:300,angle:-180,target:0}]};
+  const view=nearby(state,{watching:a.id});
+  assert.deepEqual(view.players.map(p=>p.id),[a.id]);
+  assert.deepEqual(view.cues,state.cues);
+  const data=encodeFrame(view,a,RULES);
+  const result=decodeFrame(data,RULES,{}, {});
+  assert.equal(data.byteLength,19+16+12+3*4);
+  assert.deepEqual(result.cues,state.cues);
+  assert.deepEqual(result.walls,state.walls);
+  assert.deepEqual(result.images,state.images);
+  state.cues[0].x=800;
+  assert.deepEqual(nearby(state,a).cues,[]);
 });
 
 test('unchanged details are not resent, and a slow phone skips to the newest state without a disconnect', async t => {
