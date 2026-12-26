@@ -536,6 +536,8 @@ const skills = {
   ink:skillSheet('InkSlash',192,96,8),
   plum:skillSheet('PlumSeal',128,128,6),
   blink:skillSheet('PlumBlink',176,176,6),
+  qiGuard:skillSheet('QiGuard',100,100,27),
+  qiGuardHit:skillSheet('QiGuardHit',108,108,8),
   veilBack:skillSheet('VeilBack',96,96,16),
   veilFront:skillSheet('VeilFront',96,96,16),
   forceStack:skillSheet('ForceStack',110,110,10),
@@ -549,7 +551,7 @@ const skills = {
   rain:skillSheet('Rain',160,160,8)
 };
 const flurries = new Map();
-const veils = new Map(), parries = new Map();
+const veils = new Map(), qiGuards = new Map(), guardHits = new Map();
 const skillRanges = {TU1:144,TU2:172.8,TU3:144,HU3:108};
 
 function skillFrame(sheet, index, x, y, size, pivotX, pivotY, angle, opacity, mirror=false) {
@@ -580,14 +582,28 @@ function drawForceCombos(markers,ox,oy,scale,r,now,crowded) {
   }
 }
 
-function forceGap(p) {
-  return p.force || forceCombos.has(p.id) ? 16 : 0;
+function drawGuardHits(id,x,y,r,tick) {
+  const blocks = guardHits.get(id);
+  if (!blocks) return;
+  for (const c of blocks) {
+    const i = Math.floor((tick-c.start)*rules.tickMs*.03);
+    if (i<0 || i>=24) continue;
+    // Both hits face left. The guard uses a body pivot, the parry meets the veil's edge.
+    if (c.kind==='H12Hit')
+      skillFrame(skills.qiGuardHit,c.guards ? i : 24+i,x,y,5.4*r,.5,.5,c.angle+180,1);
+    else skillFrame(skills.parry,i,x,y,2.4*r,1.05,.5,c.angle+180,.98);
+  }
+}
+
+function effectGap(p) {
+  return p.force || forceCombos.has(p.id) || qiGuards.has(p.id) ? 16 : 0;
 }
 
 function drawSkills(positions,ox,oy,scale,r,crowded,now) {
   flurries.clear();
   veils.clear();
-  parries.clear();
+  qiGuards.clear();
+  guardHits.clear();
   const tick = frame.tick + (now-tickArrived)/rules.tickMs;
   const alpha = crowded ? 0.46 : 0.88;
   for (const c of inkSlashes.values()) {
@@ -608,9 +624,16 @@ function drawSkills(positions,ox,oy,scale,r,crowded,now) {
       if (i>=0 && i<64) veils.set(c.owner,i + (c.guards && i<40 ? 64+40*(c.guards-1) : 0));
       continue;
     }
-    if (c.kind==='H07Parry') {
-      if (!parries.has(c.owner)) parries.set(c.owner,[]);
-      parries.get(c.owner).push(c);
+    if (c.kind==='H12') {
+      // Each blossom count has the same 86-frame timeline, including the petal fade.
+      const i = Math.floor(t*30);
+      if (i>=0 && i<86) qiGuards.set(c.owner,(c.guards-1)*86+i);
+      continue;
+    }
+    if (c.kind==='H07Parry' || c.kind==='H12Hit') {
+      if (c.kind==='H12Hit' && !c.guards && t<.8) qiGuards.set(c.owner,null);
+      if (!guardHits.has(c.owner)) guardHits.set(c.owner,[]);
+      guardHits.get(c.owner).push(c);
       continue;
     }
     const x = ox+c.x*scale, y = oy+c.y*scale;
@@ -780,7 +803,7 @@ function phoneLabels(players, positions, focusId, r, w, h, top, focusColor) {
     ctx.font = font;
     const number = '#' + p.id;
     let text = p.nickname || number;
-    let cy = Math.max(top+10, y-r-forceGap(p)-(primary ? 32 : 22));
+    let cy = Math.max(top+10, y-r-effectGap(p)-(primary ? 32 : 22));
     const bounds = () => {
       const half = Math.min(w/2-4, ctx.measureText(text).width/2+5);
       const cx = Math.max(half+3, Math.min(w-half-3, x));
@@ -1024,7 +1047,7 @@ function crowdMarkers(players, positions, focusId, w, h, top, focusColor, hideDe
 
 function drawMarker(p, mark, color, r) {
   const {x,name,half}=mark;
-  const y=mark.y-forceGap(p);
+  const y=mark.y-effectGap(p);
   if (wall) {
     const width = mark.box.half*2-4;
     const title = p.nickname && width>=60 ? p.nickname+' #'+p.id : '#'+p.id;
@@ -1045,7 +1068,7 @@ function drawMarker(p, mark, color, r) {
     ctx.fillRect(x+8,mark.y-13,4,4);
   }
   const bar=primary ? 32 : 22;
-  const barY=primary ? mark.y+r+1 : y-20;
+  const barY=primary ? mark.y+r+1+(qiGuards.has(p.id) ? 14 : 0) : y-20;
   ctx.fillStyle='#081324ee';
   const labelY=primary ? y-r-17 : y-25;
   const radius=half || 12;
@@ -1223,8 +1246,13 @@ function draw() {
   for (const p of wall ? players : players.reverse()) {
     const hit = impacts.get(p.id);
     const impact = hit && impactPose(hit,now);
-    if (!p.hp && p.id !== focusId && !impact) continue;
     const mark = markers?.get(p.id);
+    if (!p.hp && ((p.id !== focusId && !impact) || (markers && !mark))) {
+      // A lethal overflow can break the ring after the fighter's marker disappears.
+      const at = mark || positions.get(p.id);
+      drawGuardHits(p.id,at.x,at.y,r,tick);
+      continue;
+    }
     if (markers && !mark) continue;
     const {x,y} = mark || positions.get(p.id);
     if (!wall && (x < -r || x > w+r || y < top-r || y > h-46+r)) continue;
@@ -1254,6 +1282,8 @@ function draw() {
       ctx.beginPath(); ctx.arc(x,y,r,0,2*Math.PI); ctx.fillStyle = impact?.flash === 1 ? '#8de5ff' : impact?.flash ? '#fff' : color; ctx.fill();
     }
     ctx.restore();
+    const ring = qiGuards.get(p.id);
+    if (ring!=null) skillFrame(skills.qiGuard,ring,x,y,5*r,.5,.5,0,1);
     if (veil!=null) skillFrame(skills.veilFront,veil,x,y,4.4*r,.5,.5,0,.95);
     if (p.force) {
       const starts = forceMarks.get(p.id);
@@ -1263,12 +1293,7 @@ function draw() {
         skillFrame(skills.forceStack,20*i+Math.min(19,age),x,y,4.4*r,.5,.5,0,1,flip);
       }
     }
-    const blocks = parries.get(p.id);
-    if (blocks) for (const c of blocks) {
-      // The captured burst faces left. Anchor its clash on the incoming side of the veil.
-      const i = Math.floor((tick-c.start)*rules.tickMs*.03);
-      skillFrame(skills.parry,i,x,y,2.4*r,1.05,.5,c.angle+180,.98);
-    }
+    drawGuardHits(p.id,x,y,r,tick);
     if (p.stunUntil>frame.tick) {
       // Every tag drawn after this ring still needs the dark outline.
       ctx.save();
@@ -1279,7 +1304,7 @@ function draw() {
       ctx.stroke();
       ctx.restore();
     }
-    const head = y-r-forceGap(p);
+    const head = y-r-effectGap(p);
     if (hideDetails) {
       if (!wall && p.id===focusId) focusArrow(x,head,focusColor);
       continue;
@@ -1316,11 +1341,12 @@ function draw() {
       const status = !p.hp ? '탈락' : p.stunUntil>frame.tick ? '기절' : names[p.mode] + (p.online ? '' : ' · 자동');
       const caption = !wall && p.hp && p.id !== focusId ? status + ' · ' + p.hp : status;
       const margin = ctx.measureText(caption).width / 2 + 4;
-      battleText(caption,Math.max(margin,Math.min(w-margin,x)),y+r+16);
+      const feet = y+r+(qiGuards.has(p.id) ? 14 : 0);
+      battleText(caption,Math.max(margin,Math.min(w-margin,x)),feet+16);
       const selected = augments.get(p.augment);
       if (p.hp && selected) {
         ctx.fillStyle = '#ffd380';
-        battleText(selected.name, x, y+r+34);
+        battleText(selected.name, x, feet+34);
       }
     }
   }

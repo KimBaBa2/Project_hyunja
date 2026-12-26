@@ -68,6 +68,41 @@ test('Sword Veil parries survive the hit cap and follow the spectator camera',()
   assert.deepEqual(check(nearby(state,{watching:far.id})),[]);
 });
 
+test('H12 uses two bytes for the ring and three per hit without clipping age, direction or owner',()=>{
+  const m=new Match();
+  for(let i=0;i<16;i++)m.join({id:300+i});
+  const self=m.players[15], owner=self.id;
+  const state={...m.snapshot(),tick:70};
+  const cues=[{kind:'H12',owner,start:14,guards:8},
+    {kind:'H12Hit',owner,start:55,guards:7,angle:-180},
+    {kind:'H12Hit',owner,start:55,guards:0,angle:180},
+    {kind:'H12',owner:m.players[0].id,start:70,guards:1}];
+  const data=encodeFrame({...state,cues},self,RULES);
+  assert.equal(data.byteLength,encodeFrame(state,self,RULES).byteLength+10);
+  assert.deepEqual(decodeFrame(data,RULES,{},{}).cues,cues);
+  for(const bad of [{...cues[0],guards:9},{...cues[1],start:54},{...cues[2],owner:0}])
+    assert.throws(()=>encodeFrame({...state,cues:[bad]},self,RULES),RangeError);
+});
+
+test('H12 follows visible neighbours and spectator changes in a full arena',()=>{
+  const m=new Match({fullRoster:true});
+  m.fillWithBots(300);
+  const [p,q,far]=m.players;
+  for(const f of m.players){f.ready=100;f.stunUntil=0;f.x=1100;f.y=450;}
+  Object.assign(p,{x:420,y:410,augment:'hwasan',mode:'guard',cards:'H02 H04 H09 H12 H15 HU1'.split(' ')});
+  Object.assign(q,{x:420,y:370});
+  q.extra.push([q,p,5],[q,p,5]);
+  m.step();
+  const state=m.snapshot();
+  const check=self=>decodeFrame(encodeFrame(nearby(state,self),self,RULES),RULES,{},{}).cues
+    .filter(c=>c.owner===p.id).map(c=>[c.kind,c.guards]);
+  const expected=[['H12',2],['H12Hit',5],['H12Hit',2]];
+  assert.deepEqual(check(p),expected);
+  assert.deepEqual(check(q),expected);
+  assert.deepEqual(check({watching:q.id}),expected);
+  assert.deepEqual(check({watching:far.id}),[]);
+});
+
 test('personal kills use zero or one byte after the last effect, through a full 150-player sweep', () => {
   const self = {id:4, seq:2};
   const state = {tick:90, alive:1, players:[], hits:[], swings:[], images:[{x:520,y:310}]};
@@ -234,7 +269,7 @@ test('card ranges, shields, ultimates, walls and afterimages travel in the binar
       if (view.players.some(p=>p.hidden)) seen.add('hidden');
     }
   }
-  assert.deepEqual([...seen].sort(),['H07','H07Parry','HU1','HU2','HU3','SU1','SU1Finish','SU2','TU1','TU2','TU3','TU3Burst','hidden','image','shield','wall']);
+  assert.deepEqual([...seen].sort(),['H07','H07Parry','H12','H12Hit','HU1','HU2','HU3','SU1','SU1Finish','SU2','TU1','TU2','TU3','TU3Burst','hidden','image','shield','wall']);
 });
 
 test('Plum Blink follows an omitted caster for 12 ticks without extra frame fields or hits',()=>{

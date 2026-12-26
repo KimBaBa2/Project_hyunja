@@ -54,6 +54,24 @@ for(let age=0;age<=43;age++){
   veilMatch.step();
   if([0,6,8,10,26,40,43].includes(age))samples.set(400+age,structuredClone({...veilMatch.snapshot(),spectators:0}));
 }
+// Use the same 8 -> 6 absorption for the break and natural-expiry paths.
+for(const finish of [false,true]){
+  const qi=new Match();
+  const p=Object.assign(qi.join(),{x:690,y:450,ready:999,mode:'guard',augment:'hwasan',
+    cards:'H02 H04 H09 H12 H15 HU1'.split(' '),root:100});
+  const a=Object.assign(qi.join(),{x:795,y:450,ready:999,augment:'shaolin',root:100});
+  const b=Object.assign(qi.join(),{x:585,y:450,ready:999,augment:'shaolin',root:100});
+  for(let age=0;age<=57;age++){
+    if(age===16){
+      qi.choose(p,{type:'choose',mode:'attack',seq:1});
+      a.extra.push([a,p,1]);b.extra.push([b,p,1]);
+    }
+    if(finish && age===34)a.extra.push([a,p,8]);
+    qi.step();
+    if([0,12,16,18,32,34,36,40,46,50,57].includes(age))
+      samples.set((finish?600:500)+age,{...qi.snapshot(),spectators:0});
+  }
+}
 for(const [age,s] of samples) await writeFile(dir+'/'+age+'.json',JSON.stringify(s));
 await writeFile(dir+'/rules.json',JSON.stringify({rules:RULES,url:'local'}));
 const game=await serve({port:0,screenPort:0});
@@ -80,9 +98,9 @@ try{
         ctx.drawImage=function(image,x,y,w,h,...rest){
           const skill=Object.entries(skills).find(([,s])=>s.image===image);
           if(image===thrust)throw new Error("Overlapping base thrust during flurry");
-          if(skill?.[0]==='parry'){
+          if(skill?.[0]==='parry'||skill?.[0]==='qiGuardHit'){
             const {a,b}=ctx.getTransform();
-            const key='parry'+draws.filter(([name])=>name.startsWith('parry')).length;
+            const key=skill[0]+draws.filter(([name])=>name.startsWith(skill[0])).length;
             draws.push([key,[y/h*skill[1].columns+x/w,(Math.round(Math.atan2(b,a)*180/Math.PI)+360)%360]]);
           } else if(skill && draws.some(([name])=>name===skill[0]))throw new Error("Duplicate "+skill[0]);
           else if(skill)draws.push([skill[0],y/h*skill[1].columns+x/w]);
@@ -157,6 +175,22 @@ try{
       assert.deepEqual(await veil(40),layers(60));
       assert.deepEqual(await veil(43),{});
     }
+    for (const [focus,watching] of [[1,false],[2,false],[2,true]]) {
+      const sample=key=>show(key,focus,watching);
+      assert.deepEqual(await sample(500),{qiGuard:602});
+      assert.deepEqual(await sample(512),{qiGuard:620});
+      if(focus===1)await page.screenshot({path:dir+'/qi-'+screen+'.png'});
+      const pair={qiGuard:457,qiGuardHit0:[3,180],qiGuardHit1:[3,0]};
+      assert.deepEqual(await sample(518),pair);
+      assert.deepEqual(await sample(518),pair);
+      if(focus===1)await page.screenshot({path:dir+'/qi-hit-'+screen+'.png'});
+      assert.deepEqual(await sample(532),{qiGuard:478});
+      assert.deepEqual(await sample(540),{qiGuard:490});
+      assert.deepEqual(await sample(557),{});
+      assert.deepEqual(await sample(636),{qiGuardHit0:[27,180]});
+      if(focus===1)await page.screenshot({path:dir+'/qi-break-'+screen+'.png'});
+      assert.deepEqual(await sample(650),{});
+    }
     // Two overlapping casts use independent clocks and centers. One caster
     // is outside the nearby player list, so only its cue has coordinates.
     const casts=await page.evaluate(()=>{
@@ -185,7 +219,7 @@ try{
   // The web sheets are lossless WebP. Read stored pixels through WebGL, because a 2D canvas
   // premultiplies alpha and rounds the two formats differently.
   const compare=await browser.newPage();
-  for(const name of ['Fist','Gold','Mint','Fan','Rain','Wall','InkSlash','PlumSeal','PlumBlink','VeilBack','VeilFront','Parry','ForceStack','ForceCombo']){
+  for(const name of ['Fist','Gold','Mint','Fan','Rain','Wall','InkSlash','PlumSeal','PlumBlink','VeilBack','VeilFront','Parry','QiGuard','QiGuardHit','ForceStack','ForceCombo']){
     const web=await readFile('public/Skill'+name+'.webp','base64');
     const unity=await readFile('../Assets/Resources/Skill'+name+'.png.bytes','base64');
     const same=await compare.evaluate(async urls=>{
@@ -210,7 +244,7 @@ try{
     assert.ok(same,'Skill'+name+' differs from the Unity sheet');
   }
   assert.deepEqual(errors,[]);
-  console.log('Verified all fourteen sheets including Sword Veil and three parries, burst/finisher frames, expiry, camera cut, repeated snapshot and Unity pixel parity');
+  console.log('Verified all sixteen sheets including Qi Guard, Sword Veil and three parries, burst/finisher frames, expiry, camera cut, repeated snapshot and Unity pixel parity');
 }finally{
   await browser?.close();
   game.close();

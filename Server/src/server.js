@@ -31,6 +31,8 @@ const pages = new Map([
   ['/SkillVeilBack.webp', ['SkillVeilBack.webp', 'image/webp']],
   ['/SkillVeilFront.webp', ['SkillVeilFront.webp', 'image/webp']],
   ['/SkillParry.webp', ['SkillParry.webp', 'image/webp']],
+  ['/SkillQiGuard.webp', ['SkillQiGuard.webp', 'image/webp']],
+  ['/SkillQiGuardHit.webp', ['SkillQiGuardHit.webp', 'image/webp']],
   ['/SkillForceStack.webp', ['SkillForceStack.webp', 'image/webp']],
   ['/SkillForceCombo.webp', ['SkillForceCombo.webp', 'image/webp']],
   ['/app.js', ['app.js', 'text/javascript']],
