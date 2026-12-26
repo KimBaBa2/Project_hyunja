@@ -26,7 +26,7 @@
 
 ## 개발 및 검증
 
-- 초기 Git 기준은 Unity 6000.3.24f1, URP 2D, Input System이다. 실제 실행 버전은 각 체크아웃의 [ProjectVersion.txt](../ProjectSettings/ProjectVersion.txt)와 [패키지 목록](../Packages/manifest.json)으로 확인한다. 자동 업그레이드는 피한다.
+- 주 프로젝트와 워크트리는 Unity 6000.7.1f1 (d6f3d73be958), URP 2D, Input System을 사용한다. 실행 전에 각 체크아웃의 [ProjectVersion.txt](../ProjectSettings/ProjectVersion.txt)와 [패키지 목록](../Packages/manifest.json)을 확인한다. 자동 업그레이드는 피한다.
 - 초기 빌드 등록 씬은 [SampleScene](../Assets/Scenes/SampleScene.unity)이다. 변경 시 [빌드 설정](../ProjectSettings/EditorBuildSettings.asset)과 씬 GUID, 입력 액션 참조를 대조한다.
 - 컴파일은 해당 버전의 Unity Editor에서 `-batchmode -nographics -quit -projectPath "<독립 워크트리>" -logFile "<별도 로그 파일>"`로 검사한다. 종료 코드와 스크립트·패키지 오류를 모두 확인한다. 게임 실행, 실기기, 플레이어 빌드 결과는 별도 기록한다.
 - 하네스는 [MyoHarness 1.3.1](https://github.com/biru100/MyoHarness/tree/965a9773a4d2183ea06974cd0950700757ad6b13) 기준이다. 원본 도구 폴더에서 `python tools/validate.py --target "<워크트리>"`로 설치본을 검사한다. 모듈 추가나 갱신은 미리보기 후 적용한다.
