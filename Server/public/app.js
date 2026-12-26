@@ -492,7 +492,53 @@ const damageHits = [
 const inkSlashes = new Map();
 const plumBlinks = new Map();
 const inkFrames = 73;
+const skillTitle = $('skillTitle');
+const skillTitleMs = 1100;
+let skillNames = [], skillRun = null, skillAnimation = null;
+
+function clearSkillTitle() {
+  if (!skillRun) return;
+  skillAnimation.cancel();
+  skillAnimation = skillRun = null;
+  skillTitle.hidden = true;
+  skillTitle.textContent = '';
+}
+
+function updateSkillTitle(state, now) {
+  if (wall) return;
+  if (state.phase !== 'battle' || !state.selfId || state.watching || state.record || state.result) {
+    clearSkillTitle();
+    return;
+  }
+  // Each server tick produces at most one new batch. Repeated frames cannot add casts.
+  if (!state.skillCasts?.length || (frame && frame.tick >= state.tick)) return;
+  for (const slot of state.skillCasts) {
+    const name = slot === 3 ? state.ultimate : skillNames[slot];
+    if (!name) continue;
+    const repeat = skillRun?.slot === slot && now - skillRun.start < skillTitleMs;
+    skillRun = {slot, name, start:now, count:repeat ? skillRun.count + 1 : 1};
+  }
+  if (!skillRun || skillRun.start !== now) return;
+  const {name, count, slot} = skillRun;
+  const title = count > 1 ? name + ' ×' + count : name;
+  skillTitle.textContent = title;
+  skillTitle.style.setProperty('--letters',title.length);
+  skillTitle.classList.toggle('ultimate',slot === 3);
+  skillTitle.hidden = false;
+  skillAnimation?.cancel();
+  skillAnimation = skillTitle.animate([
+    {opacity:0.6, transform:'scale(.88)'},
+    {opacity:1, transform:'scale(1)', offset:.09},
+    {opacity:1, offset:.74},
+    {opacity:0}
+  ], skillTitleMs);
+  skillAnimation.onfinish = event => {
+    if (event.target === skillAnimation) clearSkillTitle();
+  };
+}
+
 function resetEffects() {
+  clearSkillTitle();
   feedback.reset();
   inkSlashes.clear();
   plumBlinks.clear();
@@ -513,6 +559,7 @@ function updateEffects(state, now) {
   const cut = !frame || state.watching !== frame.watching || state.selfId !== frame.selfId ||
     state.tick < frame.tick || !playing;
   if (cut) resetEffects();
+  updateSkillTitle(state,now);
   if (playing) {
     const continuing = !cut && (frame.phase === 'battle' || frame.phase === 'finished');
     rememberAfterimages(state,continuing ? frame.tick : -1);
@@ -1995,6 +2042,7 @@ function connect() {
     const msg = JSON.parse(event.data);
     if (msg.type === 'welcome') {
       rules = msg.rules;
+      skillNames = [];
       setupAugments();
       roomKey = msg.key;
       resetEffects();
@@ -2040,6 +2088,7 @@ function connect() {
     } else if (msg.type === 'state') update(msg);
     else if (msg.type === 'info') info = msg;
     else if (msg.type === 'names') nicknames = msg.names;
+    else if (msg.type === 'skillNames') skillNames = msg.names;
     else if (msg.type === 'ultimateAck') {
       if (msg.status !== 'applied') {
         sound?.play('error');

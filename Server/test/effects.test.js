@@ -23,6 +23,43 @@ function setup(...sects){
 }
 const advance=(m,n)=>{while(n-->0)m.step();};
 
+test('opening and chained H01 dashes each count once, hits and cooldown inputs do not',()=>{
+  const [m,p,q,r]=setup('hwasan','shaolin','shaolin');
+  m.tick=0;
+  p.cards[0]='H01';
+  p.cards[5]='HU2';
+  p.skillCasts=[];
+  q.skillCasts=[];
+  q.hp=1;
+  m.step();
+  assert.deepEqual(p.skillCasts,[0]);
+  assert.deepEqual(q.skillCasts,[0]);
+  advance(m,10);
+  assert.equal(p.dashTarget,r);
+  assert.deepEqual(p.skillCasts,[0,0]);
+  assert.equal(fx.ultimate(p,m.tick,m.players),'applied');
+  assert.equal(fx.ultimate(p,m.tick,m.players),'invalid');
+  m.step();
+  advance(m,24);
+  const choose=mode=>m.choose(p,{type:'choose',mode,seq:p.seq+1});
+  choose('guard');m.step();
+  choose('guard');choose('attack');m.step();
+  assert.deepEqual(p.skillCasts,[0,0,3,1]);
+  assert.ok(!JSON.stringify(m.snapshot()).includes('skillCasts'));
+});
+
+test('only a new stealth activation counts for T14 and T15, while T13 always moves',()=>{
+  for (const id of ['T13','T14','T15']) {
+    const [m,p]=setup('tang','shaolin');
+    p.cards[4]=id;
+    p.skillCasts=[];
+    const choose=mode=>m.choose(p,{type:'choose',mode,seq:p.seq+1});
+    choose('evade');m.step();
+    choose('guard');choose('evade');m.step();
+    assert.deepEqual(p.skillCasts,id==='T13'?[2,1,2]:[2,1]);
+  }
+});
+
 test('H14 only cuts enemies inside the starting radius, even while its petals follow the caster',()=>{
   for(const [card,radius] of [['H04',72],['H06',86.4]]){
     const [m,p,edge,out]=setup('hwasan','shaolin','shaolin');

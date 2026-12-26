@@ -24,7 +24,7 @@ const frameFeedbackCodes = new Map(frameFeedbackKinds.map((kind,i) => [kind,i]))
 // Zero means the fighter has no cards and the page falls back to the sect defaults.
 const tenths = value => Math.round((value ?? 0) * 10);
 
-function encodeFrame({tick, alive, players, hits, swings, cues = [], walls = [], images = [], feedback = [], gauge}, self, rules) {
+function encodeFrame({tick, alive, players, hits, swings, cues = [], walls = [], images = [], feedback = [], gauge, skillCasts = []}, self, rules) {
   const stealthLeft = Math.max(0, (self.stealthReady ?? 0) - tick);
   // H07, H12 and H14 follow a visible fighter. Reuse that row instead of retransmitting ID and position.
   let cueSize = 0;
@@ -33,19 +33,23 @@ function encodeFrame({tick, alive, players, hits, swings, cues = [], walls = [],
   if (cues.length > 255) throw new RangeError('Too many cues in phone frame');
   // The one-byte count escapes to a full count during overlapping H15 casts.
   const imageCountBytes = images.length >= 255 ? 2 : 0;
+  // The swing count's high bit marks an optional list after images. Tick identifies
+  // the batch. Each byte holds up to four activations in execution order.
+  if (swings.length > 0x7fff || skillCasts.length > 255) throw new RangeError('Phone frame count overflow');
+  const castBytes = skillCasts.length ? 1 + Math.ceil(skillCasts.length / 4) : 0;
   // Keep the kills and stealth bytes before the optional feedback extension.
   const extension = feedback.length * feedbackBytes + (gauge ? gaugeBytes : 0);
   const personalBytes = stealthLeft || extension ? 2 : self.kills ? 1 : 0;
   const view = new DataView(new ArrayBuffer(headerBytes + players.length * playerBytes +
     hits.length * hitBytes + swings.length * swingBytes + cueSize +
-    (walls.length + images.length) * spotBytes + imageCountBytes + personalBytes + extension));
+    (walls.length + images.length) * spotBytes + imageCountBytes + castBytes + personalBytes + extension));
   view.setUint32(0, tick);
   view.setUint8(4, alive);
   view.setUint16(5, self.id);
   view.setUint32(7, self.seq);
   view.setUint8(11, players.length);
   view.setUint16(12, hits.length);
-  view.setUint16(14, swings.length);
+  view.setUint16(14, swings.length | (castBytes ? 0x8000 : 0));
   view.setUint8(16, cues.length);
   view.setUint8(17, walls.length);
   view.setUint8(18, Math.min(255,images.length));
@@ -174,6 +178,18 @@ function encodeFrame({tick, alive, players, hits, swings, cues = [], walls = [],
       image.walkFrame << 23 | image.right << 26 | age << 27);
     at += spotBytes;
   }
+  if (castBytes) {
+    view.setUint8(at++, skillCasts.length);
+    for (let i = 0; i < skillCasts.length; i += 4) {
+      let packed = 0;
+      for (let j = 0; j < 4 && i+j < skillCasts.length; j++) {
+        const slot = skillCasts[i+j];
+        if (!Number.isInteger(slot) || slot < 0 || slot > 3) throw new RangeError('Invalid skill slot');
+        packed |= slot << (2*j);
+      }
+      view.setUint8(at++, packed);
+    }
+  }
   // Only the owner sees this counter. One optional byte covers all 149 opponents.
   if (personalBytes) view.setUint8(at++, self.kills ?? 0);
   if (personalBytes === 2) view.setUint8(at++, stealthLeft);
@@ -230,7 +246,8 @@ function decodeFrame(data, rules, info, names) {
       to:view.getUint16(at + 7), damage:kind ? raw & 0x3fff : raw, hp:view.getUint16(at + 11),
       ...(kind && {kind})});
   }
-  for (let i = view.getUint16(14); i > 0; i--, at += swingBytes) {
+  const swingFlags = view.getUint16(14);
+  for (let i = swingFlags & 0x7fff; i > 0; i--, at += swingBytes) {
     const x = view.getUint16(at + 3), y = view.getUint16(at + 5), reach = view.getUint16(at + 9);
     const width = view.getUint16(at + 11);
     swings.push({...(width >> 14 && {force:width >> 14}), ...(x & 0x8000 ? {thrust:true} : {}), from:view.getUint16(at), tick:tick + view.getInt8(at + 2),
@@ -299,6 +316,13 @@ function decodeFrame(data, rules, info, names) {
     images.push({x:bits & 2047, y:bits >>> 11 & 1023, hair:bits >>> 21 & 3,
       walkFrame:bits >>> 23 & 7, right:!!(bits & (1 << 26)), until:tick + 16 - (bits >>> 27)});
   }
+  const skillCasts = [];
+  if (swingFlags & 0x8000) {
+    const count = view.getUint8(at++);
+    for (let i = 0; i < count; i++)
+      skillCasts.push(view.getUint8(at + (i >> 2)) >> (2*(i & 3)) & 3);
+    at += Math.ceil(count/4);
+  }
   const kills = at < view.byteLength ? view.getUint8(at++) : 0;
   const stealthLeft = at < view.byteLength ? view.getUint8(at++) : 0;
   // A 4-byte gauge precedes the 9-byte rows. The remainder gives its presence without a count byte.
@@ -314,7 +338,7 @@ function decodeFrame(data, rules, info, names) {
     feedback.push({tick:tick - (packed >> 9 & 1), kind:frameFeedbackKinds[packed >> 10], value:packed & 511,
       owner:view.getUint16(at), target:view.getUint16(at + 2), x:xy >> 4, y:(xy & 15) << 8 | view.getUint8(at + 8)});
   }
-  return {...info, type:'state', kills, stealthLeft, feedback, gauge, targetNames:info.targets?.map(id => names[id]),
+  return {...info, type:'state', kills, stealthLeft, feedback, gauge, skillCasts, targetNames:info.targets?.map(id => names[id]),
     tick, alive:view.getUint8(4), players, hits, swings, cues, walls, images};
 }
 

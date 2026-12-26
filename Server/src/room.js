@@ -53,13 +53,14 @@ export class Room {
       this.members.set(token, member);
     }
     member.online = true;
-    if (member.player) member.player.online = true;
+    // Each connection starts with an empty queue, even when replacing a live tab.
+    if (member.player) Object.assign(member.player, {online:true, skillCasts:[]});
     return member;
   }
 
   leave(member) {
     member.online = false;
-    if (member.player) member.player.online = false;
+    if (member.player) Object.assign(member.player, {online:false, skillCasts:null});
   }
 
   // Reserve empty slots until the deadline so a bot can never displace a person.
@@ -203,7 +204,7 @@ export class Room {
     }
     for (const member of roster) {
       member.player = this.match.join(member);
-      Object.assign(member.player, member.loadout, {online:member.online});
+      Object.assign(member.player, member.loadout, {online:member.online, skillCasts:member.online ? [] : null});
     }
     if (this.fillBots) this.match.fillWithBots(this.nextId);
     if (this.fillBots && !roster.length) {
