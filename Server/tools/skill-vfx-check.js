@@ -84,12 +84,35 @@ try{
     assert.deepEqual(await show(120),{});
     await page.close();
   }
+  // The web sheets are lossless WebP. Read stored pixels through WebGL, because a 2D canvas
+  // premultiplies alpha and rounds the two formats differently.
+  const compare=await browser.newPage();
   for(const name of ['Fist','Gold','Mint','Fan','Rain','Wall']){
-    const file='Skill'+name+'.png';
-    assert.deepEqual(await readFile('public/'+file),await readFile('../Assets/Resources/'+file+'.bytes'));
+    const web=await readFile('public/Skill'+name+'.webp','base64');
+    const unity=await readFile('../Assets/Resources/Skill'+name+'.png.bytes','base64');
+    const same=await compare.evaluate(async urls=>{
+      const [a,b]=await Promise.all(urls.map(async url=>{
+        const image=new Image();
+        image.src=url;
+        await image.decode();
+        const {naturalWidth:width,naturalHeight:height}=image;
+        const gl=document.createElement('canvas').getContext('webgl');
+        const texture=gl.createTexture();
+        gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL,gl.NONE);
+        gl.bindTexture(gl.TEXTURE_2D,texture);
+        gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,image);
+        gl.bindFramebuffer(gl.FRAMEBUFFER,gl.createFramebuffer());
+        gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,texture,0);
+        const data=new Uint8Array(4*width*height);
+        gl.readPixels(0,0,width,height,gl.RGBA,gl.UNSIGNED_BYTE,data);
+        return {width,height,data};
+      }));
+      return a.data.some(v=>v) && a.width===b.width && a.height===b.height && a.data.every((v,i)=>v===b.data[i]);
+    },['data:image/webp;base64,'+web,'data:image/png;base64,'+unity]);
+    assert.ok(same,'Skill'+name+' differs from the Unity sheet');
   }
   assert.deepEqual(errors,[]);
-  console.log('Verified all six sheets, burst/finisher frames, expiry, camera cut, repeated snapshot and Unity PNG parity');
+  console.log('Verified all six sheets, burst/finisher frames, expiry, camera cut, repeated snapshot and Unity pixel parity');
 }finally{
   await browser?.close();
   game.close();

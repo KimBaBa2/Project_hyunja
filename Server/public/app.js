@@ -410,12 +410,12 @@ function drawDust(ox, oy, scale, r) {
   }
 }
 
-// Each sheet is the same PNG as the Unity Resources asset. Time comes from
+// Each sheet is a lossless WebP with the same pixels as the Unity Resources PNG. Time comes from
 // the server tick, never from the first snapshot that happened to arrive.
 function skillSheet(name, width, height, columns) {
   const image = new Image();
   image.onload = draw;
-  image.src = '/Skill' + name + '.png';
+  image.src = '/Skill' + name + '.webp';
   return {image, width, height, columns};
 }
 const skills = {

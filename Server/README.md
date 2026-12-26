@@ -163,7 +163,7 @@ Unity의 `Assets/Resources/Attack.png.bytes`와 웹의 `Server/public/attack.png
 
 ## 소림과 사천당가 필살기 연출
 
-제공받은 그래프와 셰이더는 `Assets/SkillVFX`에 보관하고, 같은 GUID의 `Assets/Shaolin/NOISE_S.jpg`를 공유한다. Unity에서 셰이더의 픽셀 효과를 투명 PNG로 캡처했다. 시트를 교체할 때는 `Assets/Resources/Skill이름.png.bytes`와 `Server/public/Skill이름.png`에 같은 PNG를 넣는다. 프레임은 왼쪽 위부터 오른쪽으로 읽고 0부터 센다.
+제공받은 그래프와 셰이더는 `Assets/SkillVFX`에 보관하고, 같은 GUID의 `Assets/Shaolin/NOISE_S.jpg`를 공유한다. Unity에서 셰이더의 픽셀 효과를 투명 PNG로 캡처했다. 시트를 교체할 때는 Unity용 PNG는 `Assets/Resources/Skill이름.png.bytes`에, 같은 그림을 무손실 WebP로 바꾼 파일은 `Server/public/Skill이름.webp`에 넣는다. WebP는 `cwebp -lossless -exact -m 6 원본.png -o Skill이름.webp`로 만들고, `node tools/skill-vfx-check.js`로 두 그림의 픽셀이 같은지 확인한다. 프레임은 왼쪽 위부터 오른쪽으로 읽고 0부터 센다.
 
 | 필살기 | 시트 이름과 한 칸 크기 | 표시 규칙 |
 | --- | --- | --- |
