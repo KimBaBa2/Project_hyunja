@@ -556,7 +556,7 @@ namespace Hyunja
                 else
                     FighterLabel(p, x, y, mode, color);
             }
-            Label(188, 162, 130, $"문파 {augmented}명", 17, Gold);
+            Label(520, 162, 240, state.phase == "selection" ? $"문파 확정 {augmented}명" : $"문파 {augmented}명", 17, Gold);
             if (state.phase == "finished") DrawResult();
             DrawInvite();
             Box(1076, 652, 320, 198, Panel);

@@ -41,14 +41,15 @@ test('QR, independent ownership, matching damage and rejoin after packet loss', 
   }
   a.ws.terminate();
   await wall.until(m => m.type === 'state' && !m.players[0].online);
+  // A second guarded punch deals 10 after carrying 0.6 from the first.
+  await wall.until(m => m.type === 'state' && !m.players[0].online && m.players[0].hp === 281);
   assert.equal((await b.send({type:'choose',mode:'guard',seq:1})).status,'applied');
-  await wall.until(m => m.type === 'state' && m.players[0].hp === 291);
   const back = peer(game.url,cookie);
   await back.ready;
   assert.equal(back.id, a.id);
   const restored = await back.until(m=>m.type==='state');
   assert.equal(restored.count, 2);
-  assert.equal(restored.players[0].hp,291);
+  assert.equal(restored.players[0].hp,281);
   assert.equal(restored.players[0].mode,'guard');
   assert.equal((await back.send({type:'choose',mode:'attack',seq:3})).status,'applied');
   assert.equal((await back.send({type:'choose',mode:'evade',seq:2})).status,'stale');

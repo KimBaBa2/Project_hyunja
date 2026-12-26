@@ -113,6 +113,8 @@ test('150 simultaneous sword attacks can wipe everyone independently of capped h
   const state=m.snapshot();
   assert.equal(state.alive,0);
   assert.equal(state.swings.length,150);
+  assert.equal(m.tickHits.length,150*50);
+  assert.equal(state.hits.length,300);
   assert.equal(state.result.reason,'draw');
   assert.ok(m.players.every(p=>p.hp===0 && p.tied && p.rank===1));
   assert.equal(m.players.reduce((sum,p)=>sum+p.dealt,0),150*300);

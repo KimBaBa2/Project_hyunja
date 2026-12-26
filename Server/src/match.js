@@ -23,6 +23,7 @@ function startEvade(player, tick) {
 export class Match {
   players = [];
   hits = [];
+  tickHits = [];
   tick = 0;
   event = 0;
   result = null;
@@ -129,6 +130,7 @@ export class Match {
     if (this.result || this.players.length < this.required) return;
     if (!this.tick && this.players.some(p=>!p.augment)) this.assignSects();
     this.tick++;
+    this.tickHits.length = 0;
     const alive = this.players.filter(p => p.hp > 0);
     const moves = [];
     const attacks = [];
@@ -165,9 +167,11 @@ export class Match {
       const damage = Math.min(target.hp,amount);
       target.hp -= damage;
       source.dealt += damage;
-      this.hits.push({id: ++this.event, tick: this.tick, from: source.id, to: target.id,
+      this.tickHits.push({id: ++this.event, tick: this.tick, from: source.id, to: target.id,
         damage, hp: target.hp});
     }
+    // Preserve the full tick for combat checks, but bound the display history.
+    this.hits.push(...this.tickHits);
     if (this.hits.length > RULES.capacity * 2) this.hits.splice(0, this.hits.length - RULES.capacity * 2);
     applyPushes(pushes,RULES);
     const out = alive.filter(p => !p.hp);

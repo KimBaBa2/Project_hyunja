@@ -278,6 +278,15 @@ function position(p) {
 function phoneLabels(players, positions, focusId, r, w, h, top, focusColor) {
   const labels = [];
   const occupied = [{cx:w/2,cy:h/2,half:r+8,height:r+13}];
+  // In a melee, another name must not cover the flash, damage or sect below a fighter.
+  const alive = players.filter(p=>p.hp);
+  if (alive.length <= 6) {
+    for (const p of alive) {
+      const {x,y} = positions.get(p.id);
+      occupied.push({cx:x,cy:y,half:r+3,height:r+6});
+      occupied.push({cx:x,cy:y+r+25,half:36,height:17});
+    }
+  }
   for (const p of players) {
     if (!p.hp) continue;
     const {x,y} = positions.get(p.id);
@@ -304,20 +313,26 @@ function phoneLabels(players, positions, focusId, r, w, h, top, focusColor) {
         const side = x < w/2 ? -1 : 1;
         // Try nearby rows as well when several fighters share one position.
         const origin = cy;
-        let slot;
+        let slot, best = Infinity;
         for (const row of [0,-1,1,-2,2,3]) {
           cy = origin + row*22;
           if (cy < top+10 || cy > h-56) continue;
-          slot = [0,1,-1,2,-2,3,-3,4,-4].map(i => cx + side*i*(2*half+3))
-            .find(center => center >= half && center <= w-half && !overlaps(center));
-          if (slot !== undefined) break;
+          const center = [0,1,-1,2,-2,3,-3,4,-4].map(i => cx + side*i*(2*half+3))
+            .find(c => c >= half && c <= w-half && !overlaps(c));
+          if (center === undefined) continue;
+          const distance = (center-x)**2 + (cy-y)**2;
+          if (distance < best) {
+            slot = {cx:center,cy};
+            best = distance;
+          }
+          if (alive.length > 6) break;
         }
-        if (slot === undefined) continue;
-        cx = slot;
+        if (!slot) continue;
+        ({cx,cy} = slot);
       }
     }
     occupied.push({cx,cy,half,height:10});
-    labels.push({text,font,color,half,cx,cy,primary,x});
+    labels.push({text,font,color,half,cx,cy,primary,x,y});
   }
   return labels;
 }
@@ -479,7 +494,16 @@ function draw() {
       }
     }
   }
-  for (const {text,font,color,half,cx,cy,primary,x} of labels.reverse()) {
+  for (const {text,font,color,half,cx,cy,primary,x,y} of labels.reverse()) {
+    if (!crowded && Math.abs(cx-x) > r) {
+      const a = Math.atan2(cy-y,cx-x);
+      ctx.beginPath();
+      ctx.moveTo(cx,cy);
+      ctx.lineTo(x + r*Math.cos(a),y + r*Math.sin(a));
+      ctx.strokeStyle = '#91adcc';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
     ctx.fillStyle = '#081324ed';
     ctx.beginPath();
     ctx.roundRect(cx-half,cy-10,half*2,20,5);
