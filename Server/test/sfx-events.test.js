@@ -139,6 +139,32 @@ test('SU3 is not inferred from anonymous wall coordinates or the caster movement
   assert.deepEqual(phone.send(personal(match.snapshot(),a)), []);
 });
 
+test('plum blades sound on the release tick, including strong follow-ups but not extra damage or cancelled cuts', () => {
+  for (const cancelled of [false,true]) {
+    const match = new Match({random:()=>.5});
+    const a = Object.assign(match.join(), {x:440,y:350,augment:'hwasan',count:3,echo:20,
+      cards:'H02 H04 H09 H10 H15 HU1'.split(' ')});
+    Object.assign(match.join(), {x:490,y:350,augment:'shaolin',ready:100,hp:cancelled?1:300});
+    const wall = listen(), phone = listen(false);
+    const heard = [];
+    for (let tick=0;tick<=6;tick++) {
+      if (tick) match.step();
+      if (tick % 2) continue; // real broadcast cadence, one tick after each cut
+      const frame = match.snapshot();
+      const view = personal(frame,a);
+      const cuts = frame.swings.filter(s=>s.from === a.id && s.tick === tick-1);
+      for (const [listener, snapshot] of [[wall,frame],[phone,view]]) {
+        const sounds = listener.send(snapshot).filter(key=>key==='sword');
+        assert.equal(sounds.length,cuts.length, 'tick ' + tick);
+        assert.deepEqual(listener.send(snapshot),[]);
+      }
+      for (const cut of cuts) heard.push([cut.tick,!!cut.strong,!!cut.followUp]);
+    }
+    assert.deepEqual(heard, cancelled ? [[1,false,false]] :
+      [[1,false,false],[3,true,true],[5,false,true]]);
+  }
+});
+
 test('overlapping snapshots, old packets and reconnects cannot repeat swings or hits', () => {
   const wall = listen(), phone = listen(false);
   const start = state(10,{swings:[{from:1,tick:11}]});

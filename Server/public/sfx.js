@@ -70,7 +70,9 @@ globalThis.createSfx = function createSfx({wall}) {
     const {buffer, start, duration, priority} = clip;
     const now = ctx.currentTime;
     const repeat = priority === 4 ? .28 : priority < 3 ? .10 : .065;
-    if (now - (last.get(key) ?? -Infinity) < repeat) return;
+    // Sword cuts are already gated by server ticks. Network jitter can put two
+    // distinct cuts less than 100 ms apart on the audio clock.
+    if (key !== 'sword' && now - (last.get(key) ?? -Infinity) < repeat) return;
 
     // When the arena is full, yield the oldest low-priority sound first.
     if (active.size >= limit) {

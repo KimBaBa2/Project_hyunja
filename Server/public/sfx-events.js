@@ -91,8 +91,11 @@ globalThis.createSfxEvents = function createSfxEvents(play) {
         events.add('slash');
       }
     }
+    let followUp = false;
     for (const swing of swings) {
-      if (audible(swing.from) && fresh(swing.tick)) events.add(swing.thrust ? 'fist' : 'sword');
+      if (!audible(swing.from) || !fresh(swing.tick)) continue;
+      events.add(swing.thrust ? 'fist' : 'sword');
+      if (swing.followUp) followUp = true;
     }
     for (const h of hits) {
       if (h.id <= lastHit) continue;
@@ -154,7 +157,8 @@ globalThis.createSfxEvents = function createSfxEvents(play) {
       attacks.sort((a,b) => (last.get(a) ?? -1) - (last.get(b) ?? -1));
       if (attacks.length && emit(attacks[0], 6, 'attack')) last.set(attacks[0], tick);
     } else {
-      emit('sword', 4); emit('fist', 4); emit('poison', 5);
+      // H02 releases a blade every two ticks. Only confirmed follow-ups bypass the normal gap.
+      emit('sword', followUp ? 0 : 4); emit('fist', 4); emit('poison', 5);
     }
     for (const key of ['stealth','dodge','dash','step']) {
       if (emit(key, crowded ? 10 : 6, crowded ? 'move' : key)) break;

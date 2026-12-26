@@ -107,6 +107,12 @@ test('mute during decode discards old playback, high priority wins and a failed 
   assert.ok([...started].some(s=>s.offset===banks.shared.clips.HU1[0]/1000));
   audio.reset();
   assert.equal(started.size,0);
+  // Separate confirmed blades may arrive slightly under 100 ms apart.
+  audio.play('sword');
+  time += .093;
+  audio.play('sword');
+  assert.equal(started.size,2);
+  audio.reset();
   audio.play('hit');
   audio.play('hit');
   assert.equal(started.size,1);

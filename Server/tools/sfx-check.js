@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
+import { Match, nearby, RULES } from '../src/match.js';
 import { serve } from '../src/server.js';
 
 function measureAudio() {
@@ -30,7 +31,10 @@ function measureAudio() {
     active.add(this);
     stats.active = active.size;
     stats.peak = Math.max(stats.peak, active.size);
-    stats.starts.push({phase:frame?.phase, offset:Math.round((args[1] || 0)*1000)});
+    const slash = slashes.at(-1);
+    stats.starts.push({phase:frame?.phase, tick:frame?.tick,
+      strong:slash?.start === arrived ? !!slash.strong : null,
+      offset:Math.round((args[1] || 0)*1000)});
     this.addEventListener('ended', () => finish(this), {once:true});
   };
   AudioBufferSourceNode.prototype.stop = function (...args) {
@@ -85,6 +89,41 @@ async function check(page, label, banks, limit) {
   console.log(label, {files, decoded, starts:starts.length, peak});
   return files;
 }
+// Compare decoded sword starts with the actual slash registered by updateEffects.
+async function checkPlum(wall, phone) {
+  const match = new Match({random:()=>.5});
+  Object.assign(match.join({nickname:'매화'}),{x:440,y:350,augment:'hwasan',count:3,cards:['H02','H04']});
+  Object.assign(match.join({nickname:'소림'}),{x:490,y:350,augment:'shaolin',ready:100});
+  const states = [match.snapshot()];
+  for (let i=1;i<=5;i++) {
+    match.step();
+    if (i%2) states.push(match.snapshot());
+  }
+  const {encodeFrame,decodeFrame} = globalThis.battleFrame;
+  const mobile = states.map(state => {
+    const self = state.players[0];
+    const view = {...nearby(state,self),selfId:self.id};
+    return decodeFrame(encodeFrame(view,self,RULES),RULES,view,{1:'매화',2:'소림'});
+  });
+  for (const [page,views] of [[wall,states],[phone,mobile]]) {
+    const cuts = await page.evaluate(async ({views,offset})=>{
+      ws.onmessage = null;
+      sound.reset();
+      frame = null;
+      const first = audioStats.starts.length;
+      update(views[0]);
+      for (const state of views.slice(1)) {
+        await new Promise(resolve=>setTimeout(resolve,100));
+        update(state);
+        update(state); // duplicate delivery must be silent
+      }
+      return audioStats.starts.slice(first).filter(s=>s.offset===offset).map(s=>[s.tick,s.strong]);
+    },{views,offset:manifest.shared.clips.sword[0]});
+    console.log(page===wall?'Display cuts':'Phone cuts',cuts);
+    assert.deepEqual(cuts,[[1,false],[3,true],[5,false]]);
+  }
+}
+
 async function profile(page, value) {
   await page.fill('#nickname',value);
   await page.waitForFunction(expected => frame?.registered === expected,Boolean(value));
@@ -153,6 +192,7 @@ try {
   assert.ok(countdown >= 2 && battle > 5 && peak > 1, 'Expected countdown and overlapping battle sounds');
   await check(wall,'Display in battle',wallFiles,8);
   await check(b,'Phone never enabled',[],0);
+  await checkPlum(wall,a);
   await wall.click('#soundToggle');
   assert.equal((await report(wall)).active,0);
   assert.equal(await pressed(a),'true');
