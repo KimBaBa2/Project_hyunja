@@ -79,6 +79,14 @@ try {
   assert.equal(new Set(hits.map(h=>h.to)).size,3);
   assert.ok(hits.every(h=>h.tick===rocks[0].due && h.damage===20));
   await see(()=>frame.players.some(p=>p.stunUntil>frame.tick));
+  const outlines=await wall.evaluate(()=>{
+    const colors=[];
+    ctx.strokeText=()=>colors.push(ctx.strokeStyle);
+    draw();
+    delete ctx.strokeText;
+    return colors;
+  });
+  assert.ok(outlines.length>0 && !outlines.includes('#ffda60'),'stun ring color leaked into the tags');
   await Promise.all([capture(left,'stun'),capture(wall,'impact')]);
   assert.equal(await left.locator('[data-mode=evade]').isDisabled(),true);
   await see(()=>frame.players.every(p=>!p.stunUntil));
