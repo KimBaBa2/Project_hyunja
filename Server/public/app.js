@@ -732,8 +732,161 @@ function drawHazards(ox,oy,scale,focus) {
   return warning;
 }
 
+// Keep every living fighter in view. Fit the same camera to the floor,
+// hit areas and actors. Phone cameras stay locked to their own fighter.
+function crowdCamera(living, world, w, h, top) {
+  const points = living.map(p=>world.get(p.id));
+  const xs = points.map(p=>p.x), ys = points.map(p=>p.y);
+  const left=Math.min(...xs), right=Math.max(...xs), low=Math.min(...ys), high=Math.max(...ys);
+  const scale = Math.min(2.65*960/rules.width, (w-48)/Math.max(1,right-left),
+    (h-top-112)/Math.max(1,high-low));
+  return {scale, ox:w/2-(left+right)*scale/2, oy:(top+h-46)/2-(low+high)*scale/2};
+}
+
+// The phone receives only nearby players. Use the match total on both views.
+const detailLimit = 16;
+const spriteSize = 32;
+function crowdMarkers(players, positions, focusId, w, h, top, focusColor, hideDetails) {
+  // Ignore transparent margins of the 32px sprite when reserving space.
+  const bottom = h-46;
+  const cellHeight = hideDetails ? 32 : wall ? 56 : 46;
+  const offset = hideDetails ? 0 : wall ? 11 : 6;
+  const visible = players.filter(p=>{
+    const {x,y} = positions.get(p.id);
+    return p.hp && (wall || (x>=0 && x<=w && y>=top && y<=bottom));
+  });
+  const primary = !wall && visible.find(p=>p.id===focusId);
+  const taken = [];
+  const rows = Math.max(1,Math.floor((bottom-top)/cellHeight));
+  const cellWidth = hideDetails ? 32 : wall ?
+    Math.min(96,Math.floor(w/Math.ceil(visible.length/rows))) : 32;
+  const cols = Math.max(1,Math.floor(w/Math.max(1,cellWidth)));
+  const width = w/cols, height = (bottom-top)/rows;
+  const slots = new Uint8Array(cols*rows);
+  const markers = new Map();
+  if (primary) {
+    const {x,y} = positions.get(primary.id);
+    const name = hideDetails ? '' : primary.nickname || '#'+primary.id;
+    ctx.font = 'bold 14px sans-serif';
+    const half = Math.min(w/2-4,ctx.measureText(name).width/2+6);
+    markers.set(primary.id,{x,y,name,half,color:focusColor});
+    // Reserve space for the arrow even when all labels are hidden.
+    taken.push(hideDetails ? {x,y:y-5,half:16,radius:21} :
+      {x,y:y-12,half:Math.max(spriteSize/2,half),radius:34});
+  }
+  const overlaps = (x,y,ignore) => taken.some(b => b!==ignore &&
+    Math.abs(b.x-x)<b.half+cellWidth/2 && Math.abs(b.y-(y-offset))<b.radius+cellHeight/2);
+  const inside = (x,y) => x>=cellWidth/2 && x<=w-cellWidth/2 &&
+    y>=top+cellHeight/2+offset && y<=bottom-cellHeight/2+offset;
+  const cx = n => Math.floor((n%cols+.5)*width);
+  const cy = n => Math.floor(top+(Math.floor(n/cols)+.5)*height)+offset;
+  let available=slots.length, remaining=visible.length-(primary?1:0);
+  if (primary) for (let n=0;n<slots.length;n++) {
+    if (overlaps(cx(n),cy(n))) { slots[n]=1; available--; }
+  }
+  const pack=wall && slots.length<visible.length*4;
+  if (pack) {
+    const distance = p=> (positions.get(p.id).x-w/2)**2+(positions.get(p.id).y-h/2)**2;
+    visible.sort((p,q)=>distance(p)-distance(q) || p.id-q.id);
+  }
+  for (const p of visible) {
+    if (p===primary) continue;
+    const anchor=positions.get(p.id);
+    let x=Math.round(anchor.x), y=Math.round(anchor.y);
+    // An exact placement can straddle four cells. Reserve at least one
+    // free cell for each remaining player, even on a small display.
+    if (pack || available-remaining<3 || !inside(x,y) || overlaps(x,y)) {
+      let best=-1, distance=Infinity;
+      for (let n=0;n<slots.length;n++) {
+        if (slots[n]) continue;
+        const d=(cx(n)-anchor.x)**2+(cy(n)-anchor.y)**2;
+        if (d<distance) { best=n; distance=d; }
+      }
+      if (best<0) continue;
+      x=cx(best); y=cy(best);
+    }
+    const col=Math.floor(x/width), row=Math.floor((y-top-offset)/height);
+    for (let j=Math.max(0,row-1);j<=Math.min(rows-1,row+1);j++) {
+      for (let i=Math.max(0,col-1);i<=Math.min(cols-1,col+1);i++) {
+        const n=j*cols+i;
+        if (!slots[n] && Math.abs(cx(n)-x)<cellWidth && Math.abs(cy(n)-y)<cellHeight) {
+          slots[n]=1;
+          available--;
+        }
+      }
+    }
+    remaining--;
+    const box = {x,y:y-offset,half:cellWidth/2,radius:cellHeight/2};
+    taken.push(box);
+    markers.set(p.id,{x,y,anchor,box});
+  }
+  ctx.save();
+  ctx.lineWidth=1;
+  ctx.strokeStyle='#33476166';
+  ctx.fillStyle='#33476199';
+  for (const mark of markers.values()) {
+    if (!mark.anchor) continue;
+    const {x,y}=mark.anchor;
+    if (pack && inside(Math.round(x),Math.round(y)) && !overlaps(Math.round(x),Math.round(y),mark.box)) {
+      mark.x=mark.box.x=Math.round(x);
+      mark.y=Math.round(y);
+      mark.box.y=mark.y-offset;
+    }
+    if (Math.hypot(mark.x-x,mark.y-y)>16) {
+      ctx.beginPath(); ctx.moveTo(x,y); ctx.lineTo(mark.x,mark.y); ctx.stroke();
+      ctx.beginPath(); ctx.arc(x,y,2,0,Math.PI*2); ctx.fill();
+    }
+  }
+  ctx.restore();
+  return markers;
+}
+
+function drawMarker(p, mark, color, r) {
+  const {x,y,name,half}=mark;
+  if (wall) {
+    const width = mark.box.half*2-4;
+    const title = p.nickname && width>=60 ? p.nickname+' #'+p.id : '#'+p.id;
+    ctx.fillStyle='#081324ed';
+    ctx.beginPath();
+    ctx.roundRect(x-width/2,y-38,width,22,4);
+    ctx.fill();
+    ctx.font='bold 13px sans-serif';
+    ctx.fillStyle='#f1f7ff';
+    ctx.fillText(title,x,y-29,width-6);
+    ctx.fillStyle=color;
+    ctx.fillRect(x-width/2+2,y-21,(width-4)*p.hp/rules.maxHp,3);
+    return;
+  }
+  const primary=!!name;
+  if (p.augment) {
+    ctx.fillStyle = p.augment==='hwasan' ? '#ff9776' : p.augment==='shaolin' ? '#ffd380' : '#59e3ba';
+    ctx.fillRect(x+8,y-13,4,4);
+  }
+  const bar=primary ? 32 : 22;
+  const barY=primary ? y+r : y-19;
+  ctx.fillStyle='#081324ee';
+  const labelY=primary ? y-r-17 : y-24;
+  const radius=half || 12;
+  ctx.beginPath();
+  ctx.roundRect(x-radius,labelY-(primary?10:6),radius*2,primary?20:12,3);
+  ctx.fill();
+  ctx.fillStyle='#081324';
+  ctx.fillRect(x-bar/2-1,barY,bar+2,3);
+  ctx.fillStyle=color;
+  ctx.fillRect(x-bar/2,barY+1,bar*p.hp/rules.maxHp,2);
+  ctx.font=primary ? 'bold 14px sans-serif' : 'bold 10px sans-serif';
+  ctx.fillStyle=mark.color || '#f1f7ff';
+  ctx.fillText(name || '#'+p.id,x,labelY,radius*2-2);
+}
+
+function focusArrow(x,y,color) {
+  ctx.fillStyle=color;
+  ctx.beginPath();
+  ctx.moveTo(x-5,y-7); ctx.lineTo(x+5,y-7); ctx.lineTo(x,y-1); ctx.fill();
+}
+
 function draw() {
-  if (!frame || frame.phase === 'waiting' || frame.phase === 'countdown') return;
+  if (!frame || frame.phase === 'waiting' || frame.phase === 'countdown' || frame.phase === 'zone') return;
   const now = performance.now();
   if (shake && now - shake.start >= shakeMs) shake = null;
   const w = canvas.clientWidth, h = canvas.clientHeight;
@@ -748,15 +901,33 @@ function draw() {
   const nearest = wall ? 0 : Math.min(rules.sight, ...frame.players
     .filter(p => p.id !== focusId && p.hp)
     .map(p => Math.hypot(world.get(p.id).x - focus.x, world.get(p.id).y - focus.y)));
-  const extent = Math.max(115, nearest + 12);
-  const scale = wall ? Math.min((w - 70) / rules.width, (h - 100) / rules.height) :
-    Math.max(0.2, Math.min(w - 52, h - 148) / (extent * 2));
-  const ox = w / 2 - (focus?.x ?? rules.width / 2) * scale;
-  const oy = h / 2 - (focus?.y ?? rules.height / 2) * scale + (wall ? 10 : 0);
+  const top = wall && w > 600 ? 40 : 58;
+  const living = frame.players.filter(p=>p.hp);
+  const hideDetails = frame.alive > detailLimit;
+  const dense = frame.phase==='battle' && (hideDetails || (!wall && living.length>6));
+  // In a crowd, enlarge the local group without losing any actor
+  // from the previous phone viewport.
+  const span = Math.min(w-52,h-148);
+  let scale = wall ? Math.min((w - 70) / rules.width, (h - 100) / rules.height) :
+    Math.max(0.2, span/(2*Math.max(115,nearest+12)));
+  if (!wall && dense && living.length>6) {
+    const originalScale = scale;
+    let fit = Math.max(originalScale,span/104);
+    for (const p of living) {
+      const point=world.get(p.id);
+      const dx=Math.abs(point.x-focus.x), dy=Math.abs(point.y-focus.y);
+      if (dx*originalScale>w/2 || dy*originalScale>h/2-top) continue;
+      fit=Math.min(fit,(w/2-13)/Math.max(1,dx),(h/2-top-(hideDetails?15:27))/Math.max(1,dy));
+    }
+    scale=Math.max(originalScale,fit);
+  }
+  let ox = w / 2 - (focus?.x ?? rules.width / 2) * scale;
+  let oy = h / 2 - (focus?.y ?? rules.height / 2) * scale + (wall ? 10 : 0);
+  if (wall && dense && w>100 && h>top+100)
+    ({scale,ox,oy}=crowdCamera(living,world,w,h,top));
   ctx.clearRect(0,0,w,h);
   ctx.save();
   ctx.beginPath();
-  const top = wall && w > 600 ? 40 : 58;
   ctx.rect(0, top, w, Math.max(0, h - top - 46));
   ctx.clip();
   if (shake) {
@@ -774,13 +945,20 @@ function draw() {
     ctx.fillRect(ox, y, width, height);
   }
   const positions = new Map([...world].map(([id, p]) => [id, {x:ox + p.x*scale, y:oy + p.y*scale}]));
-  const living = frame.players.filter(p => p.hp);
   // In a close fight the two extra lines below each fighter cover other zones.
-  const crowded = living.length > (wall ? 16 : 6) || (frame.hazards.length>0 &&
+  const crowded = (wall ? hideDetails : living.length>6) || (frame.hazards.length>0 &&
     living.some((p,i)=>living.some((q,j)=>i<j && Math.abs(p.x-q.x)*scale<86 && Math.abs(p.y-q.y)*scale<58)));
-  const r = crowded ? 10 : wall ? Math.min(20,Math.max(12,scale * 23)) : Math.min(18, Math.max(10, scale * 18));
+  // The normal name, HP, mode and sect span more than two sprite heights.
+  const compactFinal = wall && frame.phase==='battle' && !hideDetails &&
+    living.some((p,i)=>living.some((q,j)=>i<j &&
+      Math.abs(p.x-q.x)*scale<130 && Math.abs(p.y-q.y)*scale<128));
+  const r = dense || compactFinal || crowded ? spriteSize/2 : wall ? Math.min(20,Math.max(16,scale * 23)) : Math.min(18,Math.max(16,scale * 18));
+  const players = wall ? frame.players : [...frame.players].sort((a,b) =>
+    Number(b.id === focusId) - Number(a.id === focusId));
+  const focusColor = frame.watching ? '#75d6ff' : '#ffdf47';
+  const markers = dense || compactFinal ? crowdMarkers(players,positions,focusId,w,h,top,focusColor,hideDetails) : null;
   const tick = frame.tick + (now-tickArrived)/rules.tickMs;
-  lighting.ground(ctx,living,positions,r);
+  lighting.ground(ctx,markers ? living.filter(p=>markers.has(p.id)) : living,markers || positions,r);
   lighting.prepare(frame,world,tick);
   drawSkills(positions,ox,oy,scale,r,crowded,now);
   // Keep the exact boundaries readable when many ultimates overlap.
@@ -858,14 +1036,13 @@ function draw() {
   ctx.strokeStyle = '#081324ed';
   ctx.lineWidth = 3;
   ctx.lineJoin = 'round';
-  const players = wall ? frame.players : [...frame.players].sort((a,b) =>
-    Number(b.id === focusId) - Number(a.id === focusId));
-  const focusColor = frame.watching ? '#75d6ff' : '#ffdf47';
-  const labels = wall ? [] : phoneLabels(players, positions, focusId, r, w, h, top, focusColor);
+  const labels = wall || dense || hideDetails ? [] : phoneLabels(players, positions, focusId, r, w, h, top, focusColor);
   for (const p of wall ? players : players.reverse()) {
     const impact = impacts.get(p.id);
     if (!p.hp && p.id !== focusId && !impact) continue;
-    const {x,y} = positions.get(p.id);
+    const mark = markers?.get(p.id);
+    if (markers && !mark) continue;
+    const {x,y} = mark || positions.get(p.id);
     if (!wall && (x < -r || x > w+r || y < top-r || y > h-46+r)) continue;
     const color = p.hp ? colors[p.mode] : '#8898ad';
     if (impact) {
@@ -904,6 +1081,15 @@ function draw() {
       ctx.arc(x,y,r+3,-Math.PI/2,2*Math.PI*(p.stunUntil-frame.tick)*rules.tickMs/1000-Math.PI/2);
       ctx.stroke();
       ctx.restore();
+    }
+    if (hideDetails) {
+      if (!wall && p.id===focusId) focusArrow(x,y-r,focusColor);
+      continue;
+    }
+    if (mark) {
+      drawMarker(p,mark,color,r);
+      if (mark.name) focusArrow(x,y-r,focusColor);
+      continue;
     }
     const tag = '#' + p.id;
     const bw = crowded ? 19 : wall ? 50 : r * 2 + 8;
@@ -966,7 +1152,7 @@ function draw() {
     }
   }
   ctx.restore();
-  if (wall && living.length<=16 && frame.hazards.length) {
+  if (wall && !hideDetails && frame.hazards.length) {
     const first = frame.hazards.find(h=>frame.tick<h.due);
     if (first) {
       const count = frame.hazards.filter(h=>h.batch===first.batch).length;
@@ -1158,10 +1344,71 @@ function showRecord(state, previous) {
     label('watchHint','관전할 현자를 선택하세요');
 }
 
+const zonePanel = document.createElement('section');
+zonePanel.id = 'zones';
+zonePanel.hidden = true;
+zonePanel.setAttribute('aria-labelledby','zoneTitle');
+zonePanel.innerHTML = `
+  <div class="row"><h2 id="zoneTitle">시작 구역 선택</h2><b id="zoneTime" role="timer"></b></div>
+  <progress id="zoneClock" aria-label="구역 선택 남은 시간"></progress>
+  <div id="zoneMap"><svg viewBox="0 0 960 600" aria-hidden="true"></svg></div>
+  <strong id="zoneChoice" role="status"></strong>
+  <p id="zoneHint"></p>`;
+document.querySelector(wall ? '.arena' : '.phone').append(zonePanel);
+
+// Clockwise from north. Each polygon meets the rail where its ray exits
+// the server's arena. The label is also a keyboard-accessible button.
+const zoneLevels = ['비어 있음','여유','보통','혼잡'];
+const zoneButtons = [
+  ['A',480,165,'345,160 444,106 544,106 624,150'],
+  ['B',702,225,'624,150 889,298 873,308'],
+  ['C',702,391,'873,308 618,460'],
+  ['D',480,451,'618,460 524,513 444,513 342,460'],
+  ['E',258,391,'342,460 92,327 92,308'],
+  ['F',258,225,'92,308 92,298 345,160']
+].map(([zone,x,y,edge]) => {
+  const region = document.createElementNS('http://www.w3.org/2000/svg','polygon');
+  region.setAttribute('points','480,308 '+edge);
+  $('zoneMap').querySelector('svg').append(region);
+  const button = document.createElement('button');
+  button.dataset.zone = zone;
+  button.style.left = (x/9.6)+'%';
+  button.style.top = (y/6)+'%';
+  const level = document.createElement('small');
+  button.append(zone,level);
+  button.onclick = () => {
+    if (!wall && me && frame?.phase === 'zone' && ws.readyState === WebSocket.OPEN)
+      ws.send(JSON.stringify({type:'zone',zone}));
+  };
+  region.onclick = () => button.click();
+  $('zoneMap').append(button);
+  return {button,region,level,zone};
+});
+
+function showZones(state) {
+  const editable = !wall && !!me;
+  label('zoneTime',state.remaining+'초');
+  $('zoneClock').max = rules.zoneSeconds;
+  $('zoneClock').value = state.remaining;
+  for (const [i,{button,region,level,zone}] of zoneButtons.entries()) {
+    const selected = state.zone === zone;
+    button.disabled = !editable || !state.remaining;
+    button.setAttribute('aria-pressed',String(selected));
+    button.dataset.level = region.dataset.level = state.density[i];
+    region.classList.toggle('selected',selected);
+    const value = zoneLevels[state.density[i]];
+    if (level.textContent !== value) level.textContent = value;
+  }
+  label('zoneChoice', !editable ? '휴대폰에서 시작 구역을 선택하세요' :
+    state.zone ? state.zone+' 구역 선택 완료' : '지도에서 구역을 눌러 주세요');
+  label('zoneHint', state.zone ? '다른 구역으로 옮기면 그 구역의 마지막 순번이 됩니다.' :
+    '먼저 선택할수록 외곽에서 시작합니다. 선택하지 않으면 가장 한산한 구역에 배정됩니다.');
+}
+
 function update(state) {
   const previous = frame;
   // A new spectator target is a camera cut, not a movement.
-  glide = new Map(previous && previous.watching === state.watching ? previous.players.map(p => [p.id, {...position(p), walkFrame:p.walkFrame}]) : []);
+  glide = new Map(previous && previous.phase !== 'zone' && previous.watching === state.watching ? previous.players.map(p => [p.id, {...position(p), walkFrame:p.walkFrame}]) : []);
   arrived = performance.now();
   updateDust(state, previous);
   // A finished round can keep broadcasting the same tick. Never restart its tail.
@@ -1171,16 +1418,29 @@ function update(state) {
   frame = state;
   const lobby = state.phase === 'waiting' || state.phase === 'countdown';
   if (credits.open && state.phase !== 'waiting') credits.close();
+  const zoning = state.phase === 'zone';
+  zonePanel.hidden = !zoning;
   $('lobby').hidden = !lobby;
   if (wall) {
     showWall(state);
-    document.querySelector('.log').hidden = lobby;
+    document.querySelector('.wall').classList.toggle('packed',state.phase==='battle' && state.alive>detailLimit);
+    document.querySelector('.log').hidden = lobby || zoning;
   } else {
     me = state.selfId;
-    document.querySelector('.arena').hidden = lobby;
-    document.querySelector('.vitals').hidden = lobby;
+    document.querySelector('.arena').hidden = lobby || zoning;
+    document.querySelector('.vitals').hidden = lobby || zoning;
   }
   if (!wall) $('appearance').hidden = true;
+  if (zoning) {
+    if (wall) label('count','참가 '+state.count+'명');
+    else {
+      enable(false);
+      document.querySelector('.controls').hidden = true;
+      document.querySelector('.records').hidden = true;
+    }
+    showZones(state);
+    return;
+  }
   if (lobby) {
     if (!wall && !previous && state.editable && !state.registered && !$('nickname').value) restoreName();
     showLobby(state);
@@ -1226,7 +1486,7 @@ function update(state) {
         $('hairOptions').hidden = !editable;
         label('appearanceTitle', editable ? (focus.augment === 'hwasan' ? '화산파' : '소림') + ' · 머리 선택' : '전투 시작 대기');
         label('appearanceTime', state.remaining+'초');
-        label('appearanceHint', editable ? '시간이 끝나면 선택한 모습으로 전투를 시작합니다.' : '현재 문파의 외형은 그대로 유지됩니다.');
+        label('appearanceHint', editable ? '시간이 끝나면 시작 구역을 선택합니다.' : '현재 문파의 외형은 그대로 유지됩니다.');
         const options = $('hairOptions');
         if (editable && options.dataset.sect !== focus.augment) {
           options.dataset.sect = focus.augment;

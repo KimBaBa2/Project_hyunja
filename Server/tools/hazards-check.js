@@ -44,11 +44,12 @@ try {
   const [a,b,c]=match.players;
   for (const [i,p] of match.players.entries()) {
     assert.equal(match.augment(p,{type:'augment',choice:'tang'}),'applied');
-    Object.assign(p,{x:[400,460,860][i],y:300});
+
   }
   assert.equal(match.choose(c,{type:'choose',mode:'guard',seq:1}),'applied');
-  const setup=RULES.selectionRounds*RULES.selectionSeconds+RULES.customSeconds;
+  const setup=RULES.selectionRounds*RULES.selectionSeconds+RULES.customSeconds+RULES.zoneSeconds;
   await wall.waitForFunction(()=>frame?.tick>0,undefined,{timeout:(setup+5)*1000});
+  match.players.forEach((p,i)=>Object.assign(p,{x:[400,460,860][i],y:300}));
   assert.ok([a,b].every(p=>p.augment==='tang' && p.cards.length>0));
   for (const p of [a,b]) assert.equal(match.choose(p,{type:'choose',mode:'guard',seq:1}),'applied');
   await see(()=>frame.hazards.length===2);

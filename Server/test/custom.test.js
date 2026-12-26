@@ -48,10 +48,12 @@ test('소림 외형은 필살기 공통 마감부터 10초만 변경하고 전�
   assert.equal(room.customize(a,{...request,hair:0},84999),'applied');
   assert.equal(room.customize(a,request,85000),'invalid');
   room.step(85000);
-  assert.equal(room.snapshot(85000).phase,'battle');
+  assert.equal(room.snapshot(85000).phase,'zone');
   assert.equal(room.customize(a,request,85001),'invalid');
   assert.equal(a.player.hair,0);
-  room.step(85050);
+  room.step(95000);
+  assert.equal(room.snapshot(95000).phase,'battle');
+  room.step(95050);
   assert.equal(room.match.tick,1);
 });
 

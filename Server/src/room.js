@@ -1,8 +1,12 @@
+import { ZoneSelection, sites } from './zones.js';
 import {privateState} from './effects.js';
 import { choices } from './cards.js';
 import { RULES, nearby } from './match.js';
 
 const hairChoices = {shaolin:[0, 2], hwasan:[0, 1, 2, 3]};
+for (const [zone, points] of sites)
+  if (points.length < RULES.capacity) throw new Error('Insufficient spawn sites in zone ' + zone);
+
 const countdownMs = RULES.countdownSeconds * 1000;
 
 function validBotPlan(plan) {
@@ -27,6 +31,8 @@ export class Room {
   deadline = null;
   selectionEnd = null;
   customEnd = null;
+  zoneEnd = null;
+  zones = null;
   round = 0;
   notice = '';
   nextId = 1;
@@ -102,6 +108,14 @@ export class Room {
     return 'applied';
   }
 
+  selectZone(member, request, now) {
+    if (!member.player || this.zoneEnd === null || now >= this.zoneEnd ||
+        request?.type !== 'zone' || Object.keys(request).length !== 2 ||
+        !sites.has(request.zone)) return 'invalid';
+    this.zones.choose(member.player, request.zone);
+    return 'applied';
+  }
+
   pick(member, request, now) {
     if (!member.player || this.selectionEnd === null || now >= this.selectionEnd) return 'invalid';
     const p = member.player;
@@ -159,7 +173,16 @@ export class Room {
       if (this.selectionEnd !== null) return;
     }
     if (this.customEnd !== null) {
-      if (now >= this.customEnd) this.customEnd = null;
+      if (now < this.customEnd) return;
+      this.zoneEnd = this.customEnd + RULES.zoneSeconds * 1000;
+      this.customEnd = null;
+      this.zones = new ZoneSelection();
+    }
+    if (this.zoneEnd !== null) {
+      if (now < this.zoneEnd) return;
+      this.zones.place(this.match.players, this.match.random);
+      this.zoneEnd = null;
+      this.zones = null;
       return;
     }
     if (this.started) return this.match.step();
@@ -176,7 +199,11 @@ export class Room {
       Object.assign(member.player, member.loadout, {online:member.online});
     }
     if (this.fillBots) this.match.fillWithBots(this.nextId);
-    if (this.fillBots && !roster.length) return this.prepareBots();
+    if (this.fillBots && !roster.length) {
+      this.prepareBots();
+      new ZoneSelection().place(this.match.players, this.match.random);
+      return;
+    }
     this.selectionEnd = now + RULES.selectionSeconds * 1000;
   }
 
@@ -208,6 +235,11 @@ export class Room {
       state.phase = 'custom';
       state.remaining = Math.max(0, Math.ceil((this.customEnd - now) / 1000));
     }
+    if (this.zoneEnd !== null) {
+      state.phase = 'zone';
+      state.remaining = Math.max(0, Math.ceil((this.zoneEnd - now) / 1000));
+      state.density = this.zones.levels(this.match.players.length);
+    }
     state.canJoin = this.waiting && !full;
     return {...state, entering, spectators};
   }
@@ -217,6 +249,11 @@ export class Room {
     if (roster) return {...shared, editable:!!member.id && (!!member.nickname || roster.length < RULES.capacity),
       selfId:member.id, loadout:member.nickname ? member.loadout : null,
       registered:!!member.nickname, watching:0, record:null};
+    if (this.zones) {
+      return {type:'state', phase:'zone', tick:0, remaining:state.remaining, density:state.density,
+        zone:this.zones.choices.get(member.player) ?? '', selfId:member.player?.id ?? 0,
+        alive:state.alive, players:[], hits:[], swings:[], cues:[], walls:[], images:[], hazards:[]};
+    }
     const self = member.player || member;
     return {...nearby(shared, self), cards:self.cards,...privateState(self),
       options:member.player && state.round ? choices(self,state.round):undefined, selfId:member.player?.id || 0};

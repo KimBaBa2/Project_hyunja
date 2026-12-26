@@ -36,11 +36,21 @@ try{
   }
   await phone.reload();
   await phone.locator('[data-hair="2"][aria-pressed="true"]').waitFor({timeout:6000});
+  await phone.locator('[data-zone="A"]').waitFor({timeout:13000});
+  assert.equal(await phone.locator('[data-zone]').count(),6);
+  for (const zone of ['A','B','A']) {
+    await phone.locator('[data-zone="'+zone+'"]').tap();
+    await phone.locator('[data-zone="'+zone+'"][aria-pressed="true"]').waitFor({timeout:1500});
+    await wall.until(m=>m.phase==='zone' && m.density[zone==='A'?0:1]===1);
+  }
+  await phone.reload();
+  await phone.locator('[data-zone="A"][aria-pressed="true"]').waitFor({timeout:3000});
+  await phone.screenshot({path:'../Logs/zone-choice.png'});
   await started;
   await phone.locator('#ultimate:enabled').tap();
   await phone.getByText('사용 완료',{exact:true}).waitFor({timeout:4000});
   assert.deepEqual(errors,[]);
-  console.log('PASS: 7 choices, hair switch, reconnect, ultimate',picks);
+  console.log('PASS: 7 choices, hair switch, zone changes, reconnect, ultimate',picks);
 }finally{
   await browser?.close();
   game.close();

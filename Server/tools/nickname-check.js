@@ -61,7 +61,7 @@ try {
     assert.equal(await client.profile('현자'+id),'saved');
   }
   await wall.click('#start');
-  const prepareSeconds = RULES.countdownSeconds + RULES.selectionSeconds*RULES.selectionRounds + RULES.customSeconds;
+  const prepareSeconds = RULES.countdownSeconds + RULES.selectionSeconds*RULES.selectionRounds + RULES.customSeconds + RULES.zoneSeconds;
   await wall.waitForFunction(()=>frame?.phase==='custom' && frame.alive===17, null,
     {timeout:(prepareSeconds+10)*1000});
   const [self,near] = match.players;
@@ -70,15 +70,15 @@ try {
   for (const p of match.players) Object.assign(p,{x:480,y:300,mode:'guard',augment:'hwasan',
     cards:['H02','H04','H09','H10','H15','HU1']});
   await wall.waitForFunction(()=>frame?.phase==='battle' && frame.alive===17);
+  for (const p of match.players) Object.assign(p,{x:480,y:300});
   await phone.waitForFunction(()=>frame?.players.length===13 && frame.players.every(p=>{
     return p && Math.abs(position(p).x-480)<1 && Math.abs(position(p).y-300)<1;
   }));
   const crowded = await painted(wall);
-  assert.ok(crowded.some(([text])=>text==='#1'));
+  assert.ok(!crowded.some(([text])=>text.startsWith('#')));
   assert.ok(!crowded.some(([text])=>text.includes('별빛')));
   const personal = await painted(phone);
-  assert.deepEqual(personal.at(-1),['별빛','#ffdf47']);
-  assert.equal(personal.filter(([text])=>text.startsWith('#')).length,12);
+  assert.ok(!personal.some(([text])=>text.includes('별빛') || text.startsWith('#')));
   self.hp = 1;
   Object.assign(near,{mode:'attack',target:self,ready:0});
   await wall.waitForFunction(()=>frame.alive===16);
@@ -89,6 +89,7 @@ try {
     await phone.selectOption('#target',String(id));
     await phone.waitForFunction(id=>frame.watching===id,id);
     assert.deepEqual((await painted(phone)).filter(([,color])=>color==='#75d6ff'),[['현자'+id,'#75d6ff']]);
+    assert.equal((await painted(phone)).filter(([text])=>text.startsWith('#')).length,12);
     assert.ok((await phone.textContent('#name')).includes('관전 중 · 현자'+id));
   }
   // Keep the runner at the edge so both phone cameras see the entire evade.

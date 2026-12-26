@@ -42,14 +42,14 @@ test('149 wait, 150 still need the host, then one countdown and distinct spawn p
   assert.equal(m.players.length,0);
   room.step(130000);
   assert.equal(room.snapshot(130000).phase,'selection');
-  room.step(210000);
-  const first = room.snapshot(210000);
+  room.step(220000);
+  const first = room.snapshot(220000);
   for (const option of RULES.augments) assert.equal(first.players.filter(p=>p.augment===option.id).length,50);
   assert.equal(first.phase,'battle');
   assert.equal(m.join(),null);
   assert.equal(new Set(first.players.map(p=>p.x+','+p.y)).size,150);
   assert.ok(first.players.every(p=>p.hp===RULES.maxHp));
-  room.step(210050);
+  room.step(220050);
   assert.equal(m.tick,1);
   assert.ok(m.players.every(p=>p.joined===0));
 });
@@ -203,8 +203,8 @@ test('a last-second registration keeps normal timing even after disconnect', () 
   assert.equal(room.match.bots,149);
   room.step(75000);
   assert.equal(room.snapshot(75000).phase,'custom');
-  room.step(85000);
-  assert.equal(room.snapshot(85000).phase,'battle');
+  room.step(95000);
+  assert.equal(room.snapshot(95000).phase,'battle');
 });
 
 test('bad bot count, sect, card or round cannot start a countdown', () => {

@@ -26,6 +26,7 @@ namespace Hyunja
         // One normal and one hit material per hair layer, including the plain body.
         readonly Material[] materials = new Material[10];
         float arenaScale;
+        Vector2 arenaOffset;
         readonly List<SpriteRenderer> bodies = new();
         readonly List<(Rect bounds, bool hidden)> feet = new();
         readonly List<Light2D> lights = new();
@@ -159,9 +160,10 @@ namespace Hyunja
             }
         }
 
-        public void Begin(bool updateBodies, float scale)
+        public void Begin(bool updateBodies, float scale, Vector2 offset)
         {
             arenaScale = scale;
+            arenaOffset = offset;
             camera.enabled = true;
             lightCount = 0;
             if (!updateBodies) return;
@@ -254,7 +256,7 @@ namespace Hyunja
             var lamp = lights[lightCount++];
             lamp.enabled = true;
             // All attack geometry stays in world units until it reaches the 960 x 600 camera.
-            lamp.transform.position = new Vector3(center.x, -center.y, 0) * arenaScale;
+            lamp.transform.position = new Vector3(center.x * arenaScale + arenaOffset.x, -center.y * arenaScale - arenaOffset.y, 0);
             lamp.pointLightOuterRadius = radius * arenaScale;
             lamp.color = tint;
             lamp.intensity = strength * Reflection;
