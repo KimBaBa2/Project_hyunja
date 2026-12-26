@@ -163,3 +163,15 @@ test('a 149-target sweep retains the count and contacts without a range ring in 
   assert.ok(copy.some(e=>e.kind==='H14'&&e.target&&e.value===6));
   assert.deepEqual(copy,view.feedback);
 });
+
+test('kill rewards report only the actual health restored in the lethal tick',()=>{
+  const {m,p,q}=duel('T02 T04 T07 T12 T13 TU3');
+  p.ready=999;
+  q.hp=24;
+  m.step();
+  p.hp=p.maxHp-17;
+  assert.equal(ultimate(p,m.tick,m.players),'applied');
+  advance(m,14);
+  assert.equal(p.hp,p.maxHp);
+  assert.deepEqual(p.recentFeedback.filter(e=>e.kind==='heal').map(e=>[e.tick,e.value]),[[14,17]]);
+});
