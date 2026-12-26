@@ -203,3 +203,35 @@ test('150-player spray is not truncated by the phone visibility limit',()=>{
   assert.equal(m.hits.length,149);
   assert.equal(a.dealt,149*14);
 });
+
+test('a missed punch costs the full period even when its target disappears',()=>{
+  const m=new Match(), a=fighter(m,'shaolin'), b=fighter(m,'hwasan',450,300,'guard');
+  step(m);
+  b.y=360;
+  step(m,6);
+  assert.equal(m.hits.length,0);
+  step(m,17);
+  assert.equal(a.punch,null);
+  step(m);
+  assert.equal(a.punch.due,31);
+});
+
+test('dense poison ticks count all damage while bounding the display history',()=>{
+  const m=new Match({fullRoster:true});
+  while (m.canJoin) fighter(m,'tang',450);
+  step(m,25);
+  assert.equal(m.tickHits.length,RULES.capacity*Math.ceil(RULES.maxHp/36));
+  assert.equal(m.event,m.tickHits.length);
+  assert.equal(m.snapshot().hits.length,RULES.capacity*2);
+  assert.equal(m.players.reduce((sum,p)=>sum+p.dealt,0),RULES.capacity*RULES.maxHp);
+  assert.equal(m.result.reason,'draw');
+});
+
+test('two guards can hold without a timeout and resume combat on attack',()=>{
+  const m=new Match(), a=fighter(m,'hwasan',400,300,'guard'), b=fighter(m,'shaolin',460,300,'guard');
+  step(m,120000/RULES.tickMs);
+  assert.deepEqual([m.result,a.hp,b.hp,m.event],[null,300,300,0]);
+  choose(m,a,'attack');
+  step(m);
+  assert.equal(b.hp,298);
+});

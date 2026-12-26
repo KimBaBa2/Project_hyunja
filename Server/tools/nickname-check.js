@@ -21,6 +21,24 @@ async function painted(page) {
   });
 }
 
+// Count only character sprites. Text, HP bars and other fighters must stay legible.
+async function checkEvade(page,evading) {
+  await page.waitForFunction(expected=>frame.players.some(p=>
+    p.id===3 && p.mode===(expected ? 'evade' : 'guard')),evading);
+  const alphas = await page.evaluate(()=>{
+    const values = [];
+    const original = ctx.drawImage;
+    ctx.drawImage = function(image,...args) {
+      if (image===sage) values.push(this.globalAlpha);
+      return original.call(this,image,...args);
+    };
+    try { draw(); } finally { ctx.drawImage = original; }
+    return values;
+  });
+  assert.ok(alphas.length>=2);
+  assert.deepEqual(alphas.filter(a=>a!==1),evading ? [0.45] : []);
+}
+
 try {
   browser = await chromium.launch({channel:process.env.BROWSER || 'chrome'});
   const wall = await browser.newPage({viewport:{width:1440,height:900}});
@@ -29,7 +47,15 @@ try {
   await phone.goto(game.url);
   await phone.fill('#nickname','별빛');
   await wall.waitForFunction(()=>frame?.count===1);
-  for (let id=2; id<=17; id++) {
+  const [opponent,runner] = await Promise.all([1,2].map(()=>browser.newPage({
+    viewport:{width:390,height:844},isMobile:true,hasTouch:true
+  })));
+  for (const [i,page] of [opponent,runner].entries()) {
+    await page.goto(game.url);
+    await page.fill('#nickname','현자'+(i+2));
+    await wall.waitForFunction(id=>frame.count===id,i+2);
+  }
+  for (let id=4; id<=17; id++) {
     const client = peer(game.url,await ticket(game.url));
     await client.ready;
     assert.equal(await client.profile('현자'+id),'saved');
@@ -60,7 +86,15 @@ try {
     assert.deepEqual((await painted(phone)).filter(([,color])=>color==='#75d6ff'),[['현자'+id,'#75d6ff']]);
     assert.ok((await phone.textContent('#name')).includes('관전 중 · 현자'+id));
   }
-  console.log('17 to 16, overlapping names, elimination and spectator switching passed');
+  // Keep the runner at the edge so both phone cameras see the entire evade.
+  Object.assign(near,{x:840,y:300,mode:'guard'});
+  Object.assign(match.players[2],{x:900,y:300,mode:'guard',target:near});
+  const pages = [runner,opponent,phone,wall];
+  await Promise.all(pages.map(p=>p.waitForFunction(()=>frame.players.some(p=>p.id===3 && p.x===900))));
+  await runner.locator('[data-mode=evade]').tap();
+  await Promise.all(pages.map(p=>checkEvade(p,true)));
+  await Promise.all(pages.map(p=>checkEvade(p,false)));
+  console.log('Names, elimination, spectator switching and evade opacity on all four views passed');
 } finally {
   await browser?.close();
   game.close();

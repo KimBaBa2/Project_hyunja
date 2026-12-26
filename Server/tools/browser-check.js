@@ -84,7 +84,8 @@ try {
   await see(a,'current','수비');
   await see(b,'current','공격');
   // Hit history spans three seconds and may include attacks before guard was confirmed.
-  const guardTick = await a.evaluate(()=>frame.tick);
+  await wall.waitForFunction(()=>frame.players.find(p=>p.id===1).mode==='guard');
+  const guardTick = await wall.evaluate(()=>frame.tick);
   for (const page of [wall,a,b]) {
     await page.waitForFunction(t=>frame.hits.some(h=>h.tick>t && h.from===2 && h.to===1 && h.damage===2),guardTick);
   }
@@ -93,7 +94,7 @@ try {
   await Promise.all([wall,a,b].map(async p=>{
     await p.waitForFunction(()=>frame.players.every(p=>p.mode==='guard'));
     const hits = await p.evaluate(t=>frame.hits.filter(h=>h.tick>t),guardTick);
-    assert.ok(hits.length && hits.every(h=>h.from===2 && h.to===1));
+    assert.ok(hits.length && hits.every(h=>h.from===2 && h.to===1 && [2,3].includes(h.damage)), JSON.stringify(hits));
     await p.waitForFunction(()=>!slashes.length && frame.hits.length>0);
   }));
   const health = await a.locator('#hp').textContent();

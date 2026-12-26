@@ -175,6 +175,7 @@ async function run(game,browser) {
   console.log('ACKs',ackCount,'rejoins 15, stale retries rejected',phoneA,phoneB);
   // Release guards after both 100-input samples so neither test phone dies mid-sample.
   await Promise.all(users.map(u=>u.client.send({type:'choose',mode:'attack',seq:++u.seq})));
+  assert.equal(ackCount,users.length*6);
   const losses = await wall.until(m=>m.alive>1 && m.players?.some(p=>p.id>2 && !p.hp),85000);
   const spectator = users.find(u=>!losses.players.find(p=>p.id===u.client.id).hp);
   assert.ok(spectator);

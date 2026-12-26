@@ -56,7 +56,9 @@ export function planMove(p,alive,rules) {
   if (p.mode==='evade') {
     forward = -rules.speed*1.16;
   } else if (p.augment===sword.id && distance<=sword.reach) {
-    forward = Math.max(-rules.speed*.8,Math.min(rules.speed*.8,distance-orbitRadius));
+    // Reserve sideways movement even when first entering reach or sharing a spawn point.
+    const maxRadial = rules.speed * 0.8;
+    forward = Math.max(-maxRadial,Math.min(maxRadial,distance-orbitRadius));
     sideways = p.turn*Math.sqrt(rules.speed**2-forward**2);
   } else {
     const reach = p.augment===sword.id ? sword.reach : p.augment===fist.id ? fist.reach : fan.reach;
