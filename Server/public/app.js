@@ -228,7 +228,54 @@ $('openCredits').addEventListener('click', () => {
   else credits.showModal();
 });
 
+function setupBotForm(catalogue) {
+  const groups = $('botGroups');
+  groups.replaceChildren();
+  label('botSetup', '봇 설정 · 랜덤');
+  const limit = rules.capacity / rules.augments.length;
+  for (const sect of rules.augments) {
+    const group = document.createElement('fieldset');
+    group.dataset.sect = sect.id;
+    const legend = document.createElement('legend');
+    legend.textContent = sect.name;
+    group.append(legend);
+    function addSelect(title) {
+      const field = document.createElement('label');
+      const select = document.createElement('select');
+      field.append(title, select);
+      group.append(field);
+      return select;
+    }
+    const count = addSelect('인원');
+    count.add(new Option('전체 ' + limit + '명', limit));
+    for (let i = 1; i < limit; i++) count.add(new Option(i + '명', i));
+    for (let i = 1; i < rules.selectionRounds; i++) {
+      const select = addSelect(i === rules.selectionRounds - 1 ? '필살기' : i + '회');
+      select.add(new Option('랜덤', ''));
+      for (const card of catalogue) {
+        if (card.sect === sect.id && card.round === i) select.add(new Option(card.name, card.id));
+      }
+    }
+    groups.append(group);
+  }
+}
+
+function readBotPlan() {
+  const plan = {};
+  for (const group of $('botGroups').children) {
+    const [count, ...fields] = group.querySelectorAll('select');
+    const cards = fields.map(field => field.value || null);
+    if (cards.some(Boolean)) plan[group.dataset.sect] = {count:Number(count.value), cards};
+  }
+  return plan;
+}
+
 if (wall) {
+  $('botSetup').onclick = () => $('botDialog').showModal();
+  $('botDialog').onclose = () => {
+    const total = Object.values(readBotPlan()).reduce((sum, preset) => sum + preset.count, 0);
+    label('botSetup', total ? '봇 설정 · ' + total + '명 지정' : '봇 설정 · 랜덤');
+  };
   $('fill').addEventListener('click', () => {
     if (frame?.canJoin && ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify({type:'fill', key:roomKey}));
@@ -236,7 +283,8 @@ if (wall) {
   });
   $('start').addEventListener('click', () => {
     if (frame?.phase === 'waiting' && ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify({type:'start', key:roomKey}));
+      const botPlan = $('botSetup').hidden ? undefined : readBotPlan();
+      ws.send(JSON.stringify({type:'start', key:roomKey, botPlan}));
     }
   });
   $('next').addEventListener('click', () => {
@@ -945,6 +993,8 @@ function showWall(state) {
   $('closed').hidden = !state.result;
   $('next').hidden = !state.result;
   $('fill').hidden = !allowBots || !waiting || state.count === rules.capacity;
+  $('botSetup').hidden = !allowBots || !waiting || state.bots !== rules.capacity;
+  if ($('botSetup').hidden && $('botDialog').open) $('botDialog').close();
   label('bots',state.bots ? '봇 ' + state.bots + '명 포함' : '');
   $('start').hidden = !waiting;
   $('start').disabled = !waiting || state.count < state.required;
@@ -1119,6 +1169,7 @@ function connect() {
       status('연결됨', true);
       if (wall) {
         allowBots = msg.allowBots;
+        if (allowBots) setupBotForm(msg.botCards);
         $('qr').src = 'data:image/png;base64,' + msg.qr;
         $('qr').hidden = false;
         $('link').href = msg.url;

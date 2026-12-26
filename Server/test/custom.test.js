@@ -96,10 +96,12 @@ test('자동 배정된 화산파 봇도 머리를 한 번 뽑는다', t => {
   const room = new Room(new Match({fullRoster:true}));
   room.fillWithBots();
   room.start(0);
-  room.step(5000);
   t.mock.method(Math,'random',()=>0.8);
-  room.step(15000);
+  room.step(5000);
   const bots = room.match.players.filter(p=>p.bot && p.augment==='hwasan');
-  assert.ok(bots.length > 0);
+  assert.equal(bots.length,50);
+  assert.ok(bots.every(p=>p.hair===3));
+  Math.random.mock.mockImplementation(()=>0.1);
+  room.step(5050);
   assert.ok(bots.every(p=>p.hair===3));
 });

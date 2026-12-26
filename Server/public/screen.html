@@ -43,6 +43,7 @@
         <h2 id="join">QR로 참가</h2>
         <a id="link" target="_blank" rel="noreferrer"></a>
         <button id="fill" hidden>빈자리에 봇 채우기</button>
+        <button id="botSetup" hidden>봇 설정 · 랜덤</button>
         <span id="spectators"></span>
         <button id="start" disabled>게임 시작</button>
       </div>
@@ -56,5 +57,13 @@
       <div class="log"><h2>최근 전투</h2><div id="hit">첫 타격을 기다리는 중</div></div>
     </aside>
   </main>
+  <dialog id="botDialog" aria-labelledby="botTitle">
+    <form method="dialog" id="botForm">
+      <h2 id="botTitle">봇 전용 테스트</h2>
+      <p>사람이 참가하면 설정이 적용되지 않습니다. 지정 인원 외에는 무작위로 선택합니다.</p>
+      <div id="botGroups"></div>
+      <div class="row"><button type="reset">모두 랜덤</button><button>설정 완료</button></div>
+    </form>
+  </dialog>
 </body>
 </html>

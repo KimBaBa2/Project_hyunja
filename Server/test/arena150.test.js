@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Match, RULES, nearby } from '../src/match.js';
+import { choices } from '../src/cards.js';
 import { Room } from '../src/room.js';
 import { serve } from '../src/server.js';
 import { peer, ticket } from '../tools/peer.js';
@@ -152,4 +153,67 @@ test('an internet-configured match never offers or accepts local bot fill', asyn
   await wall.until(m=>m.type==='state');
   assert.equal((await wall.until(m=>m.type==='state')).bots,0);
   assert.equal(match.players.length,0);
+});
+
+const preset = {count:10, cards:['H02',null,null,null,null,'HU3']};
+
+test('bot-only countdown resolves all six picks at 5 seconds, including partial and full presets', () => {
+  for (const plan of [undefined, {hwasan:preset, shaolin:{count:50,cards:['S03',null,null,null,null,null]}}]) {
+    const match = new Match({fullRoster:true, random:() => 0});
+    const room = new Room(match);
+    room.enter('spectator');
+    room.fillWithBots();
+    assert.ok(room.start(0, plan));
+    room.step(4999);
+    assert.equal(match.players.length,0);
+    room.step(5000);
+    assert.equal(room.snapshot(5000).phase,'battle');
+    assert.equal(match.tick,0);
+    assert.equal(match.bots,150);
+    for (const {id} of RULES.augments) {
+      const group = match.players.filter(p => p.augment === id);
+      assert.equal(group.length,50);
+      for (const p of group) {
+        assert.equal(p.cards.length,6);
+        if (id === 'shaolin') assert.ok([0,2].includes(p.hair));
+        p.cards.forEach((card,i) => assert.ok(choices(p,i+1).some(c => c.id === card)));
+      }
+      if (plan && id === 'shaolin') assert.ok(group.every(p => p.cards[0] === 'S03'));
+      if (id === 'hwasan') {
+        const n = plan ? 10 : 0;
+        assert.ok(group.slice(0,n).every(p => p.cards[0] === 'H02' && p.cards[5] === 'HU3'));
+        assert.ok(group.slice(n).every(p => p.cards[0] === 'H01' && p.cards[5] === 'HU1'));
+        assert.ok(group.every(p => p.cards[1] === 'H04'));
+      }
+    }
+    room.step(5050);
+    assert.equal(match.tick,1);
+  }
+});
+
+test('a last-second registration keeps normal timing even after disconnect', () => {
+  const room = new Room(new Match({fullRoster:true}));
+  const person = room.enter('late');
+  room.fillWithBots();
+  room.start(0,{hwasan:preset});
+  room.save(person,{nickname:'사람',victoryLine:''},4999);
+  room.leave(person);
+  room.step(5000);
+  assert.equal(room.snapshot(5000).phase,'selection');
+  assert.equal(room.match.bots,149);
+  room.step(75000);
+  assert.equal(room.snapshot(75000).phase,'custom');
+  room.step(85000);
+  assert.equal(room.snapshot(85000).phase,'battle');
+});
+
+test('bad bot count, sect, card or round cannot start a countdown', () => {
+  const room = new Room(new Match({fullRoster:true}));
+  room.fillWithBots();
+  for (const plan of [null,{unknown:preset},{hwasan:{...preset,count:51}},
+    {hwasan:{...preset,count:0}}, {shaolin:preset},
+    {hwasan:{count:1,cards:['H04',null,null,null,null,null]}}]) {
+    assert.equal(room.start(0,plan),false);
+    assert.ok(room.waiting && room.notice);
+  }
 });
