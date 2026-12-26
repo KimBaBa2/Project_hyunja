@@ -17,8 +17,12 @@ const tenths = value => Math.round((value ?? 0) * 10);
 
 function encodeFrame({tick, alive, players, hits, swings, cues = [], walls = [], images = []}, self, rules) {
   const stealthLeft = Math.max(0, (self.stealthReady ?? 0) - tick);
+  // H07 follows a visible fighter. Reuse that row instead of retransmitting ID and position.
+  let cueSize = 0;
+  for (const c of cues) cueSize += c.kind==='H07' ? 2 : c.kind==='H07Parry' ? 4 : cueBytes;
+  if (cues.length > 255) throw new RangeError('Too many cues in phone frame');
   const view = new DataView(new ArrayBuffer(headerBytes + players.length * playerBytes +
-    hits.length * hitBytes + swings.length * swingBytes + cues.length * cueBytes +
+    hits.length * hitBytes + swings.length * swingBytes + cueSize +
     (walls.length + images.length) * spotBytes + (stealthLeft ? 2 : self.kills ? 1 : 0)));
   view.setUint32(0, tick);
   view.setUint8(4, alive);
@@ -71,6 +75,16 @@ function encodeFrame({tick, alive, players, hits, swings, cues = [], walls = [],
     at += swingBytes;
   }
   for (const c of cues) {
+    if (c.kind==='H07' || c.kind==='H07Parry') {
+      // 1 bit compact cue, 1 parry, 2 guards remaining, 4 player index (0..15).
+      const index = players.findIndex(p=>p.id===c.owner);
+      if (index<0 || index>15) throw new RangeError('Missing veil owner in phone view');
+      const parry = c.kind==='H07Parry';
+      view.setUint8(at++, 0x80 | (parry ? 0x40 : 0) | c.guards << 4 | index);
+      view.setUint8(at++, tick - c.start);
+      if (parry) { view.setInt16(at, Math.round(c.angle * 100)); at += 2; }
+      continue;
+    }
     view.setUint8(at, cueKinds.indexOf(c.kind));
     view.setUint8(at + 1, tick - c.start);
     view.setUint16(at + 2, Math.round(c.x));
@@ -133,10 +147,21 @@ function decodeFrame(data, rules, info, names) {
       ...(reach && {reach:reach / 10, width:view.getUint16(at + 11) / 10})});
   }
   const cues = [], walls = [], images = [];
-  for (let i = view.getUint8(16); i > 0; i--, at += cueBytes) {
-    cues.push({kind:cueKinds[view.getUint8(at)], start:tick - view.getUint8(at + 1),
+  for (let i = view.getUint8(16); i > 0; i--) {
+    const code = view.getUint8(at);
+    if (code & 0x80) {
+      const parry = code & 0x40;
+      const cue = {kind:parry?'H07Parry':'H07', owner:players[code & 15].id,
+        guards:code >> 4 & 3, start:tick - view.getUint8(at + 1)};
+      at += 2;
+      if (parry) { cue.angle = view.getInt16(at) / 100; at += 2; }
+      cues.push(cue);
+      continue;
+    }
+    cues.push({kind:cueKinds[code], start:tick - view.getUint8(at + 1),
       x:view.getUint16(at + 2), y:view.getUint16(at + 4), owner:view.getUint16(at + 6),
       target:view.getUint16(at + 8), angle:view.getInt16(at + 10) / 100});
+    at += cueBytes;
   }
   for (let count = view.getUint8(17); count > 0; count--, at += spotBytes) {
     const packed = view.getUint32(at);

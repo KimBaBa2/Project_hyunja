@@ -614,6 +614,9 @@ const skills = {
   ink:skillSheet('InkSlash',192,96,8),
   plum:skillSheet('PlumSeal',128,128,6),
   blink:skillSheet('PlumBlink',176,176,6),
+  veilBack:skillSheet('VeilBack',96,96,16),
+  veilFront:skillSheet('VeilFront',96,96,16),
+  parry:skillSheet('Parry',96,96,6),
   fist:skillSheet('Fist',160,100,12),
   gold:skillSheet('Gold',64,60,12),
   mint:skillSheet('Mint',64,60,12),
@@ -622,6 +625,7 @@ const skills = {
   rain:skillSheet('Rain',160,160,8)
 };
 const flurries = new Map();
+const veils = new Map(), parries = new Map();
 const skillRanges = {TU1:144,TU2:172.8,TU3:144,HU3:108};
 
 function skillFrame(sheet, index, x, y, size, pivotX, pivotY, angle, opacity) {
@@ -640,6 +644,8 @@ function skillFrame(sheet, index, x, y, size, pivotX, pivotY, angle, opacity) {
 
 function drawSkills(positions,ox,oy,scale,r,crowded,now) {
   flurries.clear();
+  veils.clear();
+  parries.clear();
   const tick = frame.tick + (now-tickArrived)/rules.tickMs;
   const alpha = crowded ? 0.46 : 0.88;
   for (const c of inkSlashes.values()) {
@@ -653,6 +659,18 @@ function drawSkills(positions,ox,oy,scale,r,crowded,now) {
   }
   for (const c of frame.cues || []) {
     const t = (tick-c.start)*rules.tickMs/1000;
+    // Draw around the final sprite position, including displaced crowd markers.
+    if (c.kind==='H07') {
+      const i = Math.floor(t*30);
+      // First 64 frames have no blossoms, then 40 frames per remaining guard count.
+      if (i>=0 && i<64) veils.set(c.owner,i + (c.guards && i<40 ? 64+40*(c.guards-1) : 0));
+      continue;
+    }
+    if (c.kind==='H07Parry') {
+      if (!parries.has(c.owner)) parries.set(c.owner,[]);
+      parries.get(c.owner).push(c);
+      continue;
+    }
     const x = ox+c.x*scale, y = oy+c.y*scale;
     const owner = positions.get(c.owner);
     const cx = owner?.x ?? x, cy = owner?.y ?? y;
@@ -1267,6 +1285,8 @@ function draw() {
     const {x,y} = mark || positions.get(p.id);
     if (!wall && (x < -r || x > w+r || y < top-r || y > h-46+r)) continue;
     const color = p.hp ? colors[p.mode] : '#8898ad';
+    const veil = veils.get(p.id);
+    if (veil!=null) skillFrame(skills.veilBack,veil,x,y,4.4*r,.5,.5,0,.95);
     ctx.save();
     const motion = attacks.get(p.id);
     const pose = impact || (motion && attackPose(motion,now));
@@ -1290,6 +1310,13 @@ function draw() {
       ctx.beginPath(); ctx.arc(x,y,r,0,2*Math.PI); ctx.fillStyle = impact?.flash === 1 ? '#8de5ff' : impact?.flash ? '#fff' : color; ctx.fill();
     }
     ctx.restore();
+    if (veil!=null) skillFrame(skills.veilFront,veil,x,y,4.4*r,.5,.5,0,.95);
+    const blocks = parries.get(p.id);
+    if (blocks) for (const c of blocks) {
+      // The captured burst faces left. Anchor its clash on the incoming side of the veil.
+      const i = Math.floor((tick-c.start)*rules.tickMs*.03);
+      skillFrame(skills.parry,i,x,y,2.4*r,1.05,.5,c.angle+180,.98);
+    }
     if (p.stunUntil>frame.tick) {
       // Every tag drawn after this ring still needs the dark outline.
       ctx.save();

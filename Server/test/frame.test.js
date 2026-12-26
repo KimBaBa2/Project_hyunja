@@ -9,6 +9,43 @@ import { peer, ticket } from '../tools/peer.js';
 
 const {encodeFrame, decodeFrame} = globalThis.battleFrame;
 
+test('Sword Veil uses two bytes plus four per parry, even for the last visible player',()=>{
+  const m=new Match();
+  for(let i=0;i<16;i++)m.join({id:300+i});
+  const self=m.players[15], owner=self.id;
+  const state={...m.snapshot(),tick:50};
+  const cues=[{kind:'H07',owner,start:8,guards:0},
+    ...[-180,0,179.99].map((angle,i)=>({kind:'H07Parry',owner,start:35,guards:2-i,angle}))];
+  const normal={kind:'HU2',start:45,x:450,y:350,owner,target:300,angle:-32};
+  state.cues=[normal,...cues,normal];
+  const data=encodeFrame(state,self,RULES);
+  assert.equal(data.byteLength,19+16*16+24+2+3*4);
+  assert.deepEqual(decodeFrame(data,RULES,{},{}).cues,state.cues);
+  const full={...state,cues:Array(255).fill(cues[0])};
+  assert.equal(decodeFrame(encodeFrame(full,self,RULES),RULES,{},{}).cues.length,255);
+  assert.throws(()=>encodeFrame({...full,cues:[...full.cues,normal]},self,RULES),RangeError);
+});
+
+test('Sword Veil parries survive the hit cap and follow the spectator camera',()=>{
+  const m=new Match({fullRoster:true});
+  m.fillWithBots(300);
+  const [p,q,far]=m.players;
+  Object.assign(p,{x:420,y:410,augment:'hwasan',mode:'guard',cards:['H02','H04','H07','H10','H15','HU1']});
+  Object.assign(q,{x:420,y:370});
+  Object.assign(far,{x:1200,y:400});
+  for(const f of m.players){f.ready=100;f.stunUntil=0;}
+  for(let i=0;i<4;i++)q.extra.push([q,p,10]);
+  m.step();
+  const state=m.snapshot();
+  const local=nearby(state,p);
+  assert.equal(local.hits.length,3);
+  const check=view=>decodeFrame(encodeFrame(view,p,RULES),RULES,{},{}).cues.filter(c=>c.owner===p.id);
+  assert.deepEqual(check(local).map(c=>c.kind),['H07','H07Parry','H07Parry','H07Parry']);
+  assert.equal(check(local)[1].angle,-90);
+  assert.deepEqual(check(nearby(state,{watching:p.id})),check(local));
+  assert.deepEqual(check(nearby(state,{watching:far.id})),[]);
+});
+
 test('personal kills use zero or one byte after the last effect, through a full 150-player sweep', () => {
   const self = {id:4, seq:2};
   const state = {tick:90, alive:1, players:[], hits:[], swings:[], images:[{x:520,y:310}]};
@@ -164,7 +201,9 @@ test('card ranges, shields, ultimates, walls and afterimages travel in the binar
       assert.deepEqual(view.players.map(({seq,nickname,...p})=>p),
         local.players.map(({seq,nickname,bot,...p})=>shape(p)));
       assert.deepEqual(view.swings.map(({angle,...s})=>s),local.swings.map(({angle,...s})=>shape(s)));
-      assert.deepEqual(view.cues,local.cues.map(({until,...c})=>({...c,...spot(c),angle:round(c.angle,100)})));
+      assert.deepEqual(view.cues,local.cues.map(({until,...c})=>({
+        ...c,...(c.x!=null && spot(c)),...(c.angle!=null && {angle:round(c.angle,100)})
+      })));
       assert.deepEqual([view.walls,view.images],[local.walls.map(w=>({...spot(w),until:w.until})),local.images.map(spot)]);
       for (const c of view.cues) seen.add(c.kind);
       if (view.walls.length) seen.add('wall');
@@ -173,7 +212,7 @@ test('card ranges, shields, ultimates, walls and afterimages travel in the binar
       if (view.players.some(p=>p.hidden)) seen.add('hidden');
     }
   }
-  assert.deepEqual([...seen].sort(),['HU1','HU2','HU3','SU1','SU1Finish','SU2','TU1','TU2','TU3','TU3Burst','hidden','image','shield','wall']);
+  assert.deepEqual([...seen].sort(),['H07','H07Parry','HU1','HU2','HU3','SU1','SU1Finish','SU2','TU1','TU2','TU3','TU3Burst','hidden','image','shield','wall']);
 });
 
 test('Plum Blink follows an omitted caster for 12 ticks without extra frame fields or hits',()=>{

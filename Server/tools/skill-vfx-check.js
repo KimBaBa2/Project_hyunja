@@ -42,6 +42,18 @@ for(let age=0;age<=12;age++){
   prepare(blinkMatch,blinkMatch.players,[]);
   samples.set(300+age,structuredClone({...blinkMatch.snapshot(),spectators:0}));
 }
+// One activation, then one block and two simultaneous blocks from opposite sides.
+const veilMatch=new Match();
+const guard=Object.assign(veilMatch.join(),{x:690,y:450,ready:999,mode:'guard',augment:'hwasan',
+  cards:'H02 H04 H07 H10 H15 HU1'.split(' ')});
+const right=Object.assign(veilMatch.join(),{x:795,y:450,ready:999,augment:'shaolin'});
+const left=Object.assign(veilMatch.join(),{x:585,y:450,ready:999,augment:'shaolin'});
+for(let age=0;age<=43;age++){
+  if(age===8||age===10)right.extra.push([right,guard,10]);
+  if(age===10)left.extra.push([left,guard,10]);
+  veilMatch.step();
+  if([0,6,8,10,26,40,43].includes(age))samples.set(400+age,structuredClone({...veilMatch.snapshot(),spectators:0}));
+}
 for(const [age,s] of samples) await writeFile(dir+'/'+age+'.json',JSON.stringify(s));
 await writeFile(dir+'/rules.json',JSON.stringify({rules:RULES,url:'local'}));
 const game=await serve({port:0,screenPort:0});
@@ -68,8 +80,12 @@ try{
         ctx.drawImage=function(image,x,y,w,h,...rest){
           const skill=Object.entries(skills).find(([,s])=>s.image===image);
           if(image===thrust)throw new Error("Overlapping base thrust during flurry");
-          if(skill && draws.some(([name])=>name===skill[0]))throw new Error("Duplicate "+skill[0]);
-          if(skill)draws.push([skill[0],y/h*skill[1].columns+x/w]);
+          if(skill?.[0]==='parry'){
+            const {a,b}=ctx.getTransform();
+            const key='parry'+draws.filter(([name])=>name.startsWith('parry')).length;
+            draws.push([key,[y/h*skill[1].columns+x/w,(Math.round(Math.atan2(b,a)*180/Math.PI)+360)%360]]);
+          } else if(skill && draws.some(([name])=>name===skill[0]))throw new Error("Duplicate "+skill[0]);
+          else if(skill)draws.push([skill[0],y/h*skill[1].columns+x/w]);
           original.call(this,image,x,y,w,h,...rest);
         };
         try{draw()}finally{ctx.drawImage=original}
@@ -126,6 +142,21 @@ try{
       assert.deepEqual(await blink(11),{blink:33});
       assert.deepEqual(await blink(12),{});
     }
+    for (const watching of [false,true]) {
+      const veil=age=>show(400+age,1,watching);
+      const layers=i=>({veilBack:i,veilFront:i});
+      assert.deepEqual(await veil(0),layers(144));
+      assert.deepEqual(await veil(6),layers(153));
+      if(!watching) await page.screenshot({path:dir+'/veil-'+screen+'.png'});
+      assert.deepEqual(await veil(8),{...layers(116),parry0:[0,180]});
+      if(!watching) await page.screenshot({path:dir+'/parry-'+screen+'.png'});
+      const triple={...layers(15),parry0:[3,180],parry1:[0,180],parry2:[0,0]};
+      assert.deepEqual(await veil(10),triple);
+      assert.deepEqual(await veil(10),triple);
+      assert.deepEqual(await veil(26),layers(39));
+      assert.deepEqual(await veil(40),layers(60));
+      assert.deepEqual(await veil(43),{});
+    }
     // Two overlapping casts use independent clocks and centers. One caster
     // is outside the nearby player list, so only its cue has coordinates.
     const casts=await page.evaluate(()=>{
@@ -154,7 +185,7 @@ try{
   // The web sheets are lossless WebP. Read stored pixels through WebGL, because a 2D canvas
   // premultiplies alpha and rounds the two formats differently.
   const compare=await browser.newPage();
-  for(const name of ['Fist','Gold','Mint','Fan','Rain','Wall','InkSlash','PlumSeal','PlumBlink']){
+  for(const name of ['Fist','Gold','Mint','Fan','Rain','Wall','InkSlash','PlumSeal','PlumBlink','VeilBack','VeilFront','Parry']){
     const web=await readFile('public/Skill'+name+'.webp','base64');
     const unity=await readFile('../Assets/Resources/Skill'+name+'.png.bytes','base64');
     const same=await compare.evaluate(async urls=>{
@@ -179,7 +210,7 @@ try{
     assert.ok(same,'Skill'+name+' differs from the Unity sheet');
   }
   assert.deepEqual(errors,[]);
-  console.log('Verified all nine sheets, burst/finisher frames, expiry, camera cut, repeated snapshot and Unity pixel parity');
+  console.log('Verified all twelve sheets including Sword Veil and three parries, burst/finisher frames, expiry, camera cut, repeated snapshot and Unity pixel parity');
 }finally{
   await browser?.close();
   game.close();

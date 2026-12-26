@@ -26,10 +26,10 @@ function roundLeader(players, stat) {
   if (best[stat] > 0) return {nickname:best.nickname || '#' + best.id, value:best[stat]};
 }
 
-function resolveDamage(hit, alive) {
+function resolveDamage(hit, alive, cues) {
   const [source, target] = hit;
   if (source) hit[2] += source.kills * RULES.attackPerKill;
-  if (target.cards.length) return fx.damage(hit, alive);
+  if (target.cards.length) return fx.damage(hit, alive, cues);
   return hit[3] === 'rock' ? hit[2] : guardedDamage(target, hit[2]);
 }
 
@@ -183,9 +183,9 @@ export class Match {
       if (p.lastMove !== this.tick) p.walkTicks = 0;
     }
     this.hazards.resolve(this.tick,alive,attacks);
-    for (const hit of attacks) hit[2] = resolveDamage(hit, alive);
+    for (const hit of attacks) hit[2] = resolveDamage(hit, alive, this.cues);
     for(const p of alive)for(const extra of p.extra.splice(0)){
-      extra[2] = resolveDamage(extra, alive);
+      extra[2] = resolveDamage(extra, alive, this.cues);
       attacks.push(extra);
     }
     if (!attacks.length && !alive.some(p=>p.counter>=18)) {
@@ -212,7 +212,7 @@ export class Match {
     fx.finish(alive);
     for(const p of alive)for(const [source,target,amount] of p.extra.splice(0)){
       if(!target.hp)continue;
-      const loss = Math.min(resolveDamage([source,target,amount,undefined,undefined,'collision'],alive),target.hp);
+      const loss = Math.min(resolveDamage([source,target,amount,undefined,undefined,'collision'],alive,this.cues),target.hp);
       applyDamage(source, target, loss, killers);
       source.dealt+=loss;target.received+=loss;
       const hit={id:++this.event,tick:this.tick,from:p.id,to:target.id,damage:loss,hp:target.hp};
@@ -300,6 +300,11 @@ export class Match {
     // Use current positions even if the caster falls outside a phone's 12 visible neighbours.
     const cues=[];
     for(const c of this.cues){
+      if(c.kind==='H07'||c.kind==='H07Parry'){
+        const p=this.players.find(v=>v.id===c.owner);
+        if(p.hp) cues.push(c.kind==='H07'?{...c,guards:p.parry>this.tick?p.blocks:0}:c);
+        continue;
+      }
       if(!followCaster.has(c.kind)){cues.push(c);continue;}
       const p=this.players.find(v=>v.id===c.owner);
       if(!p.hp)continue;
@@ -355,7 +360,7 @@ export function nearby(state, self) {
   const cues = state.cues.filter(c => {
     if(c.kind==='HU2')return visible.has(c.target);
     if(c.kind==='SU3')return false;
-    if(c.kind==='SU2')return visible.has(c.owner);
+    if(c.kind==='SU2'||c.kind==='H07'||c.kind==='H07Parry')return visible.has(c.owner);
     const radius=effectRadius[c.kind];
     return radius===undefined || (focus && distance2(c,focus)<=(RULES.sight+radius)**2);
   });
