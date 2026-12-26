@@ -6,37 +6,21 @@ const names = {attack:'공격', guard:'수비', evade:'회피'};
 const colors = {attack:'#ff9776', guard:'#59e3ba', evade:'#95c7ff'};
 const canvas = $('map');
 const ctx = canvas.getContext('2d');
-const lighting = new ArenaLighting();
+const characters = new Image();
+const lighting = new ArenaLighting(characters);
 const background = new Image();
 background.onload = draw;
 background.src = '/BG.webp';
-const loaded = image => image.complete && image.naturalWidth > 0;
-function sheet(name) {
-  const image = new Image();
-  image.onload = () => {
-    for (const layers of outfits)
-      if (layers.includes(image) && layers.every(loaded)) lighting.warm(layers);
-    draw();
-  };
-  image.src = '/' + name + '.png';
-  return image;
-}
-const sage = sheet('sage');
-const sorim = sheet('Abata_run_sorim_1');
-const sorimHair = sheet('Hair_run_sorim_2_2');
-const hwasan = sheet('Abata_run_hwassan_2');
-// Back to front, shared by the picker and battlefield.
+// Atlas rows from the top. Row 0 is the base sage.
 const appearances = {
-  shaolin: {0:[sorim], 2:[sorim, sorimHair]},
-  hwasan: {
-    0:[hwasan],
-    1:[sheet('Hair_run_hwassan_1_1'), hwasan],
-    2:[hwasan, sheet('Hair_run_hwassan_2_3')],
-    3:[sheet('Hair_run_hwassan_3_1'), hwasan]
-  }
+  shaolin: {0:1, 2:2},
+  hwasan: {0:3, 1:4, 2:5, 3:6}
 };
-const basicAppearance = [sage];
-const outfits = [basicAppearance, ...Object.values(appearances).flatMap(Object.values)];
+characters.onload = () => {
+  for (let row = 0; row < 7; row++) lighting.warm(row);
+  draw();
+};
+characters.src = '/characters.png';
 
 if (!wall) {
   for (const option of document.querySelectorAll('[data-hair]')) {
@@ -881,14 +865,12 @@ function draw() {
     ctx.save();
     if (!impact && (p.hidden??(p.mode === 'evade'))) ctx.globalAlpha = 0.45;
     const styles = appearances[p.augment];
-    const selected = styles?.[p.hair] ?? styles?.[0] ?? basicAppearance;
-    const layers = selected.every(loaded) ? selected :
-      styles && loaded(styles[0][0]) ? styles[0] : basicAppearance;
-    if (loaded(layers[0])) {
+    if (characters.naturalWidth) {
+      const row = styles?.[p.hair] ?? styles?.[0] ?? 0;
       ctx.imageSmoothingEnabled = false;
       const size = Math.round(r * 2);
       if (impact) ctx.filter = 'brightness(3) saturate(0.4)';
-      lighting.sprite(ctx, layers, impact?.pose ?? p.walkFrame ?? 0, world.get(p.id),
+      lighting.sprite(ctx, row, impact?.pose ?? p.walkFrame ?? 0, world.get(p.id),
         Math.round(x-r), Math.round(y-r), size, impact);
       if (impact) ctx.filter = 'none';
     } else {
@@ -1231,10 +1213,9 @@ function update(state) {
         if (editable && options.dataset.sect !== focus.augment) {
           options.dataset.sect = focus.augment;
           for (const option of options.children) {
-            const layers = editable[option.dataset.hair];
-            option.hidden = !layers;
-            if (layers) option.firstElementChild.style.backgroundImage =
-              [...layers].reverse().map(layer => 'url("' + layer.src + '")').join(',');
+            const row = editable[option.dataset.hair];
+            option.hidden = row === undefined;
+            if (!option.hidden) option.firstElementChild.style.backgroundPositionY = (row / 6 * 100) + '%';
           }
         }
         for (const option of options.children)

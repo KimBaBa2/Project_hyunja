@@ -30,13 +30,21 @@ try{
   const hair = n => phone.locator('[data-hair="'+n+'"]');
   await hair(2).waitFor({state:'visible',timeout:15000});
   assert.equal(await phone.locator('[data-hair]:visible').count(), hwasan ? 4 : 2);
+  await phone.waitForFunction(()=>characters.naturalWidth === 204 && characters.naturalHeight === 238);
+  const sect = picks[0];
+  await phone.screenshot({path:'../Logs/outline-' + sect + '-picker.png'});
   for (const n of hwasan ? [0,1,3,2] : [0,2]) {
+    const row = hwasan ? 3 + n : n === 2 ? 2 : 1;
+    const preview = await hair(n).locator('span').evaluate(el=>getComputedStyle(el).backgroundPositionY);
+    assert.equal(Math.round(parseFloat(preview) * 6 / 100), row);
     await hair(n).tap();
     await wall.until(m=>m.phase==='custom' && m.players.some(p=>p.augment===picks[0] && p.hair===n));
   }
   await phone.reload();
   await phone.locator('[data-hair="2"][aria-pressed="true"]').waitFor({timeout:6000});
   await started;
+  await phone.locator('#ultimate:enabled').waitFor();
+  await phone.screenshot({path:'../Logs/outline-' + sect + '-battle.png'});
   await phone.locator('#ultimate:enabled').tap();
   await phone.getByText('사용 완료',{exact:true}).waitFor({timeout:4000});
   assert.deepEqual(errors,[]);
