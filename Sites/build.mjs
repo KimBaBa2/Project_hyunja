@@ -1,0 +1,40 @@
+// Build the same self-contained Worker on Windows and Linux, without npm or bash.
+import {readFileSync,writeFileSync,mkdirSync,copyFileSync,existsSync} from 'node:fs';
+import {fileURLToPath} from 'node:url';
+import {resolve} from 'node:path';
+import {createRequire} from 'node:module';
+import {cards} from '../Server/src/cards.js';
+import {portalUrl as home} from '../Server/src/portal.js';
+
+const QRCode = createRequire(new URL('../Server/package.json',import.meta.url))('qrcode');
+const dir = fileURLToPath(new URL('.',import.meta.url));
+const publish = process.argv.includes('--publish');
+const out = resolve(dir,publish ? '../.sites-worker' : '../Logs/sites');
+const read = name => readFileSync(resolve(dir,name),'utf8');
+const assets = {
+  '/':['text/html; charset=utf-8',read('index.html')],
+  '/style.css':['text/css; charset=utf-8',read('style.css')],
+  '/app.js':['text/javascript; charset=utf-8',read('app.js')],
+  '/cards.json':['application/json',JSON.stringify(cards)]
+};
+for (const file of ['BG.webp','characters.png']) {
+  assets['/'+file] = [file.endsWith('.png')?'image/png':'image/webp',
+    readFileSync(resolve(dir,'../Server/public',file)).toString('base64'),true];
+}
+const qr = await QRCode.toBuffer(home,{errorCorrectionLevel:'M',scale:24,margin:4});
+writeFileSync(resolve(dir,'hyunja-qr.png'),qr);
+assets['/hyunja-qr.png'] = ['image/png',qr.toString('base64'),true];
+for (const path of ['worker','dist/server','dist/.openai']) mkdirSync(resolve(out,path),{recursive:true});
+if (publish) {
+  const path = resolve(out,'.openai/hosting.json');
+  if (!existsSync(path)) throw new Error('Open the existing Sites source checkout before --publish');
+  const manifest = JSON.parse(readFileSync(path,'utf8'));
+  if (manifest.project_id !== 'appgprj_6b301f011c68819193be74b009378e5d') throw new Error('Wrong Site');
+  manifest.r2 = 'BUCKET';
+  writeFileSync(path,JSON.stringify(manifest,null,2)+'\n');
+  copyFileSync(path,resolve(out,'dist/.openai/hosting.json'));
+}
+const bundle = read('worker.mjs') + '\nconst assets = ' + JSON.stringify(assets) +
+  ';\nexport default {fetch:(request,env)=>handle(request,env,assets)};\n';
+writeFileSync(resolve(out,'worker/index.js'),bundle);
+copyFileSync(resolve(out,'worker/index.js'),resolve(out,'dist/server/index.js'));

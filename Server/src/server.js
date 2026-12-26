@@ -8,6 +8,7 @@ import { Match, RULES } from './match.js';
 import {ultimate} from './effects.js';
 import { cards } from './cards.js';
 import { Room } from './room.js';
+import { portalUrl } from './portal.js';
 import '../public/frame.js';
 
 const skillSheets = ['Fist','Gold','Mint','Wall','Rain','Fan'].map(name=>'/Skill'+name+'.webp');
@@ -50,7 +51,7 @@ async function listen(server, port) {
   return server.address().port;
 }
 
-export async function serve({port = 8787, screenPort = 8788, publicOrigin, openTunnel, fullRoster = false, match = new Match({fullRoster})} = {}) {
+export async function serve({port = 8787, screenPort = 8788, publicOrigin, openTunnel, portal, fullRoster = false, match = new Match({fullRoster})} = {}) {
   const allowBots = match.fullRoster && !publicOrigin && !openTunnel;
   // Only previously issued links can lead to a fresh session. Never forward old sockets.
   const retired = new Set();
@@ -64,7 +65,7 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
   async function invite() {
     const nextKey = randomBytes(12).toString('hex');
     const nextPath = '/join/' + nextKey;
-    const image = await QRCode.toBuffer(origin + nextPath, {margin:4, scale:6, errorCorrectionLevel:'M'});
+    const image = await QRCode.toBuffer(portal ? portalUrl : origin + nextPath, {margin:4, scale:6, errorCorrectionLevel:'M'});
     if (path) retired.add(path);
     key = nextKey;
     path = nextPath;
@@ -79,6 +80,7 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
       match = new Match({fullRoster:match.fullRoster});
       connections.clear();
       room = new Room(match);
+      portal?.update(origin + path, room.snapshot(performance.now()));
       // A new socket also renews the Unity welcome/QR. Old inputs lose ownership first.
       for (const ws of sockets.clients) ws.close(ws.member ? 4003 : 4004, 'New round');
       return true;
@@ -248,6 +250,7 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
 
   function broadcast() {
     const state = room.snapshot(performance.now());
+    portal?.update(origin + path, state);
     for (const ws of sockets.clients) {
       // A slow link skips to the newest state. The heartbeat drops one that never recovers.
       if (ws.bufferedAmount > 1024) continue;
@@ -265,6 +268,7 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
       server.close();
       server.closeAllConnections();
     }
+    return portal?.close();
   }
   try {
     const local = 'http://127.0.0.1:' + await listen(phones, port);
@@ -273,7 +277,9 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
     if (origin !== local && (new URL(origin).protocol !== 'https:' || new URL(origin).origin !== origin)) {
       throw new Error('PUBLIC_URL must be an HTTPS origin without a trailing slash or path.');
     }
+    if (origin === local) portal = undefined;
     await invite();
+    portal?.update(origin + path, room.snapshot(performance.now()));
     let pulse = 0;
     // Anchor deadlines to a monotonic clock. A late Windows timer must not slow every later tick.
     let due = performance.now() + RULES.tickMs;
@@ -295,7 +301,7 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
         if (++pulse % 2 === 0) shouldBroadcast = true;
       }
       timer = setTimeout(advance, Math.max(1, Math.ceil(due - performance.now())));
-      if (shouldBroadcast && sockets.clients.size) broadcast();
+      if (shouldBroadcast && (sockets.clients.size || portal)) broadcast();
     }
     timer = setTimeout(advance, RULES.tickMs);
     heartbeat = setInterval(() => {

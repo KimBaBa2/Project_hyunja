@@ -1,0 +1,111 @@
+const $ = selector => document.querySelector(selector);
+const join = $('#join');
+const statusText = $('#status');
+const messages = {
+  join:['경기 참가하기','대기실이 열렸습니다. 닉네임을 저장하면 참가가 확정됩니다.'],
+  watch:['경기 관전하기','참가 마감 · 같은 브라우저로 돌아온 참가자는 복귀할 수 있어요.'],
+  result:['경기 결과 보기','경기가 끝났습니다. 다음 대기실이 열리면 자동으로 갱신됩니다.'],
+  offline:['경기 다시 확인','대기실이 열리면 참가 버튼이 나타납니다.'],
+  error:['연결 다시 시도','경기 정보를 가져오지 못했습니다. 잠시 후 다시 시도하세요.']
+};
+let busy = false;
+let refreshTimer;
+async function refresh(clicked = false) {
+  if (busy) {
+    if (clicked) setTimeout(() => refresh(true),200);
+    return;
+  }
+  busy = true;
+  clearTimeout(refreshTimer);
+  if (clicked) {
+    join.disabled = true;
+    join.textContent = '경기 확인 중';
+  }
+  let mode = 'error';
+  try {
+    const res = await fetch('/api/match',{cache:'no-store',signal:AbortSignal.timeout(5000)});
+    if (res.ok) mode = (await res.json()).mode;
+  } catch { /* Show retry, including on a suspended connection. */ }
+  if (clicked && ['join','watch','result'].includes(mode)) {
+    location.assign('/join');
+    busy = false;
+    return;
+  }
+  const [label,hint] = messages[mode] || messages.error;
+  join.textContent = label;
+  join.disabled = false;
+  statusText.textContent = clicked && mode === 'offline' ?
+    '아직 대기실이 열리지 않았습니다. 이 화면에서 기다려 주세요.' : hint;
+  busy = false;
+  refreshTimer = setTimeout(() => { if (!document.hidden) refresh(); },5000);
+}
+join.onclick = () => refresh(true);
+window.addEventListener('pageshow',() => refresh());
+document.addEventListener('visibilitychange',() => { if (!document.hidden) refresh(); });
+
+let sect = 'hwasan';
+let catalogue;
+const skills = {
+  hwasan:'검술 · 상대 주위를 돌며 빠른 검격으로 한 명을 노립니다.',
+  shaolin:'권법 · 주먹으로 적을 밀어내고 수비 중 반격합니다.',
+  tang:'독공 · 여러 적에게 독을 쌓은 뒤 한꺼번에 터뜨립니다.'
+};
+const rounds = ['공격 기술','공격 패시브','수비 기술','생존 패시브','회피 기술','필살기'];
+function show(name) {
+  const current = $('dialog[open]');
+  if (current === $('#' + name)) return;
+  current?.close();
+  const next = $('#' + name);
+  next.showModal();
+  next.querySelector('.scroll').scrollTop = 0;
+}
+async function book(selected) {
+  sect = selected;
+  for (const item of document.querySelectorAll('#filter button'))
+    item.setAttribute('aria-pressed',String(item.dataset.sect === sect));
+  $('#special').textContent = skills[sect];
+  const list = $('#cards');
+  list.textContent = '무공을 불러오는 중입니다.';
+  show('book');
+  $('#book .scroll').scrollTop = 0;
+  try {
+    catalogue ??= fetch('/cards.json').then(response => response.json());
+    const cards = await catalogue;
+    if (selected !== sect) return;
+    list.replaceChildren();
+    rounds.forEach((title,index) => {
+      const group = document.createElement('h3');
+      group.textContent = (index+1)+'차 · '+title;
+      list.append(group);
+      for (const card of cards.filter(c=>c.sect===sect && c.round===index+1)) {
+        const detail = document.createElement('details');
+        const name = document.createElement('summary');
+        const effect = document.createElement('p');
+        name.textContent = card.name;
+        effect.textContent = card.effect;
+        detail.append(name,effect);
+        list.append(detail);
+      }
+    });
+  } catch {
+    catalogue = null;
+    list.textContent = '불러오지 못했습니다. 문파를 다시 선택해 주세요.';
+  }
+}
+for (const item of document.querySelectorAll('[data-dialog]')) {
+  item.onclick = () => item.dataset.dialog === 'book' ? book(sect) : show(item.dataset.dialog);
+}
+for (const item of document.querySelectorAll('[data-sect]')) item.onclick = () => book(item.dataset.sect);
+for (const item of document.querySelectorAll('.close')) item.onclick = () => item.closest('dialog').close();
+for (const item of document.querySelectorAll('dialog')) {
+  item.onclick = event => {
+    if (event.target === item && !item.matches(':hover')) item.close();
+  };
+}
+$('#copy').onclick = async () => {
+  try {
+    await navigator.clipboard.writeText(location.origin);
+    $('#copy').textContent = '링크를 복사했습니다';
+    setTimeout(()=>{ $('#copy').textContent = '참가 링크 복사'; },2200);
+  } catch { window.prompt('참가 링크를 복사하세요.',location.origin); }
+};

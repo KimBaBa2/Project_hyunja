@@ -25,3 +25,8 @@ Thumbs.db
 .env
 .env.local
 *.keystore
+
+# Local ChatGPT Sites checkouts and deployment package
+/.sites-publish/
+/.sites-worker/
+/.sites-release.tar.gz

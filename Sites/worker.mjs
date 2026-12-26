@@ -1,0 +1,74 @@
+// One short-lived match announcement for the whole event. No participant data.
+const key = 'current-match.json';
+const ttl = 30_000;
+const headers = {'cache-control':'no-store', 'referrer-policy':'no-referrer',
+  'x-content-type-options':'nosniff'};
+const empty = status => new Response(null, {status,headers});
+const hexBytes = hex => Uint8Array.from(hex.match(/../g), byte => parseInt(byte,16));
+
+function allowed(url, origin) {
+  if (typeof url !== 'string' || url.length > 512) return false;
+  try {
+    const target = new URL(url);
+    return target.protocol === 'https:' && url === target.origin + target.pathname &&
+      /^\/join\/[a-f0-9]{24}$/.test(target.pathname) &&
+      (/^[a-z0-9-]+\.trycloudflare\.com$/.test(target.host) || target.origin === origin);
+  } catch { return false; }
+}
+
+async function update(request, env) {
+  const signature = request.headers.get('x-arena-signature') || '';
+  if (!/^[a-f0-9]{128}$/.test(signature) || !/^04[a-f0-9]{128}$/.test(env.ARENA_PUBLIC_KEY)) return empty(403);
+  if (Number(request.headers.get('content-length') || Infinity) > 1024) return empty(413);
+  const raw = await request.text();
+  const publicKey = await crypto.subtle.importKey('raw',hexBytes(env.ARENA_PUBLIC_KEY),
+    {name:'ECDSA',namedCurve:'P-256'},false,['verify']);
+  const verified = await crypto.subtle.verify({name:'ECDSA',hash:'SHA-256'},publicKey,
+    hexBytes(signature),new TextEncoder().encode(raw));
+  if (!verified) return empty(403);
+  let data;
+  try { data = JSON.parse(raw); } catch { return empty(400); }
+  const {start,seq,url,mode,signedAt} = data || {};
+  const now = Date.now();
+  if (![start,seq,signedAt].every(Number.isSafeInteger) || start <= 0 || start > signedAt ||
+      seq < 1 || Math.abs(now-signedAt) > ttl ||
+      !['join','watch','result','offline'].includes(mode) || !allowed(url,env.ARENA_ORIGIN)) return empty(400);
+  // A delayed heartbeat or shutdown must never replace a newer session.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const item = await env.BUCKET.get(key);
+    const prev = item && await item.json();
+    if (prev && (prev.start > start || (prev.start === start && prev.seq >= seq))) return empty(409);
+    // Probe the signed public URL from the Site, independently of the host PC's DNS.
+    if (mode !== 'offline' && (!prev || prev.url !== url || prev.expires <= now)) {
+      try {
+        const page = await fetch(url,{redirect:'error',signal:AbortSignal.timeout(3000)});
+        if (!page.ok || !(await page.text()).includes('id="nickname"')) return empty(503);
+      } catch { return empty(503); }
+    }
+    const onlyIf = item ? {etagMatches:item.etag} : {etagDoesNotMatch:'*'};
+    const state = {start,seq,url:mode === 'offline' ? null : url,mode,expires:now + ttl};
+    if (await env.BUCKET.put(key,JSON.stringify(state),{onlyIf})) return empty(204);
+  }
+  return empty(409);
+}
+
+export async function handle(request,env,assets) {
+  const path = new URL(request.url).pathname;
+  if (path === '/api/match' && request.method === 'PUT') return update(request,env);
+  if (request.method !== 'GET' && request.method !== 'HEAD') return empty(405);
+  if (path === '/api/match' || path === '/join') {
+    const item = await env.BUCKET.get(key);
+    const match = item && await item.json();
+    const live = match && match.expires > Date.now() && allowed(match.url,env.ARENA_ORIGIN);
+    if (path === '/join') {
+      return new Response(null,{status:302,headers:{...headers,location:live ? match.url : '/?closed'}});
+    }
+    return Response.json({mode:live ? match.mode : 'offline'},{headers});
+  }
+  if (!Object.hasOwn(assets,path)) return empty(404);
+  const [type,body,binary] = assets[path];
+  return new Response(request.method === 'HEAD' ? null : binary ?
+    Uint8Array.from(atob(body),ch => ch.charCodeAt(0)) : body, {
+    headers:{...headers,'content-type':type,'cache-control':binary ? 'public,max-age=3600' : 'no-cache'}
+  });
+}

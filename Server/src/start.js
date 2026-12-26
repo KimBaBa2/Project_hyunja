@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline';
 import { serve } from './server.js';
+import { createPortal } from './portal.js';
 
 let tunnel, game, commands, stopping = false;
 function shutdown(code = 0) {
@@ -47,7 +48,10 @@ process.on('exit', () => tunnel?.kill());
 try {
   const internet = process.argv.includes('--internet');
   const fullRoster = process.argv.includes('--150');
+  const portal = internet ? await createPortal() : undefined;
+  if (internet && !portal) console.warn('홈페이지 등록 키가 없어 경기별 직통 QR을 사용합니다.');
   game = await serve({
+    portal,
     fullRoster,
     publicOrigin: internet ? process.env.PUBLIC_URL : undefined,
     openTunnel: internet && !process.env.PUBLIC_URL ? openTunnel : null
@@ -58,7 +62,7 @@ try {
   console.log('공용 화면  http://127.0.0.1:8788/  또는 Unity SampleScene 재생  ·  종료 Ctrl+C');
   console.log('PC 브라우저 공용 화면에서 참가 명단을 확인하고 게임 시작을 누르세요.');
   if (process.stdin.isTTY) {
-    console.log('경기 종료 후 새 QR을 발급하려면 이 창에서 N을 입력하고 Enter를 누르세요.');
+    console.log('경기 종료 후 새 경기를 열려면 이 창에서 N을 입력하고 Enter를 누르세요.');
     commands = createInterface({input:process.stdin, terminal:false});
     commands.on('line', async line => {
       if (line.trim().toLowerCase() !== 'n') return;
