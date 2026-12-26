@@ -355,6 +355,26 @@ test('03 HU1 endpoint is fixed even if targets leave or a wall appears after con
   p.x=1215;q.x=1230;p.y=q.y=450;
   assert.equal(fx.ultimate(p,20,m.players),'invalid');assert.ok(!p.used);
 });
+test('H15 freezes the last cut and pre-move pose for exactly 16 ticks',()=>{
+  const [m,p,q]=setup('hwasan','shaolin');
+  fx.slash(p,m.players,[],q);
+  Object.assign(q,{x:p.x,y:p.y+30,target:p});
+  fx.slash(p,m.players,[],q); // Vertical cut keeps the right-facing pose.
+  Object.assign(p,{hair:3,walkTicks:11});
+  const expected={x:p.x,y:p.y,hair:3,walkFrame:m.snapshot().players[0].walkFrame,
+    right:true,owner:p.id,until:m.tick+17};
+  assert.equal(expected.walkFrame,5);
+  m.choose(p,{type:'choose',mode:'evade',seq:1});
+  m.step();
+  assert.equal(q.ignoreUntil,expected.until);
+  assert.deepEqual(m.images,[expected]);
+  Object.assign(p,{hair:0,bladeRight:false,walkTicks:1});
+  advance(m,15);
+  assert.deepEqual(m.images,[expected]);
+  m.step();
+  assert.deepEqual(m.images,[]);
+});
+
 test('04 afterimage breaks lock without area immunity',()=>{
   const [m,p,q]=setup('hwasan','shaolin');q.target=p;
   m.choose(p,{type:'choose',mode:'evade',seq:1});m.step();

@@ -9,6 +9,22 @@ import { peer, ticket } from '../tools/peer.js';
 
 const {encodeFrame, decodeFrame} = globalThis.battleFrame;
 
+test('H15 freezes all 48 poses in four bytes even across the count escape',()=>{
+  assert.ok(RULES.width<=2047 && RULES.height<=1023);
+  const self={id:4,seq:1,kills:8};
+  const feedback=[{kind:'H15',tick:99,owner:4,target:0,x:15,y:22,value:0}];
+  for(const n of [0,1,150,254,255,256,2400]){
+    const images=Array.from({length:n},(_,i)=>({x:i%2?0:RULES.width,y:i%2?RULES.height:0,
+      hair:Math.floor(i/12)%4,walkFrame:Math.floor(i/2)%6,right:!!(i%2),until:116-i%16}));
+    const bytes=encodeFrame({tick:100,alive:1,players:[],hits:[],swings:[],images,feedback},self,RULES);
+    assert.equal(bytes.byteLength,19+4*n+(n>=255?2:0)+2+9);
+    const result=decodeFrame(bytes,RULES,{},{});
+    assert.deepEqual(result.images,images);
+    assert.deepEqual(result.feedback,feedback);
+    assert.equal(result.kills,8);
+  }
+});
+
 test('phone feedback keeps all 64 kinds, both ticks and full ID ranges in nine bytes per event', () => {
   const kinds = [...cards.map(c=>c.id),'hit','kill','stack','poison','guard','charge','mark','counter','heal','evade'];
   assert.equal(new Set(kinds).size,64);
@@ -18,7 +34,7 @@ test('phone feedback keeps all 64 kinds, both ticks and full ID ranges in nine b
     x:i ? 4095-i : 4095, y:i ? 4095 : 0, value:i ? 511 : 0
   }));
   const self = {id:300,seq:10,kills:149,stealthReady:300};
-  const state = {tick:100,alive:1,players:[],hits:[],swings:[],images:[{x:55,y:65}]};
+  const state = {tick:100,alive:1,players:[],hits:[],swings:[],images:[{x:55,y:65,hair:1,walkFrame:2,right:true,until:116}]};
   const base = encodeFrame(state,self,RULES).byteLength;
   for (const gauge of [undefined,{power:0,timer:0,flags:0,target:0},{power:31,timer:63,flags:31,target:65535}]) {
     for (const rows of [[], feedback]) {
@@ -180,7 +196,7 @@ test('H12 follows visible neighbours and spectator changes in a full arena',()=>
 
 test('personal kills use zero or one byte after the last effect, through a full 150-player sweep', () => {
   const self = {id:4, seq:2};
-  const state = {tick:90, alive:1, players:[], hits:[], swings:[], images:[{x:520,y:310}]};
+  const state = {tick:90, alive:1, players:[], hits:[], swings:[], images:[{x:520,y:310,hair:0,walkFrame:0,right:false,until:91}]};
   for (const kills of [0, 1, RULES.capacity-1]) {
     const data = encodeFrame(state,{...self,kills},RULES);
     const view = decodeFrame(data,RULES,{},{});
@@ -342,7 +358,7 @@ test('card ranges, shields, ultimates, walls and afterimages travel in the binar
       assert.deepEqual(view.cues,local.cues.map(({until,...c})=>({
         ...c,...(c.x!=null && spot(c)),...(c.angle!=null && {angle:round(c.angle,100)})
       })));
-      assert.deepEqual([view.walls,view.images],[local.walls.map(w=>({...spot(w),until:w.until})),local.images.map(spot)]);
+      assert.deepEqual([view.walls,view.images],[local.walls.map(w=>({...spot(w),until:w.until})),local.images.map(({owner,...image})=>image)]);
       for (const c of view.cues) seen.add(c.kind);
       if (view.walls.length) seen.add('wall');
       if (view.images.length) seen.add('image');
@@ -393,7 +409,7 @@ test('walls retain 1..60 ticks alongside images, and a finishing cue can reach a
   Object.assign(a,{x:220,y:300});
   Object.assign(b,{x:600,y:300});
   const state={...m.snapshot(),tick:200,walls:[{x:RULES.width,y:RULES.height,until:260},{x:0,y:0,until:201}],
-    images:[{x:RULES.width,y:1}],cues:[{kind:'SU1Finish',owner:b.id,start:197,x:600,y:300,angle:-180,target:0}]};
+    images:[{x:RULES.width,y:1,hair:3,walkFrame:5,right:true,until:211}],cues:[{kind:'SU1Finish',owner:b.id,start:197,x:600,y:300,angle:-180,target:0}]};
   const view=nearby(state,{watching:a.id});
   assert.deepEqual(view.players.map(p=>p.id),[a.id]);
   assert.deepEqual(view.cues,state.cues);

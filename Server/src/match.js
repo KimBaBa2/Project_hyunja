@@ -283,6 +283,11 @@ export class Match {
     }
   }
 
+  // Snapshot the same six-frame cycle for live fighters and H15 before movement.
+  walkFrame(p) {
+    return p.hp && !this.result && p.walkTicks ? Math.floor((p.walkTicks - 1) * RULES.tickMs / 100) % 6 : 0;
+  }
+
   snapshot() {
     const players = this.players.map(p => ({
       id:p.id, nickname:p.nickname, x:Math.round(p.x), y:Math.round(p.y), hp:p.hp, impact:p.impact, mode:p.mode, augment:p.augment, hair:p.hair ?? 0, online:p.online, seq:p.seq,
@@ -293,8 +298,7 @@ export class Match {
         width:p.punch?36*fx.width(p):p.punchSize?.w||36,shield:p.shield,hidden:fx.hidden(p)}:{}),
       spraying:p.sprayUntil>this.tick,
       stunUntil:p.hp && !this.result && this.tick<p.stunUntil ? p.stunUntil : 0,
-      // All views use the same six-frame cycle, advancing every 100 ms.
-      walkFrame: p.hp && !this.result && p.walkTicks ? Math.floor((p.walkTicks - 1) * RULES.tickMs / 100) % 6 : 0,
+      walkFrame:this.walkFrame(p),
       bot:p.bot
     }));
     // The next warning can overlap the last 100 ms of a 300 ms blade.
