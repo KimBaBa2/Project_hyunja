@@ -37,7 +37,8 @@ try {
   await wall.click('#start');
   await wall.waitForFunction(()=>frame?.phase==='battle' && frame.alive===17);
   const [self,near] = match.players;
-  for (const p of match.players) Object.assign(p,{x:480,y:300});
+  // Hold all fighters still to exercise overlapping labels without attacks or knockback.
+  for (const p of match.players) Object.assign(p,{x:480,y:300,mode:'guard',augment:'hwasan',punch:null});
   await phone.waitForFunction(()=>frame?.players.length===13 && frame.players.every(p=>{
     return p && Math.abs(position(p).x-480)<1 && Math.abs(position(p).y-300)<1;
   }));
@@ -47,8 +48,8 @@ try {
   const personal = await painted(phone);
   assert.deepEqual(personal.at(-1),['별빛','#ffdf47']);
   assert.equal(personal.filter(([text])=>text.startsWith('#')).length,12);
-  Object.assign(self,{hp:1});
-  near.ready = 0;
+  self.hp = 1;
+  Object.assign(near,{mode:'attack',target:self,ready:0});
   await wall.waitForFunction(()=>frame.alive===16);
   assert.ok((await painted(wall)).some(([text])=>text==='현자2 #2'));
   await phone.waitForFunction(()=>frame.record);

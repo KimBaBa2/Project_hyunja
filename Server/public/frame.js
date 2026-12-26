@@ -2,9 +2,9 @@
 // so both ends always share one layout. Names travel as positions in these lists.
 const frameModes = ['attack', 'guard', 'evade'];
 
-// Header 13 bytes, then 10 bytes per fighter and 13 per hit.
+// Header 13 bytes, then 12 bytes per fighter and 13 per hit.
 function encodeFrame({tick, alive, players, hits}, self, rules) {
-  const view = new DataView(new ArrayBuffer(13 + players.length * 10 + hits.length * 13));
+  const view = new DataView(new ArrayBuffer(13 + players.length * 12 + hits.length * 13));
   view.setUint32(0, tick);
   view.setUint8(4, alive);
   view.setUint16(5, self.id);
@@ -21,7 +21,9 @@ function encodeFrame({tick, alive, players, hits}, self, rules) {
     // bits: 0-1 strategy, 2 online, 4-6 walk frame, 8-15 augment (0 = none)
     view.setUint16(at + 8, frameModes.indexOf(p.mode) | p.online << 2 | p.walkFrame << 4 |
       rules.augments.findIndex(option => option.id === p.augment) + 1 << 8);
-    at += 10;
+    // 0 = no telegraph, 1..360 = fixed angle + 1; bit 9 marks a poison pulse.
+    view.setUint16(at + 10, (p.aim+1) | p.spraying << 9);
+    at += 12;
   }
   for (const h of hits) {
     view.setUint32(at, h.id);
@@ -42,9 +44,10 @@ function decodeFrame(data, rules, info, names) {
   const tick = view.getUint32(0), self = view.getUint16(5);
   const players = [], hits = [];
   let at = 13;
-  for (let i = view.getUint8(11); i > 0; i--, at += 10) {
+  for (let i = view.getUint8(11); i > 0; i--, at += 12) {
     const id = view.getUint16(at), bits = view.getUint16(at + 8);
-    const player = {id, nickname:names[id], x:view.getUint16(at + 2), y:view.getUint16(at + 4),
+    const cue = view.getUint16(at+10);
+    const player = {aim:(cue & 511)-1, spraying:Boolean(cue & 512), id, nickname:names[id], x:view.getUint16(at + 2), y:view.getUint16(at + 4),
       hp:view.getUint16(at + 6), mode:frameModes[bits & 3], online:Boolean(bits & 4),
       walkFrame:bits >> 4 & 7, augment:rules.augments[(bits >> 8) - 1]?.id ?? ''};
     // Only the owner needs a confirmed request number.

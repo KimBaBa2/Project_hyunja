@@ -40,12 +40,15 @@ test('149 wait, 150 still need the host, then one countdown and distinct spawn p
   assert.equal(m.tick,0);
   assert.equal(m.players.length,0);
   room.step(130000);
-  const first = room.snapshot(130000);
+  assert.equal(room.snapshot(130000).phase,'selection');
+  room.step(140000);
+  const first = room.snapshot(140000);
+  for (const option of RULES.augments) assert.equal(first.players.filter(p=>p.augment===option.id).length,50);
   assert.equal(first.phase,'battle');
   assert.equal(m.join(),null);
   assert.equal(new Set(first.players.map(p=>p.x+','+p.y)).size,150);
   assert.ok(first.players.every(p=>p.hp===RULES.maxHp));
-  room.step(130050);
+  room.step(140050);
   assert.equal(m.tick,1);
   assert.ok(m.players.every(p=>p.joined===0));
 });
@@ -61,7 +64,8 @@ test('reserved local bots never take a registered phone ID or prevent a last-sec
   assert.equal(room.start(0),true);
   assert.equal(room.save(pending,{nickname:'둘',victoryLine:''},4999),'saved');
   room.step(5000);
-  const state = room.snapshot(5000);
+  room.step(15000);
+  const state = room.snapshot(15000);
   assert.equal(state.bots,148);
   assert.equal(new Set(state.players.map(p=>p.id)).size,150);
   assert.ok(state.players.every(p=>p.nickname && (!p.bot || p.augment)));
@@ -87,7 +91,8 @@ test('personal views keep the focus amid a crowded arena, without limiting comba
   assert.equal(first.players.length,13);
   assert.equal(first.players.at(-1).id,b.id);
   a.hp=1;
-  step(m,RULES.cooldown);
+  for (const p of m.players) p.augment='hwasan';
+  step(m,1);
   assert.equal(a.hp,0);
   assert.equal(nearby(m.snapshot(),a).targets.length,149);
   assert.equal(m.watch(a,{type:'watch',target:b.id}),true);

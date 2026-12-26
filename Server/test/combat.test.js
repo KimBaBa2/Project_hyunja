@@ -1,0 +1,205 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {Match, RULES} from '../src/match.js';
+
+const step = (m,n=1) => { while (n--) m.step(); };
+function fighter(m,augment,x=400,y=300,mode='attack') {
+  return Object.assign(m.join(),{augment,x,y,mode});
+}
+function choose(m,p,mode) {
+  assert.equal(m.choose(p,{type:'choose',mode,seq:p.seq+1}),'applied');
+}
+
+test('sword hits once per cycle while circling, locks a tie by ID, chases and drops stealth',()=>{
+  const m=new Match(), a=fighter(m,'hwasan');
+  const b=fighter(m,'shaolin',470,300,'guard'), c=fighter(m,'shaolin',330,300,'guard');
+  m.players.reverse();
+  step(m);
+  assert.equal(a.target,b);
+  assert.notEqual(a.y,300);
+  const turn=a.turn;
+  c.x=405;
+  step(m);
+  choose(m,a,'guard');
+  step(m);
+  choose(m,a,'attack');
+  step(m,3);
+  assert.equal(a.target,b);
+  assert.equal(a.turn,turn);
+  assert.equal(m.hits.length,1);
+  step(m);
+  assert.deepEqual(m.hits.map(h=>[h.to,h.tick]),[[b.id,1],[b.id,7]]);
+  assert.ok(Math.abs(Math.hypot(a.x-b.x,a.y-b.y)-64.8)<0.5);
+  b.x=650;
+  const before=a.x;
+  step(m);
+  assert.ok(a.x>before);
+  choose(m,b,'evade');
+  step(m);
+  assert.equal(a.target,c);
+  assert.equal(a.ready,13);
+});
+
+test('fixed punch ignores the original target leaving and hits the closed rectangle only',()=>{
+  const m=new Match(), a=fighter(m,'shaolin');
+  const b=fighter(m,'hwasan',450,300,'guard');
+  const c=fighter(m,'hwasan',508,318,'guard');
+  const d=fighter(m,'hwasan',480,281.999,'guard');
+  const e=fighter(m,'hwasan',508.01,300,'guard');
+  const f=fighter(m,'hwasan',480,282,'guard');
+  step(m);
+  assert.equal(m.snapshot().players[0].aim,0);
+  b.y=325;
+  step(m,5);
+  assert.equal(m.hits.length,0);
+  step(m);
+  assert.deepEqual(m.hits.map(h=>h.to),[c.id,f.id]);
+  assert.deepEqual([c.x,f.x,d.x,e.x],[544,516,480,508.01]);
+  assert.equal(a.ready,25);
+  assert.equal(a.punch,null);
+});
+
+test('the final evade tick takes full damage before guard resumes',()=>{
+  const m=new Match(), a=fighter(m,'shaolin'), b=fighter(m,'hwasan',450,300,'guard');
+  step(m);
+  choose(m,b,'evade');
+  m.tick = b.evadeUntil-1;
+  a.punch.due = b.evadeUntil;
+  step(m);
+  assert.equal(b.hp,276);
+  assert.equal(b.mode,'guard');
+});
+
+for(const mode of ['guard','evade']) {
+  test('interrupt punch on '+mode+' without refunding the cooldown',()=>{
+    const m=new Match(), a=fighter(m,'shaolin'), b=fighter(m,'hwasan',455,300,'guard');
+    step(m);
+    choose(m,a,mode);
+    step(m);
+    assert.equal(a.punch,null);
+    choose(m,a,'attack');
+    step(m,5);
+    assert.equal(a.ready,25);
+    assert.equal(b.hp,300);
+  });
+}
+
+test('stealth drops the lock but does not prevent a prepared punch or a poison stack',()=>{
+  const m=new Match(), a=fighter(m,'shaolin'), b=fighter(m,'hwasan',430,300,'guard');
+  const c=fighter(m,'tang',400,335,'guard');
+  c.ready=7;
+  step(m);
+  choose(m,b,'evade');
+  step(m,6);
+  assert.notEqual(a.target,b);
+  assert.equal(b.hp,276);
+  assert.equal(c.poison.get(b).count,1);
+  assert.equal(m.snapshot().players[2].spraying,true);
+});
+
+test('same-tick poison and punch both land before push, even if one dies',()=>{
+  for(const reverse of [false,true]) {
+    const m=new Match(), a=fighter(m,'shaolin'), b=fighter(m,'tang',480);
+    if(reverse) m.players.reverse();
+    a.ready=19;
+    step(m,24);
+    if(reverse) b.hp=24;
+    step(m);
+    assert.equal(a.hp,264);
+    assert.equal(b.hp,reverse ? 0 : 276);
+    assert.equal(b.x,reverse ? 480 : 516);
+    assert.equal(b.poison.size,0);
+    assert.deepEqual(m.hits.map(h=>h.tick),[25,25]);
+  }
+});
+
+test('two fists add their vectors with a single cap and can cancel one another',()=>{
+  for (const opposite of [false,true]) {
+    const m=new Match();
+    fighter(m,'shaolin',400,280);
+    fighter(m,'shaolin',opposite ? 520 : 400,320);
+    const b=fighter(m,'hwasan',460,300,'guard');
+    // Each fighter faces the target rather than the other puncher.
+    m.players[0].target=b;
+    m.players[1].target=b;
+    step(m,7);
+    assert.equal(b.x,opposite ? 460 : 496);
+    assert.equal(b.y,300);
+    assert.equal(b.hp,281);
+  }
+});
+
+test('poison is per pair, not per victim. Expiry happens before an equal-time pulse',()=>{
+  const m=new Match(), a=fighter(m,'tang'), b=fighter(m,'tang',420);
+  const c=fighter(m,'hwasan',460,300,'guard');
+  b.ready=13;
+  step(m,13);
+  assert.deepEqual([a.poison.get(c).count,b.poison.get(c).count,c.hp],[2,1,300]);
+  b.ready=43;
+  step(m,12);
+  assert.deepEqual([a.poison.has(c),b.poison.get(c).count,c.hp],[false,1,286]);
+  choose(m,a,'evade');
+  step(m,18);
+  assert.equal(b.poison.get(c).count,1);
+  assert.equal(c.hp,286);
+  assert.equal(a.poison.size,0);
+  c.hp=1;
+  choose(m,a,'attack');
+  Object.assign(a,{x:c.x,y:c.y,augment:'hwasan',target:c,ready:0});
+  step(m);
+  assert.equal(c.hp,0);
+  assert.equal(b.poison.has(c),false);
+});
+
+test('poison guard interval, range and changing strategy keep the previous deadline',()=>{
+  const m=new Match(), a=fighter(m,'tang'), b=fighter(m,'hwasan',486.4,300,'guard');
+  step(m);
+  choose(m,a,'guard');
+  b.x=487;
+  step(m,11);
+  assert.equal(a.poison.get(b).count,1);
+  b.x=486.4;
+  step(m);
+  assert.equal(a.ready,33);
+  choose(m,a,'attack');
+  step(m,19);
+  assert.equal(b.hp,300);
+  step(m);
+  assert.equal(b.hp,286);
+  assert.equal(a.poison.size,0);
+});
+
+test('five-stack comparison is separate; 3/36 and 5/60 keep equal sustained damage',()=>{
+  for (const [poisonThreshold,damage] of [[3,36],[5,60]]) {
+    const m=new Match({poisonThreshold});
+    fighter(m,'tang');
+    const b=fighter(m,'hwasan',460);
+    b.ready=1000;
+    step(m,12*(poisonThreshold-1));
+    assert.equal(b.hp,300);
+    step(m);
+    assert.equal(b.hp,300-damage);
+    step(m,12*poisonThreshold);
+    assert.equal(b.hp,300-damage*2);
+  }
+});
+
+test('guard carries fractional damage, no automatic counter on the fifth hit',()=>{
+  const m=new Match(), a=fighter(m,'hwasan'), b=fighter(m,'shaolin',464,300,'guard');
+  step(m,25);
+  assert.equal(b.hp,288);
+  assert.equal(a.hp,300);
+  assert.equal(m.hits.length,5);
+  assert.equal(a.dealt,12);
+});
+
+test('150-player spray is not truncated by the phone visibility limit',()=>{
+  const m=new Match({fullRoster:true}), a=fighter(m,'tang');
+  while (m.canJoin) fighter(m,'shaolin',450,300,'guard');
+  step(m,13);
+  assert.equal(a.poison.size,RULES.capacity-1);
+  step(m,12);
+  assert.equal(a.poison.size,0);
+  assert.equal(m.hits.length,149);
+  assert.equal(a.dealt,149*14);
+});

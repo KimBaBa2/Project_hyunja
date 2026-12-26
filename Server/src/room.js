@@ -11,6 +11,7 @@ function clean(value) {
 export class Room {
   members = new Map();
   deadline = null;
+  selectionEnd = null;
   notice = '';
   nextId = 1;
   fillBots = false;
@@ -65,7 +66,20 @@ export class Room {
     return 'saved';
   }
 
+  pick(member, request, now) {
+    if (!member.player || this.selectionEnd === null || now >= this.selectionEnd) return 'invalid';
+    return this.match.augment(member.player, request);
+  }
+
   step(now) {
+    // Keep broadcasting the room clock without advancing a single combat timer.
+    if (this.selectionEnd !== null) {
+      if (now >= this.selectionEnd) {
+        this.match.assignSects();
+        this.selectionEnd = null;
+      }
+      return;
+    }
     if (this.started) return this.match.step();
     if (this.deadline === null || now < this.deadline) return;
     this.deadline = null;
@@ -80,6 +94,7 @@ export class Room {
       Object.assign(member.player, member.loadout, {online:member.online});
     }
     if (this.fillBots) this.match.fillWithBots(this.nextId);
+    this.selectionEnd = now + RULES.selectionSeconds * 1000;
   }
 
   snapshot(now) {
@@ -99,6 +114,10 @@ export class Room {
       state.roster = roster.map(({id, nickname, online}) => ({id, nickname, online}));
       state.bots = this.fillBots ? RULES.capacity - roster.length : 0;
       state.count = roster.length + state.bots;
+    }
+    if (this.selectionEnd !== null) {
+      state.phase = 'selection';
+      state.remaining = Math.max(0, Math.ceil((this.selectionEnd - now) / 1000));
     }
     state.canJoin = this.waiting && !full;
     return {...state, entering, spectators};

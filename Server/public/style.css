@@ -41,19 +41,29 @@ button:active:enabled { transform:scale(.97) }
 button small { display:block; font-size:12px; font-weight:600; opacity:.8; margin-top:3px }
 .skills { display:grid; grid-template-columns:1fr 1fr; gap:9px; margin-bottom:9px }
 .skills button { padding:8px 3px; font-size:16px; line-height:1.3 }
-#augment, #choices button { background:#362f27; color:var(--amber); border-color:#987643 }
+#augment { background:#362f27; color:var(--amber); border-color:#987643 }
 #augment.chosen { background:#143b42; color:var(--sea); border-color:#2c6969; opacity:1 }
 #ultimate { background:#14233a; color:#b2c3d8; opacity:1; border-style:dashed }
 #focusAugment { flex:none; margin-right:auto; font-size:13px; color:var(--amber); font-weight:bold }
 #picker { width:min(360px,92vw); max-height:94dvh; padding:22px; border:1px solid #45617c;
   border-radius:20px; color:var(--ink); background:#101f36; text-align:left }
 #picker::backdrop, #credits::backdrop { background:#060e1dcc }
-#picker h2 { font-size:22px }
+#picker h2 { font-size:23px; letter-spacing:-.05em }
+#pickerTime { color:var(--amber); font-size:20px }
+#pickProgress { display:block; width:100%; height:5px; accent-color:var(--amber); margin:6px 0 16px }
+#choices [data-choice=hwasan] { --accent:var(--hot) }
+#choices [data-choice=shaolin] { --accent:var(--amber) }
+#choices [data-choice=tang] { --accent:var(--sea) }
 #pickerHint { font-size:14px; color:#c8d8ec; margin:6px 0 16px; word-break:keep-all }
 #choices { display:grid; gap:8px }
-#choices button { display:flex; align-items:center; justify-content:space-between; gap:8px;
-  padding:14px 16px; font-size:18px; background:#1d304a; border-color:#405879 }
-#choices button small { color:var(--ink); font-size:14px; margin:0; opacity:1 }
+#choices button { display:grid; text-align:left; gap:3px; color:var(--accent);
+  padding:13px 15px; font-size:18px; background:#1d304a; border:1px solid #405879; border-left:4px solid var(--accent) }
+#choices button small { color:var(--ink); font-size:13px; font-weight:500; margin:0; opacity:1; word-break:keep-all }
+@media (max-height:500px) and (min-width:520px) {
+  #picker { width:94vw }
+  #choices { grid-template-columns:repeat(3,1fr) }
+  #pickProgress { margin:2px 0 6px }
+}
 #choices button:enabled:is(:hover,:focus-visible) { border-color:var(--amber) }
 #later { width:100%; padding:12px 0; margin-top:10px; border:none; background:none; color:var(--dim); font-size:15px }
 @media (max-height:730px) {
