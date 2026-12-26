@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#e9e9e2">
+  <title>경기 관리 · 현자 배틀로얄</title>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/admin.css">
+  <script src="/admin.js" defer></script>
+</head>
+<body>
+  <header>
+    <a class="brand" href="/" aria-label="현자 배틀로얄 홈"><b aria-hidden="true">賢</b>현자 배틀로얄</a>
+    <nav><a href="/">참가 화면</a><button id="logout" hidden>로그아웃</button></nav>
+  </header>
+  <main>
+    <section class="card" id="console">
+      <div class="heading"><h1>경기 관리</h1><span id="phase">진행자 전용</span></div>
+      <p id="message" role="status">PC 서버를 확인하고 있습니다.</p>
+      <form id="login" hidden>
+        <label for="code">진행자 코드</label>
+        <input id="code" type="password" placeholder="PC에 표시된 코드 20자리" spellcheck="false" autocomplete="off" maxlength="40" required>
+        <button type="submit" class="primary">관리자 로그인</button>
+        <aside><h2>경기를 열려면</h2>
+          <ol>
+            <li>진행자 PC에서 <b>Run-Admin.cmd</b>를 실행하세요.</li>
+            <li>고정 QR 연결이 완료되면 터미널의 진행자 코드를 위에 입력하세요.</li>
+            <li>시작에 필요한 인원을 정하고 대기실을 여세요.</li>
+          </ol>
+          <p>경기 중에는 PC 서버를 켜 두세요. 참가자에게는 참가 QR만 공유하세요.</p>
+        </aside>
+      </form>
+      <div id="panel" hidden>
+        <div id="stats">
+          <div>참가 확정<strong id="count"></strong></div>
+          <div id="stat2"><span id="second"></span><strong id="number"></strong></div>
+          <div>관전 중<strong id="spectators"></strong></div>
+        </div>
+        <div id="settings">
+          <label for="required">시작 최소 인원</label>
+          <div class="input"><input id="required" type="number" inputmode="numeric" min="2" max="150" step="1" required><span>명</span></div>
+          <div class="presets"><button data-n="2">2명</button><button data-n="10">10명</button><button data-n="50">50명</button><button data-n="150">150명</button></div>
+          <p>2~150명으로 설정할 수 있습니다. 최대 정원은 150명이며, 시작은 진행자가 결정합니다.</p>
+        </div>
+        <p id="hint"></p>
+        <button id="command" class="primary"></button>
+        <div id="attendees" hidden>
+          <h2>참가자 명단</h2>
+          <p id="empty">닉네임을 저장한 참가자가 여기에 표시됩니다.</p>
+          <ul id="roster"></ul>
+        </div>
+      </div>
+    </section>
+    <aside class="card" id="invite" hidden>
+      <h2>참가 QR</h2>
+      <img alt="현자 배틀로얄 고정 참가 QR" src="/hyunja-qr.png">
+      <a href="/hyunja-qr.png" download="hyunja-qr.png">QR 이미지 저장</a>
+      <p>다음 경기에도 같은 QR로 접속합니다.</p>
+    </aside>
+  </main>
+  <dialog aria-labelledby="question">
+    <h2 id="question"></h2><p id="explain"></p>
+    <div><button id="cancel" autofocus>취소</button><button id="confirm" class="primary"></button></div>
+  </dialog>
+</body>
+</html>

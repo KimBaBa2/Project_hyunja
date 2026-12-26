@@ -37,6 +37,11 @@ function setup() {
       },body:tamper ? body.replace('join','fake') : body});
       return res.status;
     },
+    async host(input, cookie='', origin='https://site.test') {
+      const body = JSON.stringify(input);
+      return call('/api/admin',{method:'POST',body,headers:{cookie,origin,
+        'content-type':'application/json','content-length':String(body.length)}});
+    },
     async mode() { return (await (await call('/api/match')).json()).mode; },
     async target() { return (await call('/join?url=https://bad.invalid')).headers.get('location'); },
     expire() { state = JSON.stringify({...JSON.parse(state),expires:Date.now()-1}); }
@@ -83,4 +88,50 @@ test('new address stays hidden until the remote lobby responds',async()=>{
   assert.equal(await site.mode(),'offline');
   assert.equal(await site.put({seq:3}),204);
   assert.equal(await site.target(),matchUrl);
+});
+
+test('standby never exposes the lobby and administrator credentials stay bound to the PC run',async()=>{
+  const site=setup();
+  const code = 'ab'.repeat(10);
+  const login = {action:'login',code};
+  const status = {action:'status'};
+  assert.equal((await site.host(login)).status,503);
+  assert.equal(await site.put({mode:'standby'}),400);
+  let calls=0;
+  fetch.mock.mockImplementation(async (url,opts)=>{
+    if (url.endsWith('/host-ready')) return new Response('ready');
+    if (url.includes('/join/')) return new Response('<input id="nickname">');
+    calls++;
+    if (url!=='https://match.trycloudflare.com/host' || opts.redirect!=='error') return new Response(null,{status:400});
+    if (opts.headers.Authorization !== 'Bearer '+code) return new Response(null,{status:401});
+    const input=JSON.parse(opts.body);
+    if (input.round==='stale') return new Response(null,{status:409});
+    return Response.json({phase:'standby',round:'1',roster:[],input});
+  });
+  const standby={mode:'standby',admin:true};
+  assert.equal(await site.put(standby),204);
+  assert.equal(await site.mode(),'offline');
+  assert.equal(await site.target(),'/?closed');
+  assert.equal((await site.host(status)).status,401);
+  assert.equal((await site.host(login,'','https://other.test')).status,403);
+  assert.equal(calls,0);
+  assert.equal((await site.host({...login,code:'00'.repeat(10)})).status,401);
+  const response=await site.host(login);
+  assert.equal(response.status,200);
+  const raw=response.headers.get('set-cookie');
+  assert.match(raw,/Path=\/api\/admin; Secure; HttpOnly; SameSite=Strict/);
+  const cookie=raw.split(';')[0];
+  assert.ok(!(await response.text()).includes(code));
+  const open={action:'open',round:'1',required:5};
+  assert.equal((await site.host({...open,required:151},cookie)).status,400);
+  assert.equal((await site.host({...open,round:'stale'},cookie)).status,409);
+  assert.deepEqual((await (await site.host({...open,url:'https://untrusted.test'},cookie)).json()).input,open);
+  assert.equal(await site.put({seq:2,admin:true}),204);
+  assert.equal(await site.target(),matchUrl);
+  assert.equal((await site.host(status,cookie)).status,200);
+  assert.match((await site.host({action:'logout'},cookie)).headers.get('set-cookie'),/Max-Age=0/);
+  assert.equal(await site.put({...standby,start:now+1,signedAt:now+1}),204);
+  assert.equal((await site.host(status,cookie)).status,401);
+  site.expire();
+  assert.equal((await site.host(login)).status,503);
 });

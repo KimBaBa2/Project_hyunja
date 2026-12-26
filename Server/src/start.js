@@ -1,9 +1,10 @@
+import { randomBytes } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline';
 import { serve } from './server.js';
-import { createPortal } from './portal.js';
+import { createPortal, portalUrl } from './portal.js';
 
 let tunnel, game, commands, stopping = false;
 function shutdown(code = 0) {
@@ -47,20 +48,29 @@ process.on('SIGTERM', () => shutdown());
 process.on('exit', () => tunnel?.kill());
 try {
   const internet = process.argv.includes('--internet');
-  const fullRoster = process.argv.includes('--150');
+  const standby = process.argv.includes('--admin');
+  const fullRoster = standby || process.argv.includes('--150');
   const portal = internet ? await createPortal() : undefined;
+  if (standby && !portal) throw new Error('홈페이지 경기 관리는 등록된 Windows 계정에서 Run-Admin.cmd로 실행하세요.');
+  const adminCode = portal ? randomBytes(10).toString('hex') : undefined;
   if (internet && !portal) console.warn('홈페이지 등록 키가 없어 경기별 직통 QR을 사용합니다.');
   game = await serve({
-    portal,
+    portal, adminCode, standby,
     fullRoster,
     publicOrigin: internet ? process.env.PUBLIC_URL : undefined,
     openTunnel: internet && !process.env.PUBLIC_URL ? openTunnel : null
   });
-  if (fullRoster) console.log('150인 배틀로얄 · 150명 등록 후 진행자가 시작하면 5초 뒤 전투' +
+  if (adminCode && process.stdout.isTTY) {
+    console.log('홈페이지 경기 관리', portalUrl + '/admin');
+    console.log('진행자 전용 코드 (참가자에게 공유 금지)', adminCode.match(/.{5}/g).join('-'));
+  }
+  if (standby) console.log('홈페이지 연결 완료 후 경기 관리에서 최소 인원을 정하고 경기를 개설하세요.');
+  else if (fullRoster) console.log('150인 배틀로얄 · 150명 등록 후 진행자가 시작하면 5초 뒤 전투' +
     (internet ? '' : ' · 공용 브라우저에서 빈자리 봇 채우기 가능'));
-  console.log(game.url.startsWith('https:') ? '인터넷 참가 주소' : '이 PC에서만 사용할 수 있는 테스트 주소', game.url);
+  console.log(standby ? '경기 개설 후 직통 참가 주소' : game.url.startsWith('https:') ? '인터넷 참가 주소' : '이 PC에서만 사용할 수 있는 테스트 주소', game.url);
   console.log('공용 화면  http://127.0.0.1:8788/  또는 Unity SampleScene 재생  ·  종료 Ctrl+C');
-  console.log('PC 브라우저 공용 화면에서 참가 명단을 확인하고 게임 시작을 누르세요.');
+  console.log(adminCode ? '홈페이지 경기 관리 또는 공용 화면에서 참가자를 확인하고 게임을 시작하세요.' :
+    'PC 브라우저 공용 화면에서 참가 명단을 확인하고 게임 시작을 누르세요.');
   if (process.stdin.isTTY) {
     console.log('경기 종료 후 새 경기를 열려면 이 창에서 N을 입력하고 Enter를 누르세요.');
     commands = createInterface({input:process.stdin, terminal:false});

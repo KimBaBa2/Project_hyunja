@@ -32,34 +32,85 @@ async function update(request, env) {
   const now = Date.now();
   if (![start,seq,signedAt].every(Number.isSafeInteger) || start <= 0 || start > signedAt ||
       seq < 1 || Math.abs(now-signedAt) > ttl ||
-      !['join','watch','result','offline'].includes(mode) || !allowed(url,env.ARENA_ORIGIN)) return empty(400);
+      !['join','watch','result','offline','standby'].includes(mode) ||
+      (mode === 'standby' && data.admin !== true) || !allowed(url,env.ARENA_ORIGIN)) return empty(400);
   // A delayed heartbeat or shutdown must never replace a newer session.
   for (let attempt = 0; attempt < 3; attempt++) {
     const item = await env.BUCKET.get(key);
     const prev = item && await item.json();
     if (prev && (prev.start > start || (prev.start === start && prev.seq >= seq))) return empty(409);
     // Probe the signed public URL from the Site, independently of the host PC's DNS.
-    if (mode !== 'offline' && (!prev || prev.url !== url || prev.expires <= now)) {
+    if (mode !== 'offline' && (!prev || prev.url !== url || prev.expires <= now ||
+        (prev.mode === 'standby') !== (mode === 'standby'))) {
       try {
-        const page = await fetch(url,{redirect:'error',signal:AbortSignal.timeout(3000)});
-        if (!page.ok || !(await page.text()).includes('id="nickname"')) return empty(503);
+        const standby = mode === 'standby';
+        const page = await fetch(standby ? new URL('/host-ready',url).href : url,{redirect:'error',signal:AbortSignal.timeout(3000)});
+        const body = await page.text();
+        if (!page.ok || (standby ? body !== 'ready' : !body.includes('id="nickname"'))) return empty(503);
       } catch { return empty(503); }
     }
     const onlyIf = item ? {etagMatches:item.etag} : {etagDoesNotMatch:'*'};
-    const state = {start,seq,url:mode === 'offline' ? null : url,mode,expires:now + ttl};
+    const state = {start,seq,url:mode === 'offline' ? null : url,mode,admin:data.admin === true,expires:now + ttl};
     if (await env.BUCKET.put(key,JSON.stringify(state),{onlyIf})) return empty(204);
   }
   return empty(409);
 }
 
+// Only the signed PC endpoint can receive host requests. Never persist the roster in R2.
+function hostCookie(value) {
+  return {'set-cookie':'__Secure-hyunja-host='+value+'; Path=/api/admin; Secure; HttpOnly; SameSite=Strict; Max-Age='+(value ? 21600 : 0)};
+}
+
+async function manage(request,env) {
+  const reply = (status, data = {}, extra = {}) => Response.json(data,{status,headers:{...headers,...extra}});
+  if (request.method !== 'POST') return empty(405);
+  if (request.headers.get('origin') !== new URL(request.url).origin ||
+      request.headers.get('content-type') !== 'application/json') return empty(403);
+  if (Number(request.headers.get('content-length') || Infinity)>512) return empty(413);
+  let input;
+  try { input = await request.json(); } catch { return empty(400); }
+  const {action,round,required} = input || {};
+  if (action === 'logout') return reply(200,{},hostCookie(''));
+  if (!['login','status','open','start','next'].includes(action)) return empty(400);
+  const login = action === 'login';
+  const payload = {action:login ? 'status' : action};
+  if (payload.action !== 'status') {
+    if (typeof round !== 'string' || !round || round.length>100) return empty(400);
+    payload.round = round;
+    if (action !== 'start') {
+      if (!Number.isInteger(required) || required < 2 || required > 150) return empty(400);
+      payload.required = required;
+    }
+  }
+  const item = await env.BUCKET.get(key);
+  const match = item && await item.json();
+  if (!match?.admin || match.expires <= Date.now() || !allowed(match.url,env.ARENA_ORIGIN)) return empty(503);
+  const cookie = /(?:^|;\s*)__Secure-hyunja-host=(\d+)\.([0-9a-f]{20})(?:;|$)/.exec(request.headers.get('cookie') || '');
+  const code = login ? input.code : Number(cookie?.[1]) === match.start ? cookie[2] : null;
+  if (typeof code !== 'string' || !/^[0-9a-f]{20}$/.test(code)) return reply(401,{},hostCookie(''));
+  try {
+    const upstream = await fetch(new URL('/host',match.url).href,{
+      method:'POST',redirect:'error',signal:AbortSignal.timeout(5000),
+      headers:{'Content-Type':'application/json',Authorization:'Bearer '+code},
+      body:JSON.stringify(payload)
+    });
+    if (upstream.status === 401) return reply(401,{},hostCookie(''));
+    if (upstream.status !== 200) return empty([400,409,429].includes(upstream.status) ? upstream.status : 502);
+    const state = await upstream.json();
+    if (typeof state.round !== 'string' || !Array.isArray(state.roster)) return empty(502);
+    return reply(200,state,login ? hostCookie(match.start+'.'+code) : {});
+  } catch { return empty(502); }
+}
+
 export async function handle(request,env,assets) {
   const path = new URL(request.url).pathname;
+  if (path === '/api/admin') return manage(request,env);
   if (path === '/api/match' && request.method === 'PUT') return update(request,env);
   if (request.method !== 'GET' && request.method !== 'HEAD') return empty(405);
   if (path === '/api/match' || path === '/join') {
     const item = await env.BUCKET.get(key);
     const match = item && await item.json();
-    const live = match && match.expires > Date.now() && allowed(match.url,env.ARENA_ORIGIN);
+    const live = match && match.mode !== 'standby' && match.expires > Date.now() && allowed(match.url,env.ARENA_ORIGIN);
     if (path === '/join') {
       return new Response(null,{status:302,headers:{...headers,location:live ? match.url : '/?closed'}});
     }
@@ -69,6 +120,7 @@ export async function handle(request,env,assets) {
   const [type,body,binary] = assets[path];
   return new Response(request.method === 'HEAD' ? null : binary ?
     Uint8Array.from(atob(body),ch => ch.charCodeAt(0)) : body, {
-    headers:{...headers,'content-type':type,'cache-control':binary ? 'public,max-age=3600' : 'no-cache'}
+    headers:{...headers,...(path === '/admin' ? {'content-security-policy':"default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"} : {}),
+      'content-type':type,'cache-control':path === '/admin' ? 'no-store' : binary ? 'public,max-age=3600' : 'no-cache'}
   });
 }

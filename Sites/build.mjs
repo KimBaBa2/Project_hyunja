@@ -15,6 +15,9 @@ const assets = {
   '/':['text/html; charset=utf-8',read('index.html')],
   '/style.css':['text/css; charset=utf-8',read('style.css')],
   '/app.js':['text/javascript; charset=utf-8',read('app.js')],
+  '/admin':['text/html; charset=utf-8',read('admin.html')],
+  '/admin.css':['text/css; charset=utf-8',read('admin.css')],
+  '/admin.js':['text/javascript; charset=utf-8',read('admin.js')],
   '/cards.json':['application/json',JSON.stringify(cards)]
 };
 for (const file of ['BG.webp','characters.png']) {

@@ -6,12 +6,12 @@ export async function createPortal(sign, request = fetch) {
   const start = Date.now();
   sign ??= await portalSigner();
   if (!sign) return;
-  let announced = false;
+  let announced = false, admin = false;
   let url, mode, timer, seq = 0, stopped = false, failed = false;
 
   async function publish() {
     const current = ++seq;
-    const body = JSON.stringify({start,seq:current,url,mode,signedAt:Date.now()});
+    const body = JSON.stringify({start,seq:current,url,mode,signedAt:Date.now(),...(admin ? {admin:true} : {})});
     let status;
     try {
       const signature = await sign(body);
@@ -43,8 +43,9 @@ export async function createPortal(sign, request = fetch) {
   }
 
   return {
-    update(nextUrl, state) {
-      const nextMode = state.result ? 'result' : state.canJoin ? 'join' : 'watch';
+    update(nextUrl, state, managed = false) {
+      admin = managed;
+      const nextMode = state.standby ? 'standby' : state.result ? 'result' : state.canJoin ? 'join' : 'watch';
       if (stopped || (nextUrl === url && nextMode === mode)) return;
       url = nextUrl;
       mode = nextMode;

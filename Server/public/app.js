@@ -1294,7 +1294,7 @@ function showLobby(state) {
   label('joined', '참가 확정 ' + state.count + '명' + (state.bots ? ' · 봇 ' + state.bots + '명 포함' : ''));
   label('editing', '입력 중 ' + state.entering + '명');
   label('countdown', counting ? '선택 마감까지 ' + state.remaining + '초' :
-    wall ? '참가자 명단' : !state.editable ? '관전 대기 중' : state.registered ? '참가가 확정됐습니다' : '현자의 이름을 지어 주세요');
+    wall ? (state.standby ? '경기 개설 대기 중' : '참가자 명단') : !state.editable ? '관전 대기 중' : state.registered ? '참가가 확정됐습니다' : '현자의 이름을 지어 주세요');
   if (wall) {
     label('lobbyHint', counting ? '신규 참가는 마감됐습니다. 문파와 외형을 확인하세요.' :
       state.notice || (state.bots ? '게임 시작 전까지 새 참가자가 봇 자리를 대신합니다.' :
@@ -1336,7 +1336,7 @@ function showLobby(state) {
 }
 
 function showWall(state) {
-  const waiting = state.phase === 'waiting';
+  const waiting = state.phase === 'waiting' && !state.standby;
   $('invite').hidden = !!state.result;
   $('closed').hidden = !state.result;
   $('next').hidden = !state.result;
@@ -1348,8 +1348,9 @@ function showWall(state) {
   $('start').disabled = !waiting || state.count < state.required;
   label('start', state.count < state.required ? state.required + '명 모이면 시작 가능' : '게임 시작');
   label('spectators', '관전 ' + state.spectators + '명');
-  const action = !state.canJoin ? '관전하기' : '참가하기';
-  label('join', ($('link').href.startsWith('https:') ? 'QR로 ' : '이 PC에서 ') + action);
+  $('link').hidden = !!state.standby;
+  const action = state.standby ? '개설 대기' : !state.canJoin ? '관전하기' : '참가하기';
+  label('join', state.standby ? '경기 개설 대기 중' : ($('link').href.startsWith('https:') ? 'QR로 ' : '이 PC에서 ') + action);
   $('qr').alt = action + ' QR 코드';
   if (!state.result) return;
   label('phase', '경기 종료');

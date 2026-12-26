@@ -90,3 +90,16 @@ details p{color:#3a4558;padding:0 0 15px}
 @media(max-height:720px){main{gap:30px}}
 @media(max-width:380px) and (max-height:640px){main{padding:78px 8px 14px;gap:20px}.entry{gap:10px}#join{min-height:58px}.intro{font-size:.88rem}}
 @media(max-height:530px) and (orientation:landscape){main{min-height:100svh;gap:10px;padding:60px 10px 4px}.kicker,.intro,.sects strong,.sects button:before{display:none}.sprite{width:23vh}h1{font-size:11vh;padding:0}header{padding-top:6px}.entry{padding:0;gap:8px}#join{min-height:48px;font-size:1.2rem}#status{max-width:88vw}}
+
+.manage{display:inline-flex;align-items:center;min-height:44px;font-weight:700;letter-spacing:-.05em;text-decoration:none;text-shadow:0 1px 2px white}
+.manage:hover{color:var(--red)}
+@media(max-width:480px){
+  nav{gap:clamp(8px,3vw,14px)}
+  .share{gap:0;padding:0 9px}
+  .share .grid,.qr-prefix{display:none}
+}
+@media(max-width:375px){
+  nav button,.manage{font-size:.88rem}
+  nav{gap:8px}
+  .share{padding:0 6px}
+}
