@@ -115,6 +115,7 @@ aside { display:flex; flex-direction:column; justify-content:space-between; gap:
 @media (max-width:760px) {
   .wall { display:flex; height:auto; flex-direction:column; gap:14px }
   .wall .arena { height:58vw; min-height:250px }
+  .wall.packed .arena { min-height:620px }
   .wall header .row { flex-direction:column; gap:4px; align-items:flex-end }
   .wall #count, .wall .overlay { font-size:12px }
   .wall h1 { font-size:22px }

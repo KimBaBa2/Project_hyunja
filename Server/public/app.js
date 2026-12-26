@@ -561,6 +561,121 @@ function drawHazards(ox,oy,scale,focus) {
   return warning;
 }
 
+// Keep every living fighter in view. Fit the same camera to the floor,
+// hit areas and actors. Phone cameras stay locked to their own fighter.
+function crowdCamera(living, world, w, h, top) {
+  const points = living.map(p=>world.get(p.id));
+  const xs = points.map(p=>p.x), ys = points.map(p=>p.y);
+  const left=Math.min(...xs), right=Math.max(...xs), low=Math.min(...ys), high=Math.max(...ys);
+  const scale = Math.min(3.3*960/rules.width, (w-48)/Math.max(1,right-left),
+    (h-top-100)/Math.max(1,high-low));
+  return {scale, ox:w/2-(left+right)*scale/2, oy:(top+h-46+14)/2-(low+high)*scale/2};
+}
+
+// Keep exact projected positions first and reserve nearby cells for conflicts.
+function crowdMarkers(players, positions, focusId, w, h, top, focusColor) {
+  const bottom = h-46;
+  const visible = players.filter(p=>{
+    const {x,y} = positions.get(p.id);
+    return p.hp && (wall || (x>=0 && x<=w && y>=top && y<=bottom));
+  });
+  const primary = !wall && visible.find(p=>p.id===focusId);
+  const taken = [];
+  const cols = Math.max(1,Math.floor(w/28));
+  const rows = Math.max(1,Math.floor((bottom-top)/32));
+  const width = w/cols, height = (bottom-top)/rows;
+  const slots = new Uint8Array(cols*rows);
+  const markers = new Map();
+  if (primary) {
+    const {x,y} = positions.get(primary.id);
+    ctx.font = 'bold 14px sans-serif';
+    const name = primary.nickname || '#'+primary.id;
+    const half = Math.min(w/2-4,ctx.measureText(name).width/2+6);
+    markers.set(primary.id,{x,y,name,half,color:focusColor});
+    // Keep the name, arrow and focus sprite together.
+    taken.push({x,y:y-12,half:Math.max(15,half),radius:23});
+  }
+  const overlaps = (x,y) => taken.some(b =>
+    Math.abs(b.x-x)<b.half+14 && Math.abs(b.y-(y-6))<b.radius+16);
+  const cx = n => Math.floor((n%cols+.5)*width);
+  const cy = n => Math.floor(top+(Math.floor(n/cols)+.5)*height)+6;
+  let available=slots.length, remaining=visible.length-(primary?1:0);
+  if (primary) for (let n=0;n<slots.length;n++) {
+    if (overlaps(cx(n),cy(n))) { slots[n]=1; available--; }
+  }
+  for (const p of visible) {
+    if (p===primary) continue;
+    const anchor=positions.get(p.id);
+    let x=Math.round(anchor.x), y=Math.round(anchor.y);
+    // An exact placement can straddle four cells. Reserve at least one
+    // free cell for each remaining player, even on a small display.
+    if (available-remaining<3 || x<14 || x>w-14 || y<top+22 || y>bottom-10 || overlaps(x,y)) {
+      let best=-1, distance=Infinity;
+      for (let n=0;n<slots.length;n++) {
+        if (slots[n]) continue;
+        const d=(cx(n)-anchor.x)**2+(cy(n)-anchor.y)**2;
+        if (d<distance) { best=n; distance=d; }
+      }
+      if (best<0) continue;
+      x=cx(best); y=cy(best);
+    }
+    const col=Math.floor(x/width), row=Math.floor((y-top-6)/height);
+    for (let j=Math.max(0,row-1);j<=Math.min(rows-1,row+1);j++) {
+      for (let i=Math.max(0,col-1);i<=Math.min(cols-1,col+1);i++) {
+        const n=j*cols+i;
+        if (!slots[n] && Math.abs(cx(n)-x)<28 && Math.abs(cy(n)-y)<32) {
+          slots[n]=1;
+          available--;
+        }
+      }
+    }
+    remaining--;
+    taken.push({x,y:y-6,half:14,radius:16});
+    markers.set(p.id,{x,y,anchor});
+  }
+  ctx.save();
+  ctx.lineWidth=1;
+  ctx.strokeStyle='#334761bb';
+  ctx.fillStyle='#0b1527';
+  for (const mark of markers.values()) {
+    if (!mark.anchor) continue;
+    const {x,y}=mark.anchor;
+    if (Math.hypot(mark.x-x,mark.y-y)>8) {
+      ctx.beginPath(); ctx.moveTo(x,y); ctx.lineTo(mark.x,mark.y); ctx.stroke();
+      ctx.beginPath(); ctx.arc(x,y,2,0,Math.PI*2); ctx.fill();
+    }
+  }
+  ctx.restore();
+  return markers;
+}
+
+function drawMarker(p, mark, color) {
+  const {x,y,name,half}=mark;
+  const primary=!!name;
+  if (p.augment) {
+    ctx.fillStyle = p.augment==='hwasan' ? '#ff9776' : p.augment==='shaolin' ? '#ffd380' : '#59e3ba';
+    ctx.fillRect(x+8,y-6,4,4);
+  }
+  const bar=primary ? 24 : 20;
+  ctx.fillStyle='#081324';
+  ctx.fillRect(x-bar/2-1,y+7,bar+2,4);
+  ctx.fillStyle=color;
+  ctx.fillRect(x-bar/2,y+8,bar*p.hp/rules.maxHp,2);
+  ctx.fillStyle='#081324ee';
+  const labelY=y-(primary ? 25 : 15);
+  const radius=half || 13;
+  ctx.beginPath();
+  ctx.roundRect(x-radius,labelY-(primary?10:6),radius*2,primary?20:12,3);
+  ctx.fill();
+  ctx.font=primary ? 'bold 14px sans-serif' : 'bold 10px sans-serif';
+  ctx.fillStyle=mark.color || '#f1f7ff';
+  ctx.fillText(name || '#'+p.id,x,labelY,radius*2-2);
+  if (primary) {
+    ctx.beginPath();
+    ctx.moveTo(x-5,y-15); ctx.lineTo(x+5,y-15); ctx.lineTo(x,y-9); ctx.fill();
+  }
+}
+
 function draw() {
   if (!frame || frame.phase === 'waiting' || frame.phase === 'countdown' || frame.phase === 'zone') return;
   const now = performance.now();
@@ -577,15 +692,32 @@ function draw() {
   const nearest = wall ? 0 : Math.min(rules.sight, ...frame.players
     .filter(p => p.id !== focusId && p.hp)
     .map(p => Math.hypot(world.get(p.id).x - focus.x, world.get(p.id).y - focus.y)));
-  const extent = Math.max(115, nearest + 12);
-  const scale = wall ? Math.min((w - 70) / rules.width, (h - 100) / rules.height) :
-    Math.max(0.2, Math.min(w - 52, h - 148) / (extent * 2));
-  const ox = w / 2 - (focus?.x ?? rules.width / 2) * scale;
-  const oy = h / 2 - (focus?.y ?? rules.height / 2) * scale + (wall ? 10 : 0);
+  const top = wall && w > 600 ? 40 : 58;
+  const living = frame.players.filter(p=>p.hp);
+  const dense = frame.phase==='battle' && living.length > (wall ? 16 : 6);
+  // In a crowd, enlarge the local group without losing any actor
+  // from the previous phone viewport.
+  const span = Math.min(w-52,h-148);
+  let scale = wall ? Math.min((w - 70) / rules.width, (h - 100) / rules.height) :
+    Math.max(0.2, span/(2*Math.max(115,nearest+12)));
+  if (!wall && dense) {
+    const originalScale = scale;
+    let fit = Math.max(originalScale,span/104);
+    for (const p of living) {
+      const point=world.get(p.id);
+      const dx=Math.abs(point.x-focus.x), dy=Math.abs(point.y-focus.y);
+      if (dx*originalScale>w/2 || dy*originalScale>h/2-top) continue;
+      fit=Math.min(fit,(w/2-14)/Math.max(1,dx),(h/2-top-22)/Math.max(1,dy));
+    }
+    scale=Math.max(originalScale,fit);
+  }
+  let ox = w / 2 - (focus?.x ?? rules.width / 2) * scale;
+  let oy = h / 2 - (focus?.y ?? rules.height / 2) * scale + (wall ? 10 : 0);
+  if (wall && dense && w>100 && h>top+100)
+    ({scale,ox,oy}=crowdCamera(living,world,w,h,top));
   ctx.clearRect(0,0,w,h);
   ctx.save();
   ctx.beginPath();
-  const top = wall && w > 600 ? 40 : 58;
   ctx.rect(0, top, w, Math.max(0, h - top - 46));
   ctx.clip();
   if (shake) {
@@ -629,11 +761,10 @@ function draw() {
     }
     ctx.restore();
   }
-  const living = frame.players.filter(p => p.hp);
   // In a close fight the two extra lines below each fighter cover other zones.
   const crowded = living.length > (wall ? 16 : 6) || (frame.hazards.length>0 &&
     living.some((p,i)=>living.some((q,j)=>i<j && Math.abs(p.x-q.x)*scale<86 && Math.abs(p.y-q.y)*scale<58)));
-  const r = crowded ? 10 : wall ? Math.min(20,Math.max(12,scale * 23)) : Math.min(18, Math.max(10, scale * 18));
+  const r = dense ? 7 : crowded ? 10 : wall ? Math.min(20,Math.max(12,scale * 23)) : Math.min(18, Math.max(10, scale * 18));
   for (const p of frame.players) {
     if (!p.hp || (p.aim < 0 && !p.spraying)) continue;
     const option = p.reach?p:augments.get(p.augment);
@@ -677,11 +808,14 @@ function draw() {
   const players = wall ? frame.players : [...frame.players].sort((a,b) =>
     Number(b.id === focusId) - Number(a.id === focusId));
   const focusColor = frame.watching ? '#75d6ff' : '#ffdf47';
-  const labels = wall ? [] : phoneLabels(players, positions, focusId, r, w, h, top, focusColor);
+  const markers = dense ? crowdMarkers(players,positions,focusId,w,h,top,focusColor) : null;
+  const labels = wall || dense ? [] : phoneLabels(players, positions, focusId, r, w, h, top, focusColor);
   for (const p of wall ? players : players.reverse()) {
     const impact = impacts.get(p.id);
     if (!p.hp && p.id !== focusId && !impact) continue;
-    const {x,y} = positions.get(p.id);
+    const mark = markers?.get(p.id);
+    if (markers && !mark) continue;
+    const {x,y} = mark || positions.get(p.id);
     if (!wall && (x < -r || x > w+r || y < top-r || y > h-46+r)) continue;
     const color = p.hp ? colors[p.mode] : '#8898ad';
     if (impact) {
@@ -720,6 +854,10 @@ function draw() {
       ctx.arc(x,y,r+3,-Math.PI/2,2*Math.PI*(p.stunUntil-frame.tick)*rules.tickMs/1000-Math.PI/2);
       ctx.stroke();
       ctx.restore();
+    }
+    if (mark) {
+      drawMarker(p,mark,color);
+      continue;
     }
     const tag = '#' + p.id;
     const bw = crowded ? 19 : wall ? 50 : r * 2 + 8;
@@ -1049,6 +1187,7 @@ function update(state) {
   $('lobby').hidden = !lobby;
   if (wall) {
     showWall(state);
+    document.querySelector('.wall').classList.toggle('packed',state.phase==='battle' && state.alive>16);
     document.querySelector('.log').hidden = lobby || zoning;
   } else {
     me = state.selfId;

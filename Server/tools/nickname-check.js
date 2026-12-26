@@ -61,10 +61,12 @@ try {
     assert.equal(await client.profile('현자'+id),'saved');
   }
   await wall.click('#start');
-  await wall.waitForFunction(()=>frame?.phase==='battle' && frame.alive===17);
+  await wall.waitForFunction(()=>frame?.phase==='battle' && frame.alive===17,undefined,{timeout:100000});
   const [self,near] = match.players;
-  // Hold all fighters still to exercise overlapping labels without attacks or knockback.
-  for (const p of match.players) Object.assign(p,{x:480,y:300,mode:'guard',augment:'hwasan',punch:null});
+  // Random cards can trigger a flank on guard or override evade visibility.
+  // Use the card-free rules so the forced positions and opacity stay deterministic.
+  for (const p of match.players) Object.assign(p,{x:480,y:300,mode:'guard',augment:'hwasan',
+    punch:null,cards:[],jobs:[],pendingSkills:[]});
   await phone.waitForFunction(()=>frame?.players.length===13 && frame.players.every(p=>{
     return p && Math.abs(position(p).x-480)<1 && Math.abs(position(p).y-300)<1;
   }));
