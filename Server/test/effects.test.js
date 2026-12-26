@@ -1,0 +1,131 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {Match} from '../src/match.js';
+import {choices} from '../src/cards.js';
+import * as fx from '../src/effects.js';
+
+const presets={
+  hwasan:'H02 H04 H09 H10 H15 HU1',
+  shaolin:'S01 S06 S08 S11 S15 SU3',
+  tang:'T01 T06 T07 T12 T14 TU3'
+};
+function setup(...sects){
+  const m=new Match();
+  m.tick=20;
+  const ps=sects.map((augment,i)=>{
+    m.tick=0;
+    const p=m.join();
+    m.tick=20;
+    return Object.assign(p,{augment,cards:presets[augment].split(' '),x:400+36*i,y:300,
+      now:20,walls:m.walls,ready:1000});
+  });
+  return [m,...ps];
+}
+const advance=(m,n)=>{while(n-->0)m.step();};
+test('01 guard retry, evade and automatic return never refresh the same skill',()=>{
+  const [m,p]=setup('hwasan','shaolin');
+  p.cards[3]='H12';
+  const choose=mode=>m.choose(p,{type:'choose',mode,seq:p.seq+1});
+  choose('guard');m.step();assert.equal(p.shield,8);
+  p.shield=2;choose('attack');choose('guard');m.step();
+  assert.equal(p.shield,2);
+  choose('evade');advance(m,60);assert.equal(p.mode,'guard');assert.equal(p.shield,0);
+  advance(m,100);assert.equal(choose('evade'),'cooldown');
+  advance(m,40);assert.equal(choose('evade'),'applied');
+});
+test('02 three attacks, three repeats and three charges stop at nine',()=>{
+  const [m,p,q]=setup('hwasan','shaolin');
+  Object.assign(p,{stored:3,charged:60,echo:60,first:true});
+  const hits=[];
+  fx.slash(p,m.players,hits,q);
+  for(let i=0;i<5;i++){m.tick++;fx.prepare(m,m.players,hits);}
+  assert.equal(hits.length,9);assert.equal(p.speedStacks,3);
+});
+test('03 HU1 endpoint is fixed even if targets leave or a wall appears after confirmation',()=>{
+  for(let count=0;count<=2;count++){
+    const [m,p,a,b]=setup('hwasan','shaolin','tang');
+    assert.equal(fx.ultimate(p,m.tick,m.players),'applied');
+    assert.equal(fx.ultimate(p,m.tick,m.players),'invalid');
+    if(count<2)b.y+=90;
+    if(count<1)a.y+=90;
+    m.walls.push({x:515,y:300,owner:a.id,until:99});
+    const hits=[];
+    for(let i=0;i<9;i++){m.tick++;fx.prepare(m,m.players,hits);}
+    assert.equal(p.x,562);assert.equal(hits.length,count);
+  }
+  const [m,p,q]=setup('hwasan','shaolin');
+  p.x=810;q.x=825;
+  assert.equal(fx.ultimate(p,20,m.players),'invalid');assert.ok(!p.used);
+});
+test('04 afterimage breaks lock without area immunity',()=>{
+  const [m,p,q]=setup('hwasan','shaolin');q.target=p;
+  m.choose(p,{type:'choose',mode:'evade',seq:1});m.step();
+  assert.equal(q.target,null);assert.equal(fx.damage([q,p,12],m.players),12);
+});
+test('05 taunt keeps guard and evade unchanged',()=>{
+  const [m,p,a,b,c]=setup('shaolin','tang','hwasan','hwasan');
+  c.x=480;p.cards[2]='S09';b.mode='guard';c.mode='evade';c.evadeUntil=99;
+  m.choose(p,{type:'choose',mode:'guard',seq:1});m.step();
+  assert.equal(a.target,p);assert.equal(b.mode,'guard');assert.equal(c.mode,'evade');
+});
+test('06 width grows to 2 then resets after missing',()=>{
+  const [m,p,q]=setup('shaolin','tang');
+  function fire(){p.punch={x:1,y:0};fx.punch(p,m.players,[]);}
+  for(let n=0;n<5;n++)fire();
+  assert.equal(fx.width(p),2);q.y=420;fire();assert.equal(fx.width(p),1);
+});
+test('07 S08 against wall deals one collision hit',()=>{
+  const [m,p,q]=setup('shaolin','tang');
+  m.walls.push({x:p.x,y:p.y,until:100,owner:p.id});
+  m.choose(p,{type:'choose',mode:'guard',seq:1});m.step();
+  assert.equal(q.hp,276);assert.equal(m.tickHits.length,1);
+});
+test('08 iron guard counts original damage once, environment cannot charge counters',()=>{
+  const [m,p,q]=setup('shaolin','hwasan');p.mode='guard';p.iron=40;
+  const row=[q,p,30];const n=fx.damage(row,m.players);fx.record(p,q,n,row[6]);
+  assert.equal(n,3);assert.equal(p.counter,30);
+  for(const [kind,base,loss] of [['rock',20,20],['sword',15,4],['club',10,1]]){
+    p.shield=5;
+    assert.equal(fx.damage([null,p,base,kind],m.players),loss);
+    assert.equal(p.counter,30);
+  }
+});
+test('09 poison belongs to its attacker and expires separately',()=>{
+  const [m,p,q,v]=setup('tang','tang','shaolin');
+  const hits=[];p.cards[1]='T05';p.first=true;v.x=412;
+  fx.spray(p,m.players,hits);fx.spray(q,m.players,hits);
+  assert.equal(p.poison.get(v).count,2);assert.equal(q.poison.get(v).count,1);
+  p.now++;fx.spray(p,m.players,hits);
+  assert.equal(hits.length,1);assert.equal(q.poison.get(v).count,1);
+});
+test('10 five poison explosions cap healing at nine and transfer once',()=>{
+  const [m,p,...rest]=setup('tang',...Array(5).fill('shaolin'));
+  for(const q of rest){q.x=415;p.poison.set(q,{count:2,until:99});}
+  const hits=[];fx.spray(p,m.players,hits);
+  assert.equal(hits.length,5);assert.equal(p.recover,9);
+});
+test('11 execution threshold and simulated zone bypass',()=>{
+  const [m,p,a,b]=setup('tang','shaolin','hwasan');
+  a.maxHp=b.maxHp=100;a.hp=23;b.hp=24;
+  fx.ultimate(p,m.tick,m.players);
+  const rows=[];
+  for(let i=0;i<13;i++){m.tick++;fx.prepare(m,m.players,rows);}
+  assert.deepEqual(rows.map(r=>fx.damage(r,m.players)),[23,18]);
+  assert.equal(fx.damage([a,p,20],m.players),0);
+  assert.equal(fx.damage([null,p,20,null,null,'zone'],m.players),20);
+});
+test('all builds survive strategy changes, casts and snapshots without invalid numeric state',()=>{
+  for(const sect of Object.keys(presets)){
+    for(let code=0;code<729;code++){
+      const [m,p,q]=setup(sect,'shaolin');
+      p.ready=0;p.cards=[];
+      for(let r=1;r<=6;r++)p.cards.push(choices(p,r)[Math.floor(code/3**(r-1))%3].id);
+      fx.transition(p,'attack',20);
+      assert.equal(fx.ultimate(p,20,m.players),'applied');
+      advance(m,5);
+      m.choose(p,{type:'choose',mode:'guard',seq:1});advance(m,5);
+      m.choose(p,{type:'choose',mode:'evade',seq:2});advance(m,25);
+      for(const v of m.snapshot().players)assert.ok([v.hp,v.x,v.y].every(Number.isFinite),p.cards.join(' '));
+    }
+  }
+});

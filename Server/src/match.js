@@ -4,6 +4,7 @@ import {
   resolveAttack, guardedDamage, applyPushes
 } from './combat.js';
 
+import * as fx from './effects.js';
 import { Hazards, applyHazardPushes, inSight } from './hazards.js';
 
 // Distances are in world units. All simulation time is counted in server ticks.
@@ -25,6 +26,9 @@ function startEvade(player, tick) {
 
 export class Match {
   players = [];
+  cues = [];
+  walls = [];
+  images = [];
   hits = [];
   tickHits = [];
   tick = 0;
@@ -32,7 +36,7 @@ export class Match {
   result = null;
 
   constructor({fullRoster = false, poisonThreshold = 3, random} = {}) {
-    this.hazards = new Hazards(random);
+    this.random=random;this.hazards = new Hazards(random);
     // The five-stack comparison is opt-in for simulations, never a client setting.
     if (![3,5].includes(poisonThreshold)) throw new RangeError('Invalid poison threshold');
     this.poisonThreshold = poisonThreshold;
@@ -50,7 +54,9 @@ export class Match {
     const index = this.players.length;
     const [x,y] = spawn(index,this.fullRoster,RULES.capacity);
     const player = {
-      id: id ?? index + 1, nickname, victoryLine, hp: RULES.maxHp, mode: 'attack', augment: '', cards:[], seq: 0, online: true,
+      id: id ?? index + 1, nickname, victoryLine, maxHp:RULES.maxHp, hp: RULES.maxHp, mode: 'attack', augment: '', cards:[], pendingSkills:[], jobs:[], marks:new Map(), retaliated:new Map(),
+      shoves:[], extra:[], heals:[], shield:0, counter:0, counterReady:0, recover:0,
+      lastCombat:0, regenTicks:0, received:0, combo:0, speedStacks:0, count:0, seq: 0, online: true,
       x, y,
       target:null, turn:1, windup:null, swing:null, punch:null, thrust:null, poison:new Map(), sprayUntil:0, remainder:0,
       walkTicks: 0, ready: 0, watching: 0,
@@ -85,6 +91,7 @@ export class Match {
     if (this.result) return 'finished';
     if (message.seq <= player.seq) return 'stale';
     // Lobby choices can be revised freely. Only the final selection carries into tick zero.
+    const previous=player.mode;
     if (message.mode === 'evade') {
       if (this.tick < player.stunUntil) return 'stunned';
       if (player.hp !== undefined && this.tick < player.evadeReady) return 'cooldown';
@@ -99,8 +106,9 @@ export class Match {
     }
     if (player.mode === 'evade') {
       player.sprayUntil = 0;
-      for (const p of this.players) if (p.target === player) p.target = null;
+      for (const p of this.players) if (p.target === player && (!player.cards.length || player.augment==='tang')) p.target = null;
     }
+    if(this.tick && previous!==player.mode)fx.transition(player,player.mode,this.tick);
     player.seq = message.seq;
     return 'applied';
   }
@@ -134,11 +142,12 @@ export class Match {
     const moves = [];
     const attacks = [];
     const pushes = new Map();
+    fx.prepare(this,alive,attacks);
     for (const p of alive) {
       expirePoison(p,this.tick);
       p.beforeX = p.x;
       p.beforeY = p.y;
-      if (this.tick<p.stunUntil) continue;
+      if (this.tick<p.stunUntil || p.returning) continue;
       let move = planMove(p,alive,RULES);
       if (p.mode==='evade' && (!move || (move[1]===p.x && move[2]===p.y))) {
         move = this.hazards.escape(p,this.tick,RULES);
@@ -150,8 +159,7 @@ export class Match {
         p.lastMove = this.tick;
         p.walkTicks++;
       }
-      p.x = x;
-      p.y = y;
+      fx.move(p,x,y);
     }
     this.hazards.prune(this.tick);
     for (const p of this.players) {
@@ -165,7 +173,7 @@ export class Match {
       }
     }
     for (const p of alive) {
-      if (p.mode !== 'evade' && this.tick>=p.stunUntil) {
+      if (!p.returning && p.mode !== 'evade' && this.tick>=p.stunUntil) {
         const contacts = resolveAttack(p,alive,this.tick,attacks,pushes,this.poisonThreshold);
         if (contacts) this.hazards.action(p,contacts,this.tick,p.thrust);
       }
@@ -174,21 +182,28 @@ export class Match {
     this.hazards.resolve(this.tick,alive,attacks);
     // Apply guard before the last tick of an evade restores the previous strategy.
     for (const hit of attacks) {
-      if (hit[3]!=='rock') hit[2] = guardedDamage(hit[1],hit[2]);
+      if(hit[1].cards.length)hit[2]=fx.damage(hit,alive);
+      else if (hit[3]!=='rock') hit[2] = guardedDamage(hit[1],hit[2]);
     }
     for (const p of alive) {
       if (p.mode === 'evade' && this.tick >= p.evadeUntil) p.mode = p.resumeMode;
     }
-    if (!attacks.length) {
+    for(const p of alive)for(const extra of p.extra.splice(0)){
+      extra[2]=fx.damage(extra,alive);
+      attacks.push(extra);
+    }
+    if (!attacks.length && !alive.some(p=>p.counter>=18)) {
+      fx.finish(alive);
       this.hazards.warnGuards(this.tick,RULES);
       return;
     }
     // No elimination or victory decision until every simultaneous hit has landed.
     const before = new Map(alive.map(p => [p.id, p.hp]));
-    for (const [source, target, amount, kind] of attacks) {
+    for (const [source, target, amount, kind,,,raw] of attacks) {
       if (!target.hp) continue;
       const damage = Math.min(target.hp,amount);
       target.hp -= damage;
+      fx.record(target,source,damage,raw);
       if (source) source.dealt += damage;
       else target.environment += damage;
       this.tickHits.push({id: ++this.event, tick: this.tick, from: source?.id ?? 0, to: target.id,
@@ -197,10 +212,19 @@ export class Match {
     // Preserve the full tick for combat checks, but bound the display history.
     this.hits.push(...this.tickHits);
     if (this.hits.length > RULES.capacity * 2) this.hits.splice(0, this.hits.length - RULES.capacity * 2);
+    fx.finish(alive);
+    for(const p of alive)for(const [source,target,amount] of p.extra.splice(0)){
+      if(!target.hp)continue;
+      const loss=Math.min(fx.damage([source,target,amount,undefined,undefined,'collision'],alive),target.hp);
+      target.hp-=loss;source.dealt+=loss;target.received+=loss;
+      const hit={id:++this.event,tick:this.tick,from:p.id,to:target.id,damage:loss,hp:target.hp};
+      this.tickHits.push(hit);this.hits.push(hit);
+    }
     applyPushes(pushes);
     applyHazardPushes(attacks,RULES);
     this.hazards.prune(this.tick);
     this.hazards.warnGuards(this.tick,RULES);
+    this.walls=this.walls.filter(w=>alive.some(p=>p.id===w.owner&&p.hp));
     const out = alive.filter(p => !p.hp);
     if (!out.length) return;
 
@@ -247,6 +271,9 @@ export class Match {
     const players = this.players.map(p => ({
       id:p.id, nickname:p.nickname, x:Math.round(p.x), y:Math.round(p.y), hp:p.hp, mode:p.mode, augment:p.augment, online:p.online, seq:p.seq,
       aim:p.punch ? (Math.round(Math.atan2(p.punch.y,p.punch.x)*180/Math.PI)+360)%360 : -1,
+      ...(p.cards.length?{reach:p.augment==='shaolin'?(p.punch?36*fx.length(p):p.punchSize?.r||108):
+        p.augment==='tang'?(p.sprayUntil>this.tick?p.sprayRadius:36*fx.range(p)):36*fx.reach(p),
+        width:p.punch?36*fx.width(p):p.punchSize?.w||36,shield:p.shield,hidden:fx.hidden(p)}:{}),
       spraying:p.sprayUntil>this.tick,
       stunUntil:p.hp && !this.result && this.tick<p.stunUntil ? p.stunUntil : 0,
       // All views use the same six-frame cycle, advancing every 100 ms.
@@ -255,13 +282,13 @@ export class Match {
     }));
     // The next warning can overlap the last 100 ms of a 300 ms blade.
     const swings = [];
-    for (const {swing,windup} of this.players) {
+    for (const {swing,windup,punchSize,cards} of this.players) {
       if (swing && this.tick - swing.tick < (swing.thrust ? fist.travel + fist.fade : 300/tickMs))
-        swings.push({...swing,x:Math.round(swing.x),y:Math.round(swing.y)});
+        swings.push({...swing,...(cards.length?{reach:swing.thrust?punchSize?.r||108:cards.includes('H06')?86.4:72,width:punchSize?.w||36}:{}),x:Math.round(swing.x),y:Math.round(swing.y)});
       if (windup && !this.result)
         swings.push({...windup,x:Math.round(windup.x),y:Math.round(windup.y)});
     }
-    return {type:'state', tick:this.tick, count:players.length, swings,
+    return {type:'state', tick:this.tick, count:players.length, swings, cues:this.cues, walls:this.walls, images:this.images,
       required:this.required, bots:this.bots,
       phase:this.result ? 'finished' : players.length < this.required ? 'waiting' : 'battle',
       result:this.result, canJoin:this.canJoin,
@@ -296,13 +323,15 @@ export function nearby(state, self) {
   }
   const visible = new Set(players.map(p => p.id));
   const swings = state.swings.filter(s => visible.has(s.from) ||
-    (focus && distance2(s,focus) <= (s.thrust ? fist.reach**2 + (fist.width/2)**2 : sword.reach**2)));
+    (focus && distance2(s,focus) <= (s.reach?s.reach**2+(s.width/2)**2:s.thrust ? fist.reach**2 + (fist.width/2)**2 : sword.reach**2)));
   const record = self.rank ? {
-    rank:self.rank, tied:self.tied, dealt:self.dealt, environment:self.environment, received:RULES.maxHp - self.hp,
+    rank:self.rank, tied:self.tied, dealt:self.dealt, environment:self.environment, received:self.received,
     seconds:Math.floor((self.ended - self.joined) / second)
   } : null;
   const live = !self.hp && !state.result ? state.players.filter(p => p.hp) : [];
   const hazards = focus ? state.hazards.filter(h=>inSight(h,focus,RULES.sight)) : [];
-  return {...state, evadeReady:self.evadeReady, hazards, players, hits, swings, watching, targets:live.map(p => p.id),
+  const sizes=players.filter(v=>v.reach).map(({id,reach,width,shield,hidden})=>({id,reach,width,shield,hidden}));
+  const shapes=swings.filter(s=>s.reach).map(({from,reach,width})=>({from,reach,width}));
+  return {...state, sizes, shapes, evadeReady:self.evadeReady, hazards, players, hits, swings, watching, targets:live.map(p => p.id),
     targetNames:live.map(p => p.nickname), record};
 }

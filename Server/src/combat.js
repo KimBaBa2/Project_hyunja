@@ -1,14 +1,15 @@
 // Server owns targeting and timing. The clients only draw the resolved pose and hits.
+import * as fx from './effects.js';
 import { constrain } from './arena.js';
 
 const unit = 36;
 export const tickMs = 50;
 const ticks = ms => ms / tickMs;
 export const sword = {id:'hwasan', name:'화산파', reach:2*unit, period:ticks(300), damage:6,
-  windup:ticks(100), halfArc:85, effect:'선회하며 0.1초 예고 후 전방 170도 안의 적 모두에게 피해 6'};
+  windup:ticks(100), halfArc:85, effect:'한 적을 선회하며 0.3초마다 피해 6'};
 // The opaque thrust spans 219 by 90 pixels at full extension (half a world unit per pixel).
 export const fist = {id:'shaolin', name:'소림', reach:110, width:45, travel:ticks(150), fade:ticks(250), period:ticks(1200), damage:24,
-  effect:'0.3초 조준 후 0.15초 동안 관통하며 적마다 피해 24와 밀어내기'};
+  effect:'0.3초 조준 후 직선 안의 적마다 피해 24와 밀어내기'};
 const fan = {id:'tang', name:'사천당가', reach:2.4*unit, period:ticks(600), damage:36,
   effect:'주변에 독을 뿌려 3중첩마다 피해 36'};
 export const augments = Object.freeze([sword, fist, fan]);
@@ -28,10 +29,20 @@ export function assignSects(players) {
 }
 
 function acquire(p, alive) {
-  if (p.target?.hp && p.target.mode !== 'evade') return p.target;
+  if(p.cards?.length){
+    const valid=q=>q?.hp&&q!==p&&!fx.hidden(q)&&!(p.ignore===q&&p.ignoreUntil>p.now);
+    if(p.tauntEnd>p.now&&valid(p.taunt))return p.target=p.taunt;
+    if(p.cards?.includes('T03')){
+      const candidates=[...p.poison.keys()].filter(q=>valid(q)&&distance2(p,q)<=(4*unit)**2);
+      candidates.sort((a,b)=>p.poison.get(b).count-p.poison.get(a).count||distance2(p,a)-distance2(p,b));
+      if(candidates.length)return p.target=candidates[0];
+    }
+    if(!valid(p.target))p.target=null;
+  }
+  if (p.target?.hp && !fx.hidden(p.target)) return p.target;
   let nearest = null, best = Infinity;
   for (const other of alive) {
-    if (other === p || other.mode === 'evade') continue;
+    if (other === p || fx.hidden(other) || (p.ignore===other&&p.ignoreUntil>p.now)) continue;
     const d = distance2(p,other);
     if (d < best || (d === best && other.id < nearest.id)) {
       nearest = other;
@@ -52,18 +63,24 @@ function direction(p,target) {
 // Compute all destinations from pre-move positions, including for orbiting fighters.
 export function planMove(p,alive,rules) {
   const target = acquire(p,alive);
-  if (!target || p.mode==='guard' || p.punch || p.windup) return;
+  if (p.root>p.now || !target || p.mode==='guard' || p.punch || p.windup) return;
   const {x,y,distance} = direction(p,target);
-  let forward = Math.min(rules.speed,distance), sideways = 0;
+  let speed=rules.speed;
+  if(p.augment==='tang'&&p.cards?.length){
+    const count=p.cards?.includes('T11')?[...p.poison.keys()].filter(q=>distance2(p,q)<=(4.8*unit)**2).length:0;
+    speed*=1+Math.min(.4,.06*Math.min(4,count)+(p.cards?.includes('T03')&&p.poison.has(target)?.2:0));
+  }
+  let forward = Math.min(speed,distance), sideways = 0;
   if (p.mode==='evade') {
     forward = -rules.speed*1.16;
-  } else if (p.augment===sword.id && distance<=sword.reach) {
+  } else if (p.augment===sword.id && distance<=fx.reach(p)*unit) {
     // Reserve sideways movement even when first entering reach or sharing a spawn point.
     const maxRadial = rules.speed * 0.8;
-    forward = Math.max(-maxRadial,Math.min(maxRadial,distance-orbitRadius));
-    sideways = p.turn*Math.sqrt(rules.speed**2-forward**2);
+    forward = Math.max(-maxRadial,Math.min(maxRadial,distance-(p.cards?.includes('H06')?2.2*unit:orbitRadius)));
+    sideways = (p.swift>p.now?1.4:1)*p.turn*Math.sqrt(rules.speed**2-forward**2);
   } else {
-    const reach = p.augment===sword.id ? sword.reach : p.augment===fist.id ? fist.reach : fan.reach;
+    const reach = p.cards?.length?unit*(p.augment===sword.id?fx.reach(p):p.augment===fist.id?fx.length(p):fx.range(p)):
+      p.augment===sword.id ? sword.reach : p.augment===fist.id ? fist.reach : fan.reach;
     if (distance<=reach) return;
   }
   const [nextX,nextY] = constrain(p.x+x*forward-y*sideways,p.y+y*forward+x*sideways);
@@ -131,6 +148,32 @@ export function expirePoison(p,tick) {
 // Return contacts for one executed action. Damage rows alone miss poison stacks
 // and would count a single multi-target attack more than once.
 export function resolveAttack(p,alive,tick,attacks,pushes,threshold) {
+  if(p.cards?.length){
+    const q=p.target;
+    if(p.augment==='tang')return tick>=p.ready?fx.spray(p,alive,attacks):undefined;
+    if(p.mode!=='attack')return;
+    if(p.cards?.includes('H03') && p.lastMove===tick)for(const v of alive){
+      if(v!==p&&distance2(p,v)<=18**2&&!(p.marks.get(v)>tick)){
+        p.marks.set(v,tick+12);attacks.push([p,v,3]);
+      }
+    }
+    if(p.punch)return tick>=p.punch.due?fx.punch(p,alive,attacks):undefined;
+    if(tick<p.ready||!q||fx.hidden(q))return;
+    const d=Math.sqrt(distance2(p,q))/unit;
+    p.facing=Math.atan2(q.y-p.y,q.x-p.x);
+    if(p.augment==='hwasan'&&d<=fx.reach(p)){
+      p.swing={...prepareSwing(p,q,tick),tick};
+      p.ready=tick+Math.round(6/(1+.05*p.speedStacks));
+      return fx.slash(p,alive,attacks,q);
+    }
+    if(p.augment==='shaolin'&&d<=fx.length(p)){
+      const {x,y}=direction(p,q);
+      p.ready=tick+(p.fury>tick?8:24);
+      p.punch={x,y,due:tick+6};
+      if(p.first&&p.cards?.includes('S01'))return fx.punch(p,alive,attacks);
+    }
+    return;
+  }
   // Hold the announced sector. Resolve all current occupants together, before knockback.
   if (p.windup) {
     if (tick >= p.windup.tick) {

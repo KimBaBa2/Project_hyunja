@@ -1,3 +1,4 @@
+import {privateState} from './effects.js';
 import { choices } from './cards.js';
 import { RULES, nearby } from './match.js';
 
@@ -85,7 +86,7 @@ export class Room {
       while (this.selectionEnd!==null && now >= this.selectionEnd) {
         if(!this.round) this.match.assignSects();
         else for(const p of this.match.players){
-          if(p.cards.length<this.round) p.cards.push(choices(p,this.round)[Math.floor(Math.random()*3)].id);
+          if(p.cards.length<this.round) p.cards.push(choices(p,this.round)[Math.floor((this.match.random??Math.random)()*3)].id);
         }
         this.round++;
         this.selectionEnd = this.round===RULES.selectionRounds ? null : this.selectionEnd + RULES.selectionSeconds*1000;
@@ -143,7 +144,7 @@ export class Room {
       selfId:member.id, loadout:member.nickname ? member.loadout : null,
       registered:!!member.nickname, watching:0, record:null};
     const self = member.player || member;
-    return {...nearby(shared, self), cards:self.cards,
+    return {...nearby(shared, self), cards:self.cards,...privateState(self),
       options:member.player && state.round ? choices(self,state.round):undefined, selfId:member.player?.id || 0};
   }
 }

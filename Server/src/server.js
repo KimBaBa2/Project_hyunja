@@ -5,6 +5,7 @@ import { once } from 'node:events';
 import { WebSocket, WebSocketServer } from 'ws';
 import QRCode from 'qrcode';
 import { Match, RULES } from './match.js';
+import {ultimate} from './effects.js';
 import { Room } from './room.js';
 import '../public/frame.js';
 
@@ -183,6 +184,10 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
           if (request?.type === 'augment' || request?.type==='card') {
             const status = room.pick(member, request, performance.now());
             send(ws, {type:request.type==='card'?'cardAck':'augmentAck', status, augment:player?.augment, tick:match.tick});
+            return;
+          }
+          if(request?.type==='ultimate' && player && match.tick && !match.result){
+            send(ws,{type:'ultimateAck',status:ultimate(player,match.tick,match.players)});
             return;
           }
           if (request?.type === 'watch') {

@@ -63,7 +63,7 @@ test('everyone choosing early still leaves all clocks and players frozen for ten
 });
 
 test('wall and phones see one confirmed choice across retries, reconnect and rematch', async t => {
-  const match = new Match();
+  const match = new Match({random:()=>0.45});
   const game = await serve({port:0,screenPort:0,match});
   t.after(game.close);
   const wall = peer(game.screen);
