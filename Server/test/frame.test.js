@@ -2,12 +2,55 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { setTimeout as wait } from 'node:timers/promises';
 import { Match, RULES, nearby } from '../src/match.js';
-import { choices } from '../src/cards.js';
+import { cards, choices } from '../src/cards.js';
 import { ultimate, prepare } from '../src/effects.js';
 import { serve } from '../src/server.js';
 import { peer, ticket } from '../tools/peer.js';
 
 const {encodeFrame, decodeFrame} = globalThis.battleFrame;
+
+test('phone feedback keeps all 64 kinds, both ticks and full ID ranges in nine bytes per event', () => {
+  const kinds = [...cards.map(c=>c.id),'hit','kill','stack','poison','guard','charge','mark','counter','heal','evade'];
+  assert.equal(new Set(kinds).size,64);
+  assert.ok(RULES.width <= 4095 && RULES.height <= 4095);
+  const feedback = kinds.map((kind,i)=>({
+    kind, tick:100-(i%2), owner:i ? 65535 : 0, target:i ? 300+i : 65535,
+    x:i ? 4095-i : 4095, y:i ? 4095 : 0, value:i ? 511 : 0
+  }));
+  const self = {id:300,seq:10,kills:149,stealthReady:300};
+  const state = {tick:100,alive:1,players:[],hits:[],swings:[],images:[{x:55,y:65}]};
+  const base = encodeFrame(state,self,RULES).byteLength;
+  for (const gauge of [undefined,{power:0,timer:0,flags:0,target:0},{power:31,timer:63,flags:31,target:65535}]) {
+    for (const rows of [[], feedback]) {
+      const data = encodeFrame({...state,gauge,feedback:rows},self,RULES);
+      assert.equal(data.byteLength, base + rows.length*9 + (gauge ? 4 : 0));
+      const view = decodeFrame(Buffer.from(data),RULES,{},{});
+      assert.deepEqual(view.feedback,rows);
+      assert.deepEqual(view.gauge,gauge);
+      assert.deepEqual(view.images,state.images);
+      assert.equal(view.kills,149);
+      assert.equal(view.stealthLeft,200);
+    }
+  }
+});
+
+test('feedback and gauge preserve the optional kill and stealth bytes through state changes', () => {
+  const state = {tick:90,alive:1,players:[],hits:[],swings:[]};
+  const row = {tick:89,owner:1,target:0,kind:'guard',x:0,y:901,value:256};
+  const gauge = {power:12,timer:32,flags:9,target:541};
+  for (const kills of [0,149]) for (const left of [0,200]) {
+    const self = {id:1,kills,stealthReady:90+left};
+    for (const effect of [{feedback:[row]}, {gauge,feedback:[]}, {feedback:[row],gauge}, {feedback:[]}]) {
+      const data = encodeFrame({...state,...effect},self,RULES);
+      const view = decodeFrame(data,RULES,{},{});
+      assert.deepEqual(view.feedback,effect.feedback);
+      assert.deepEqual(view.gauge,effect.gauge);
+      assert.equal(view.kills,kills);
+      assert.equal(view.stealthLeft,left);
+      if (!effect.feedback?.length && !effect.gauge) assert.equal(data.byteLength,19+(left ? 2 : kills ? 1 : 0));
+    }
+  }
+});
 
 test('Sword Veil uses two bytes plus four per parry, even for the last visible player',()=>{
   const m=new Match();
@@ -156,11 +199,14 @@ test('a phone frame carries the same battle state as the full view through a ful
     if (m.tick % 20) continue;
     const state = m.snapshot();
     for (const self of m.players) {
-      const {tick, alive, players, hits:recent, swings, ...info} = nearby(state,self);
-      const data = Buffer.from(encodeFrame({tick, alive, players, hits:recent, swings},self,RULES));
+      const local = nearby(state,self);
+      const {tick, alive, players, hits:recent, swings, feedback, gauge, ...info} = local;
+      const data = Buffer.from(encodeFrame(local,self,RULES));
       const view = decodeFrame(data,RULES,info,names);
       assert.equal(view.kills,self.kills);
       assert.deepEqual(view.swings,swings);
+      assert.deepEqual(view.feedback,feedback);
+      assert.deepEqual(view.gauge,gauge);
       assert.deepEqual([view.tick,view.alive,view.hits,view.targetNames],[tick,alive,recent,info.targetNames]);
       // Other fighters' request numbers and the bot flag are not shown on a phone.
       assert.deepEqual(view.players.map(({seq,...p})=>p),players.map(({seq,bot,...p})=>p));
@@ -198,6 +244,9 @@ test('card ranges, shields, ultimates, walls and afterimages travel in the binar
       const local = nearby(state,self);
       const view = decodeFrame(encodeFrame(local,self,RULES),RULES,{},{});
       // A field added to a fighter, swing or cue fails here until frame.js carries it.
+      assert.ok(local.feedback.length <= 8);
+      assert.deepEqual(view.feedback,local.feedback);
+      assert.deepEqual(view.gauge,local.gauge);
       assert.deepEqual(view.players.map(({seq,nickname,...p})=>p),
         local.players.map(({seq,nickname,bot,...p})=>shape(p)));
       assert.deepEqual(view.swings.map(({angle,...s})=>s),local.swings.map(({angle,...s})=>shape(s)));
@@ -293,6 +342,7 @@ test('unchanged details are not resent, and a slow phone skips to the newest sta
   assert.equal(view.players.find(p=>p.id===a.id).nickname,'현자');
   assert.ok(view.players.every(p=>p.nickname));
   const initial = details.at(-1);
+  assert.ok(details.every(info=>!('feedback' in info) && !('gauge' in info)));
   details.length = frames = 0;
   await wait(1000);
   assert.ok(frames >= 8);
@@ -301,6 +351,7 @@ test('unchanged details are not resent, and a slow phone skips to the newest sta
   const rareKeys=['phase','result','hazards','watching','targets','record','used','attackReady','guardReady'];
   let previous=initial;
   for (const current of details) {
+    assert.ok(!('feedback' in current) && !('gauge' in current));
     assert.deepEqual(current.cards,initial.cards);
     assert.equal(current.selfId,initial.selfId);
     assert.notDeepEqual(current,previous);

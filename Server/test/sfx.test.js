@@ -73,11 +73,11 @@ test('mute during decode discards old playback, high priority wins and a failed 
     get currentTime() { return time; }
     resume() { this.state = 'running'; }
     createDynamicsCompressor() { return {threshold:{},knee:{},ratio:{},attack:{},release:{},connect(){}}; }
-    createGain() { return {gain:{},connect(){},disconnect(){}}; }
+    createGain() { return {gain:{setValueAtTime(){},linearRampToValueAtTime(){}},connect(){},disconnect(){}}; }
     async decodeAudioData() { return {}; }
     createBufferSource() {
       return {
-        playbackRate:{}, connect(target) { return target; }, disconnect(){},
+        playbackRate:{}, connect(target) { this.output = target; return target; }, disconnect(){},
         start(_, offset) { this.offset=offset; started.add(this); },
         stop() { started.delete(this); this.onended(); }
       };
@@ -108,10 +108,39 @@ test('mute during decode discards old playback, high priority wins and a failed 
   audio.reset();
   assert.equal(started.size,0);
   // Separate confirmed blades may arrive slightly under 100 ms apart.
+  for (const key of ['sword','land']) {
+    audio.play(key);
+    time += .093;
+    audio.play(key);
+    assert.equal(started.size,2);
+    audio.reset();
+  }
+  // A prior impact and footstep may still be active during a triple cut.
+  for (const key of ['land','sword','landHeavy','sword','step','land','sword']) audio.play(key);
+  assert.equal(started.size,5);
+  assert.equal([...started].at(-1).offset,banks.shared.clips.sword[0]/1000);
+  audio.reset();
+  for (const [key,clip] of [['land','hit'],['landHeavy','heavy'],['venomHit','heavy'],['parry','guard']]) {
+    audio.play(key);
+    audio.play(clip);
+    const [outgoing,original] = [...started];
+    assert.equal(outgoing.offset,original.offset,key);
+    assert.ok(outgoing.playbackRate.value > original.playbackRate.value,key);
+    assert.ok(outgoing.output.gain.value < original.output.gain.value,key);
+    audio.reset();
+  }
+  audio.play('HU2');
   audio.play('sword');
-  time += .093;
-  audio.play('sword');
+  audio.syncFlurries([{kind:'HU2',owner:1}],1);
   assert.equal(started.size,2);
+  audio.syncFlurries([{kind:'HU2',owner:2}],1);
+  assert.equal(started.size,1);
+  assert.equal([...started][0].offset,banks.shared.clips.sword[0]/1000);
+  audio.reset();
+  audio.play('finish');
+  audio.play('hit');
+  const [finish,hit] = [...started];
+  assert.ok(finish.output.gain.value < hit.output.gain.value / 2);
   audio.reset();
   audio.play('hit');
   audio.play('hit');

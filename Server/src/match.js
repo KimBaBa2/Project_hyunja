@@ -5,6 +5,7 @@ import {
 } from './combat.js';
 
 import * as fx from './effects.js';
+import {landed,finishFeedback,personalFeedback,gauge} from './feedback.js';
 import { Hazards, applyHazardPushes, inSight } from './hazards.js';
 
 // Distances are in world units. All simulation time is counted in server ticks.
@@ -75,6 +76,7 @@ export class Match {
       lastCombat:0, regenTicks:0, received:0, combo:0, speedStacks:0, count:0, seq: 0, online: true,
       x, y,
       target:null, turn:1, windup:null, swing:null, blades:[], punch:null, thrust:null, poison:new Map(), sprayUntil:0, remainder:0,
+      feedback:[], recentFeedback:[], previousFeedback:[], contacts:new Set(),
       walkTicks: 0, ready: 0, watching: 0,
       joined: this.tick, ended: null, rank: 0, tied: false, kills: 0, dealt: 0, environment: 0, stunUntil: 0
     };
@@ -190,16 +192,19 @@ export class Match {
     }
     if (!attacks.length && !alive.some(p=>p.counter>=18)) {
       fx.finish(alive);
+      for(const p of this.players)finishFeedback(p);
       this.hazards.warnGuards(this.tick,RULES);
       return;
     }
     // No elimination or victory decision until every simultaneous hit has landed.
     const before = new Map(alive.map(p => [p.id, p.hp]));
     const killers = [];
-    for (const [source, target, amount, kind,,,raw] of attacks) {
+    for (const attack of attacks) {
+      const [source, target, amount, kind,,,raw] = attack;
       if (!target.hp) continue;
       const damage = Math.min(target.hp,amount);
       applyDamage(source, target, damage, killers);
+      landed(source,target,damage,attack.signal);
       fx.record(target,source,damage,raw);
       if (source) source.dealt += damage;
       else target.environment += damage;
@@ -210,14 +215,17 @@ export class Match {
     this.hits.push(...this.tickHits);
     if (this.hits.length > RULES.capacity * 2) this.hits.splice(0, this.hits.length - RULES.capacity * 2);
     fx.finish(alive);
-    for(const p of alive)for(const [source,target,amount] of p.extra.splice(0)){
+    for(const p of alive)for(const extra of p.extra.splice(0)){
+      const [source,target,amount]=extra;
       if(!target.hp)continue;
       const loss = Math.min(resolveDamage([source,target,amount,undefined,undefined,'collision'],alive,this.cues),target.hp);
       applyDamage(source, target, loss, killers);
+      landed(source,target,loss,extra.signal);
       source.dealt+=loss;target.received+=loss;
       const hit={id:++this.event,tick:this.tick,from:p.id,to:target.id,damage:loss,hp:target.hp};
       this.tickHits.push(hit);this.hits.push(hit);
     }
+    for(const p of this.players)finishFeedback(p);
     // Credit each lethal hit only after simultaneous attacks and counter collisions.
     // A mutual elimination still counts as two kills, but never revives a fighter.
     for (const killer of killers) {
@@ -311,7 +319,9 @@ export class Match {
       const angle=c.kind==='SU1' && p.swing?.thrust && p.swing.tick>=c.start ? p.swing.angle : c.angle;
       cues.push({...c,x:p.x,y:p.y,angle});
     }
-    return {type:'state', tick:this.tick, count:players.length, swings, cues, walls:this.walls, images:this.images,
+    const feedback=[];
+    for(const p of this.players)feedback.push(...p.previousFeedback,...p.recentFeedback);
+    return {type:'state', tick:this.tick, count:players.length, swings, cues, feedback, walls:this.walls, images:this.images,
       required:this.required, bots:this.bots,
       phase:this.result ? 'finished' : players.length < this.required ? 'waiting' : 'battle',
       result:this.result, canJoin:this.canJoin,
@@ -364,6 +374,8 @@ export function nearby(state, self) {
     const radius=effectRadius[c.kind];
     return radius===undefined || (focus && distance2(c,focus)<=(RULES.sight+radius)**2);
   });
-  return {...state, cues, hazards, players, hits, swings, watching, targets:live.map(p => p.id),
+  const feedback=personalFeedback(state.feedback||[],focus,visible);
+  const meter=!watching&&gauge(self,state.tick,visible);
+  return {...state, cues, hazards, players, hits, swings, watching, feedback, ...(meter&&{gauge:meter}), targets:live.map(p => p.id),
     targetNames:live.map(p => p.nickname), record};
 }

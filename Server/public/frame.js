@@ -10,20 +10,32 @@ const hazardKinds = [null,'rock','sword','club'];
 // in a 16-player room. Each fighter may have both a previous blade and a new warning.
 const headerBytes = 19, playerBytes = 16, hitBytes = 13, swingBytes = 13, cueBytes = 12, spotBytes = 4;
 const cueKinds = ['HU1','HU2','HU3','SU1','SU2','SU3','TU1','TU2','TU3','SU1Finish','TU3Burst'];
+const feedbackBytes = 9, gaugeBytes = 4;
+const frameFeedbackKinds = [
+  ...['H','S','T'].flatMap(sect => [
+    ...Array.from({length:15}, (_, i) => sect + String(i+1).padStart(2,'0')),
+    sect+'U1', sect+'U2', sect+'U3'
+  ]),
+  'hit','kill','stack','poison','guard','charge','mark','counter','heal','evade'
+];
+const frameFeedbackCodes = new Map(frameFeedbackKinds.map((kind,i) => [kind,i]));
 
 // Card effects change reach and width in tenths of a world unit. Both stay below 2048 tenths.
 // Zero means the fighter has no cards and the page falls back to the sect defaults.
 const tenths = value => Math.round((value ?? 0) * 10);
 
-function encodeFrame({tick, alive, players, hits, swings, cues = [], walls = [], images = []}, self, rules) {
+function encodeFrame({tick, alive, players, hits, swings, cues = [], walls = [], images = [], feedback = [], gauge}, self, rules) {
   const stealthLeft = Math.max(0, (self.stealthReady ?? 0) - tick);
   // H07 follows a visible fighter. Reuse that row instead of retransmitting ID and position.
   let cueSize = 0;
   for (const c of cues) cueSize += c.kind==='H07' ? 2 : c.kind==='H07Parry' ? 4 : cueBytes;
   if (cues.length > 255) throw new RangeError('Too many cues in phone frame');
+  // If extended, keep both legacy bytes first. Older pages can still read kills and stealth.
+  const extension = feedback.length * feedbackBytes + (gauge ? gaugeBytes : 0);
+  const personalBytes = stealthLeft || extension ? 2 : self.kills ? 1 : 0;
   const view = new DataView(new ArrayBuffer(headerBytes + players.length * playerBytes +
     hits.length * hitBytes + swings.length * swingBytes + cueSize +
-    (walls.length + images.length) * spotBytes + (stealthLeft ? 2 : self.kills ? 1 : 0)));
+    (walls.length + images.length) * spotBytes + personalBytes + extension));
   view.setUint32(0, tick);
   view.setUint8(4, alive);
   view.setUint16(5, self.id);
@@ -105,9 +117,27 @@ function encodeFrame({tick, alive, players, hits, swings, cues = [], walls = [],
     at += spotBytes;
   }
   // Only the owner sees this counter. One optional byte covers all 149 opponents.
-  if (self.kills || stealthLeft) view.setUint8(at++, self.kills ?? 0);
-  // 10 seconds fit in 200 ticks. Keep kills first for older clients.
-  if (stealthLeft) view.setUint8(at, stealthLeft);
+  if (personalBytes) view.setUint8(at++, self.kills ?? 0);
+  if (personalBytes === 2) view.setUint8(at++, stealthLeft);
+  if (gauge) {
+    // 5 bits of power, 6 bits of time, 5 flags, and the full target ID.
+    view.setUint16(at, gauge.power | gauge.timer << 5 | gauge.flags << 11);
+    view.setUint16(at + 2, gauge.target);
+    at += gaugeBytes;
+  }
+  for (const e of feedback) {
+    const code = frameFeedbackCodes.get(e.kind);
+    const age = tick - e.tick;
+    if (code === undefined || age < 0 || age > 1) throw new RangeError('Invalid phone feedback event');
+    // IDs use 16 bits each. The next word holds 6 kind bits, 1 tick of age, 9 value bits.
+    view.setUint16(at, e.owner);
+    view.setUint16(at + 2, e.target);
+    view.setUint16(at + 4, code << 10 | age << 9 | e.value);
+    // The 1440 x 900 arena fits in two 12-bit coordinates (0..4095).
+    view.setUint16(at + 6, e.x << 4 | e.y >> 8);
+    view.setUint8(at + 8, e.y);
+    at += feedbackBytes;
+  }
   return view.buffer;
 }
 
@@ -170,8 +200,21 @@ function decodeFrame(data, rules, info, names) {
   for (let count = view.getUint8(18); count > 0; count--, at += spotBytes)
     images.push({x:view.getUint16(at), y:view.getUint16(at + 2)});
   const kills = at < view.byteLength ? view.getUint8(at++) : 0;
-  const stealthLeft = at < view.byteLength ? view.getUint8(at) : 0;
-  return {...info, type:'state', kills, stealthLeft, targetNames:info.targets?.map(id => names[id]),
+  const stealthLeft = at < view.byteLength ? view.getUint8(at++) : 0;
+  // A 4-byte gauge precedes the 9-byte rows. The remainder gives its presence without a count byte.
+  let gauge;
+  if ((view.byteLength - at) % feedbackBytes === gaugeBytes) {
+    const packed = view.getUint16(at);
+    gauge = {power:packed & 31, timer:packed >> 5 & 63, flags:packed >> 11, target:view.getUint16(at + 2)};
+    at += gaugeBytes;
+  }
+  const feedback = [];
+  for (; at < view.byteLength; at += feedbackBytes) {
+    const packed = view.getUint16(at + 4), xy = view.getUint16(at + 6);
+    feedback.push({tick:tick - (packed >> 9 & 1), kind:frameFeedbackKinds[packed >> 10], value:packed & 511,
+      owner:view.getUint16(at), target:view.getUint16(at + 2), x:xy >> 4, y:(xy & 15) << 8 | view.getUint8(at + 8)});
+  }
+  return {...info, type:'state', kills, stealthLeft, feedback, gauge, targetNames:info.targets?.map(id => names[id]),
     tick, alive:view.getUint8(4), players, hits, swings, cues, walls, images};
 }
 

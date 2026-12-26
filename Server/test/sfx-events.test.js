@@ -86,9 +86,87 @@ test('HU1 rejection, warning and release use server timing, hit sound requires r
     if (!hit) b.y += 28; // outside the blade's half-width, without a separate dash
     assert.deepEqual(advance(), [['HU1'],['HU1'],[]]);
     for (let i=0; i<3; i++) assert.deepEqual(advance(), [[],[],[]]);
-    assert.deepEqual(advance(), hit ? [['slash','heavy'],['slash'],['heavy']] : [['slash'],['slash'],[]]);
+    assert.deepEqual(advance(), hit ? [['slash','heavy'],['slash','landHeavy'],['heavy']] : [['slash'],['slash'],[]]);
     assert.deepEqual(read(), [[],[],[]]);
   }
+});
+
+test('a positive loss confirms once for the attacker, never for stack, mark, area or stale rows', () => {
+  const phone = listen(false), wall = listen();
+  const cue = (kind, value, target = 2) => ({tick:12, owner:1, target, kind, value});
+  const start = state(10);
+  phone.send(start); wall.send(start);
+  const misses = state(12, {feedback:[
+    cue('hit', 3, 0), cue('H14', 72, 0), cue('hit', 0), cue('T04', 0),
+    cue('stack', 4), cue('T06', 1), cue('mark', 1), cue('charge', 3),
+    {...cue('H04', 13), owner:2, target:3}
+  ]});
+  assert.deepEqual(phone.send(misses), []);
+  const frame = state(14, {
+    hits:[{id:1,tick:13,from:1,to:2,damage:6}],
+    feedback:['hit','H10','H04'].map(kind => ({...cue(kind,6),tick:13}))
+  });
+  assert.deepEqual(phone.send(frame), ['landHeavy']);
+  assert.deepEqual(wall.send(frame), ['hit']);
+  assert.deepEqual(phone.send(frame), []);
+  assert.deepEqual(phone.send({...frame,tick:16}), []);
+  assert.deepEqual(phone.send(state(18,{feedback:[{...cue('hit',6),tick:17}]})), ['land']);
+  assert.deepEqual(phone.send(state(20,{feedback:[{...cue('H01',6),tick:19}],kills:1})), ['kill']);
+  const watch = state(22,{watching:2,feedback:[{...cue('hit',6),tick:21}]});
+  assert.deepEqual(phone.send(watch), []);
+  assert.deepEqual(phone.send({...watch,tick:24,feedback:[{...cue('hit',6),tick:23}]}), []);
+  phone.reset();
+  assert.deepEqual(phone.send(frame), []);
+});
+
+test('a truncated phone record can fall back to actual damage, never an empty counter', () => {
+  const phone = listen(false);
+  phone.send(state(10));
+  const hit = {id:1,tick:12,from:1,to:2,damage:5};
+  const frame = state(12,{feedback:[],hits:[hit],cards:['S01','S04','S08'],guardReady:170});
+  assert.deepEqual(phone.send(frame), ['land']);
+  assert.deepEqual(phone.send({...frame,tick:14,hits:[{...hit,id:2,tick:14,damage:0}]}), []);
+});
+
+test('poison explosion, healing under fire and confirmed defenses use distinct families', () => {
+  const phone = listen(false);
+  const row = (tick,kind,value=1) => ({tick,kind,owner:1,target:2,value});
+  phone.send(state(10));
+  const exchange = state(12,{
+    hits:[{id:1,tick:12,from:2,to:1,damage:6}],
+    players:[fighter(1,{hp:297,impact:2}),fighter(2)],
+    feedback:[row(12,'T04',72),row(12,'poison',36),row(12,'T12',3),row(12,'heal',3)]
+  });
+  assert.deepEqual(phone.send(exchange), ['hit','venomHit','heal']);
+  const guard = (tick,kind) => state(tick,{players:exchange.players.map(p=>({...p,impact:0})),
+    feedback:[row(tick,kind)]});
+  assert.deepEqual(phone.send(guard(14,'S07')), ['parry']);
+  assert.deepEqual(phone.send(guard(18,'guard')), ['guard']);
+  assert.deepEqual(phone.send(guard(22,'T14')), ['dodge']);
+  assert.deepEqual(phone.send(guard(26,'counter')), ['counter']);
+  assert.deepEqual(phone.send(guard(30,'S10')), ['heal']);
+  assert.deepEqual(phone.send(guard(42,'SU2')), ['heal']);
+});
+
+test('H07 plays only at a confirmed parry and S05 only on a damaging follow-up', () => {
+  const phone = listen(false), wall = listen();
+  for (const listener of [phone,wall]) {
+    listener.send(state(10));
+    const parry = state(12,{cues:[{kind:'H07',owner:1,start:11}]});
+    assert.deepEqual(listener.send(parry), []);
+    const block = state(14,{cues:[{kind:'H07Parry',start:13,owner:1},{kind:'H07Parry',start:14,owner:1}]});
+    assert.deepEqual(listener.send(block), ['parry']);
+    assert.deepEqual(listener.send({...block,tick:16}), []);
+    assert.deepEqual(listener.send(state(18,{swings:[{tick:17,from:1,thrust:true}]})), ['fist']);
+    const strike = {tick:20,owner:1,target:2,kind:'S05',value:12};
+    assert.deepEqual(listener.send(state(20,{feedback:[strike]})),
+      listener === phone ? ['land','fist'] : ['fist']);
+    assert.deepEqual(listener.send(state(22,{feedback:[{...strike,tick:22,value:0}]})), []);
+  }
+  const crowd = listen();
+  crowd.send(state(10,{alive:150}));
+  const feedback = Array.from({length:150},(_,i)=>({tick:12,owner:i+1,target:2,kind:'S05',value:12}));
+  assert.deepEqual(crowd.send(state(12,{alive:150,feedback})), []);
 });
 
 test('public cut survives caster elimination but personal combat stops', () => {

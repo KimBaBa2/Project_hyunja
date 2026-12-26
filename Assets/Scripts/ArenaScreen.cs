@@ -58,6 +58,12 @@ namespace Hyunja
         public int id = 0, tick = 0, from = 0, to = 0, damage = 0, hp = 0;
     }
 
+    [Serializable] internal class CombatFeedback
+    {
+        public int tick, owner, target, x, y, value;
+        public string kind = "";
+    }
+
     [Serializable] internal class Finalist
     {
         public int id = 0, hp = 0;
@@ -97,6 +103,7 @@ namespace Hyunja
         public RoundResult result = null;
         public Fighter[] players = Array.Empty<Fighter>();
         public Hit[] hits = Array.Empty<Hit>();
+        public CombatFeedback[] feedback = Array.Empty<CombatFeedback>();
         public Swing[] swings = Array.Empty<Swing>();
         public Hazard[] cues = Array.Empty<Hazard>(), walls = Array.Empty<Hazard>(), images = Array.Empty<Hazard>();
         public Hazard[] hazards = Array.Empty<Hazard>();
@@ -133,7 +140,9 @@ namespace Hyunja
         readonly Dictionary<int, Fighter> fighters = new();
         const double FlashSeconds = .032, ReboundSeconds = .12, ImpactSeconds = .22;
         readonly Dictionary<int, Impact> impacts = new();
-        readonly Dictionary<(int tick, int target), int> sources = new();
+        readonly Dictionary<(int tick, int target), (int attacker, int damage)> contacts = new();
+        readonly Dictionary<int, CombatFeedback> sprayOrigins = new();
+        readonly List<(CombatFeedback cue, Accent accent, double start)> accents = new();
         readonly Dictionary<int, AttackMotion> motions = new();
         readonly HashSet<int> facingRight = new();
 
@@ -141,12 +150,12 @@ namespace Hyunja
         {
             readonly Fighter previous;
             readonly int first, second;
-            readonly double start, last, hold;
-            readonly float compression;
+            readonly double start, last;
+            readonly (double hold, float depth) firstBand, secondBand;
             readonly Vector2 firstPush, secondPush;
 
             public Impact(Fighter previous, int first, int second, double now, double tickSeconds,
-                          int damage, Vector2 firstPush, Vector2 secondPush)
+                          int damage, int nextDamage, Vector2 firstPush, Vector2 secondPush)
             {
                 this.previous = previous;
                 this.first = first;
@@ -155,27 +164,32 @@ namespace Hyunja
                 this.secondPush = secondPush;
                 start = now;
                 last = now + (second != 0 ? tickSeconds : 0);
-                // Match the phone's damage bands. Public deformation is half strength.
-                (hold, compression) = damage switch
-                {
-                    <= 6 => (.04, .06f),
-                    <= 15 => (.055, .09f),
-                    <= 29 => (.07, .115f),
-                    _ => (.085, .14f)
-                };
+                firstBand = Band(damage);
+                secondBand = Band(nextDamage);
             }
+
+            // Match the phone's damage bands. Public deformation is half strength.
+            static (double, float) Band(int damage) => damage switch
+            {
+                <= 6 => (.04, .06f),
+                <= 15 => (.055, .09f),
+                <= 29 => (.07, .115f),
+                _ => (.085, .14f)
+            };
+
+            (double hold, float depth) Strength(double now) => second != 0 && now >= last ? secondBand : firstBand;
 
             double Age(double now) => now - (now >= last ? last : start);
             int Kind(double now) => second != 0 && now >= last ? second : first;
             public bool Finished(double now) => now - last >= ImpactSeconds;
-            public Fighter Pose(Fighter p, double now) => Age(now) < (Kind(now) == 1 ? .05 : hold) ? previous : p;
+            public Fighter Pose(Fighter p, double now) => Age(now) < (Kind(now) == 1 ? .05 : Strength(now).hold) ? previous : p;
 
             public Vector2 Sample(double now, out int flash, out Vector2 offset)
             {
                 int kind = Kind(now);
                 double age = Age(now);
                 flash = age < FlashSeconds ? kind : 0;
-                float depth = kind == 1 ? .04f : compression;
+                float depth = kind == 1 ? .04f : Strength(now).depth;
                 float t = Mathf.SmoothStep(0, 1, (float)(age / ReboundSeconds));
                 offset = (second != 0 && now >= last ? secondPush : firstPush) * (1 - t);
                 var stretch = new Vector2(-.5f, .75f);
@@ -347,6 +361,9 @@ namespace Hyunja
             for (int i = dust.Count - 1; i >= 0; i--)
                 if (now - dust[i].start >= DustSeconds) dust.RemoveAt(i);
 
+            for (int i = accents.Count - 1; i >= 0; i--)
+                if (now - accents[i].start >= Lifetime(accents[i].accent)) accents.RemoveAt(i);
+
             connected = feed.Read(out string greeting, out string frame);
             if (!connected)
             {
@@ -456,7 +473,9 @@ namespace Hyunja
             flurries.Clear();
             slashes.Clear();
             impacts.Clear();
-            sources.Clear();
+            contacts.Clear();
+            sprayOrigins.Clear();
+            accents.Clear();
             motions.Clear();
             facingRight.Clear();
         }
@@ -471,9 +490,9 @@ namespace Hyunja
             return new Vector2(x, Mathf.Sin(radians));
         }
 
-        Vector2 Push(Fighter target, int tick, int kind)
+        Vector2 Push(Fighter target, int id, int kind)
         {
-            if (kind != 2 || target.hp <= 0 || !sources.TryGetValue((tick, target.id), out int id) ||
+            if (kind != 2 || target.hp <= 0 ||
                 id == 0 || !fighters.TryGetValue(id, out var source) || source.hp <= 0)
                 return Vector2.zero;
             return new Vector2(target.x-source.x, target.y-source.y).normalized * 2;
@@ -520,14 +539,19 @@ namespace Hyunja
                     slashes.Add((new Vector2(swing.x, swing.y), swing.angle, now - age, swing.reach, swing.strong));
             }
 
-            // Simultaneous attacks by different sources and environmental hits have no reliable direction.
-            sources.Clear();
+            // Keep the two ticks separate. Healing cannot cancel the weight of an actual hit.
+            contacts.Clear();
             foreach (var hit in next.hits)
             {
                 if (hit.damage <= 0 || hit.tick < next.tick-1 || hit.tick <= state.tick) continue;
                 var key = (hit.tick, hit.to);
-                sources[key] = sources.TryGetValue(key, out int id) && id != hit.from ? 0 : hit.from;
+                bool mixed = contacts.TryGetValue(key, out var prior) && prior.attacker != hit.from;
+                contacts[key] = (mixed ? 0 : hit.from, prior.damage + hit.damage);
             }
+            if (next.feedback != null)
+                foreach (var cue in next.feedback)
+                    if (cue.tick > state.tick && cue.tick >= next.tick - 1 && cue.tick <= next.tick)
+                        AddAccent(cue, next, now);
 
             // Older bits describe the preceding tick. Never replay it on overlapping snapshots.
             foreach (var previous in state.players)
@@ -541,8 +565,11 @@ namespace Hyunja
                 {
                     int second = older != 0 ? current : 0;
                     int tick = older != 0 ? next.tick-1 : next.tick;
+                    contacts.TryGetValue((tick, p.id), out var a);
+                    contacts.TryGetValue((next.tick, p.id), out var b);
                     impacts[p.id] = new Impact(previous, first, second, now, room.rules.tickMs / 1000.0,
-                        previous.hp-p.hp, Push(p, tick, first), Push(p, next.tick, second));
+                        a.damage > 0 ? a.damage : previous.hp - p.hp, b.damage,
+                        Push(p, a.attacker, first), Push(p, b.attacker, second));
                 }
 
                 if (next.phase != "battle" || p.hp <= 0 || p.hidden || p.mode == "evade" ||
@@ -558,6 +585,169 @@ namespace Hyunja
                 else if (p.aim < 0 && motions.TryGetValue(p.id, out var motion) && motion.kind == Motion.Aim)
                     motions.Remove(p.id);
             }
+        }
+
+        // Higher entries win when a crowd produces more contacts than can be read.
+        enum Accent { None, Stack, Step, Contact, Heal, Mark, Ward, Wave, Cut, Punch, Burst, Ultimate, Kill }
+
+        static double Lifetime(Accent accent) => accent switch
+        {
+            Accent.Contact or Accent.Cut or Accent.Punch or Accent.Ultimate => .16,
+            Accent.Kill => .42,
+            _ => .28
+        };
+
+        static int Layer(Accent accent) => accent switch
+        {
+            Accent.Kill => 2,
+            Accent.Contact or Accent.Cut or Accent.Punch or Accent.Burst or Accent.Ultimate => 1,
+            _ => 0
+        };
+
+        void AddAccent(CombatFeedback cue, BattleState next, double now)
+        {
+            if (cue.kind is "T13" or "T07" or "T15") sprayOrigins[cue.owner] = cue;
+            // target=0 is an aggregate for phones, except the actual H14 sweep.
+            if (cue.target == 0 && cue.kind != "H14") return;
+            var accent = cue.kind switch
+            {
+                "kill" => Accent.Kill,
+                "HU1" or "HU2" or "HU3" => Accent.Ultimate,
+                "poison" or "T04" or "T05" or "TU3" => Accent.Burst,
+                "H14" when cue.target == 0 => Accent.Wave,
+                "H01" or "H03" or "H04" or "H09" or "H10" or "H13" or "H14" => Accent.Cut,
+                "S04" or "S05" or "S11" or "SU1" => Accent.Punch,
+                "S07" or "S09" or "S15" or "guard" or "charge" or "T09" or "T14" or "evade" => Accent.Ward,
+                "counter" or "S13" or "T07" or "T15" => Accent.Wave,
+                "heal" or "S10" or "SU2" or "T12" => Accent.Heal,
+                "stack" => Accent.Stack,
+                "T08" or "mark" => Accent.Mark,
+                "H08" or "H15" or "S01" or "S02" or "S03" or "S14" or "T13" or "T06" => Accent.Step,
+                "hit" when cue.value >= 16 || next.alive <= DetailLimit => Accent.Contact,
+                _ => Accent.None
+            };
+            if (accent == Accent.None) return;
+            int cap = next.alive > DetailLimit ? 16 : 32;
+            int slot = -1;
+            for (int i = 0; i < accents.Count; i++)
+            {
+                var old = accents[i];
+                // Collapse same-tick bonuses, but keep a lethal blow and its death marker.
+                if (old.cue.tick == cue.tick && old.cue.target == cue.target &&
+                    (cue.target != 0 || old.cue.owner == cue.owner) &&
+                    Layer(old.accent) == Layer(accent))
+                {
+                    if (old.cue.kind == "H04" && accent == Accent.Cut) return;
+                    slot = i;
+                    break;
+                }
+                if (accents.Count >= cap && (slot < 0 || (int)old.accent < (int)accents[slot].accent ||
+                    (old.accent == accents[slot].accent && old.start < accents[slot].start)))
+                    slot = i;
+            }
+            if (slot >= 0 && (int)accents[slot].accent > (int)accent) return;
+            // The later hit in a two-tick packet follows the first sprite flash.
+            if (cue.tick == next.tick && next.tick - state.tick > 1 &&
+                fighters.TryGetValue(cue.target, out var p) && p.impact >> 2 != 0 && (p.impact & 3) != 0)
+                now += room.rules.tickMs * .001;
+            if (slot < 0) accents.Add((cue, accent, now));
+            else accents[slot] = (cue, accent, now);
+        }
+
+        void DrawAccents(bool dense)
+        {
+            if (accents.Count == 0) return;
+            double now = Time.unscaledTimeAsDouble;
+            GUI.BeginGroup(new Rect(68, 215, 960, 600));
+            var saved = GUI.matrix;
+            foreach (var (cue, accent, start) in accents)
+            {
+                float t = (float)((now - start) / Lifetime(accent));
+                if (t < 0 || t >= 1) continue;
+                // Locations survive death. For packed fighters align the flash with the displayed body.
+                var at = ArenaPoint(cue.x, cue.y);
+                if (dense) at = at * crowdZoom + crowdOffset;
+                var center = at;
+                if (dense && markers.TryGetValue(cue.target, out var marker))
+                    center = marker - new Vector2(68, 215);
+                else if (!dense && Layer(accent) == 0 && fighters.TryGetValue(cue.target, out var actor))
+                    center = Position(actor);
+                float alpha = (1 - t*t) * (dense ? .76f : 1);
+                float radius = (dense ? 12 : 15) + 10 * t;
+                var color = accent switch
+                {
+                    Accent.Kill or Accent.Punch => Gold,
+                    Accent.Heal or Accent.Burst or Accent.Stack => Mint,
+                    Accent.Cut when cue.kind == "H09" => Gold,
+                    Accent.Cut or Accent.Ultimate => Red,
+                    Accent.Contact => Color.white,
+                    Accent.Ward when cue.kind is "guard" or "T14" or "evade" => Blue,
+                    _ => cue.kind[0] == 'T' ? Mint : cue.kind[0] == 'H' ? Red : Gold
+                };
+                color.a = alpha;
+                switch (accent)
+                {
+                    case Accent.Step:
+                        if (center != at)
+                        {
+                            var delta = center - at;
+                            GUIUtility.RotateAroundPivot(Mathf.Atan2(delta.y, delta.x) * Mathf.Rad2Deg, at);
+                            Box(at.x, at.y - 1, Mathf.Min(delta.magnitude, 96), 2, color);
+                            GUI.matrix = saved;
+                        }
+                        Disc(at, 6 + 9*t, color, 2);
+                        break;
+                    case Accent.Stack:
+                        int count = Mathf.Clamp(cue.value, 1, 5);
+                        for (int i = 0; i < count; i++)
+                        {
+                            var dot = center + new Vector2((i - (count - 1)*.5f)*6, 15 - 4*t);
+                            Disc(dot, 3, new Color(0, .1f, .1f, alpha));
+                            Disc(dot, 2, color);
+                        }
+                        break;
+                    case Accent.Heal:
+                        var plus = center + new Vector2(13, 4 - 13*t);
+                        Box(plus.x - 5, plus.y - 1.5f, 10, 3, color);
+                        Box(plus.x - 1.5f, plus.y - 5, 3, 10, color);
+                        break;
+                    case Accent.Mark:
+                        GUIUtility.RotateAroundPivot(45, center);
+                        Box(center.x - 4, center.y - 4, 8, 8, color);
+                        GUI.matrix = saved;
+                        break;
+                    case Accent.Ward:
+                        Disc(center, 21 - t*6, color, 2);
+                        break;
+                    case Accent.Wave:
+                        float range = cue.kind == "H14" ? cue.value : cue.kind == "S13" ? 64.8f : 86.4f;
+                        float reach = range * ArenaScale * (dense ? crowdZoom : 1);
+                        Disc(at, Mathf.Lerp(10, reach, 1 - (1-t)*(1-t)), color, 2);
+                        break;
+                    case Accent.Cut:
+                    case Accent.Ultimate:
+                    case Accent.Kill:
+                        bool end = accent == Accent.Kill;
+                        float length = (accent == Accent.Ultimate || cue.kind == "H04" ? 24 : 17) * (1 - .4f*t);
+                        GUIUtility.RotateAroundPivot(end ? 45 : ((cue.tick/4 & 1) == 0 ? -32 : 32), center);
+                        Box(center.x - length, center.y - 1, length*2, 2, color);
+                        if (cue.kind == "H10") Box(center.x - length, center.y + 4, length*2, 2, color);
+                        if (end || accent == Accent.Ultimate || cue.kind == "H04")
+                            Box(center.x - 1, center.y - length, 2, length*2, color);
+                        GUI.matrix = saved;
+                        if (end) Disc(center, 9 + 21*t, color, 2);
+                        break;
+                    case Accent.Burst:
+                    case Accent.Punch:
+                    case Accent.Contact:
+                        bool burst = accent == Accent.Burst;
+                        float size = radius + Mathf.Min(cue.value/6f, 6);
+                        Disc(center, size, color, cue.value >= 20 ? 3 : 2);
+                        if (burst || cue.kind == "S05") Disc(center, size*.65f, color, 2);
+                        break;
+                }
+            }
+            GUI.EndGroup();
         }
 
         static float BladeProgress(double elapsed)
@@ -650,8 +840,10 @@ namespace Hyunja
                             SkillFrame(skillFist, 12, 10, Mathf.Min(89, (int)(t * 30)), center, 240 * ArenaScale, .25f, .5f, cue.angle, opacity);
                         break;
                     case "SU1Finish":
+                        // The last frame sequence is a fading afterimage, with no extra hit.
                         if (t < .7f)
-                            SkillFrame(skillFist, 12, 10, 90 + (int)(t * 30), at, 240 * ArenaScale, .25f, .5f, cue.angle, opacity);
+                            SkillFrame(skillFist, 12, 10, 90 + (int)(t * 30), at, 204 * ArenaScale, .25f, .5f,
+                                cue.angle, opacity * .6f * (1 - t / .7f));
                         break;
                     case "SU2":
                     case "TU2":
@@ -1000,6 +1192,9 @@ namespace Hyunja
                     }
                     if (p.augment == "tang" && p.spraying)
                     {
+                        // A smoke step sprays before the caster moves. Preserve that origin for all four ticks.
+                        if (sprayOrigins.TryGetValue(p.id, out var origin) && state.tick - origin.tick < 4)
+                            center = ArenaPoint(origin.x, origin.y);
                         var bounds = new Rect(center.x - reach, center.y - reach, reach*2, reach*2);
                         GUI.DrawTexture(bounds, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0,
                             new Color(.02f,.46f,.28f,crowded ? .65f : 1), 3, reach);
@@ -1345,6 +1540,7 @@ namespace Hyunja
             DrawVeils(dense, false);
             lighting.DrawBodies();
             DrawVeils(dense, true);
+            DrawAccents(dense);
             occupied.Clear();
             if (!crowded)
             {

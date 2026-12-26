@@ -1,0 +1,248 @@
+'use strict';
+
+// The canvas and the combat strip consume the same confirmed events. Never
+// infer a contact from a button, a telegraph, a swing or a missing player.
+globalThis.createBattleFeedback = function createBattleFeedback(ctx,wall) {
+  const fire='#ffac82',gold='#ffda80',mint='#67f3c0',ice='#99dfff',ink='#09182d';
+  const colors={hwasan:fire,shaolin:gold,tang:mint};
+  const damage=new Set(['hit','H01','H03','H04','H09','H10','H13','H14','HU1','HU2','HU3',
+    'S04','S05','S11','SU1','poison','T04','T05','TU3']);
+  const poison=new Set(['poison','T04','T05']);
+  const heal=new Set(['heal','S10','SU2','T12']);
+  const labels={
+    H01:'돌파',H03:'분광',H04:'강검',H08:'반전',H09:'차력',H10:'잔향',H13:'복귀',H14:'회풍',H15:'잔영',
+    HU1:'일섬',HU2:'매화검',HU3:'무영검',S01:'추격',S02:'밀침',S03:'끌어오기',S04:'파산',S05:'추가타',
+    S07:'금강불괴',S09:'고정',S11:'벽 충돌',S13:'사자후',S14:'돌파',S15:'금강보',SU1:'연권',SU3:'장벽 형성',
+    T04:'오독 폭발',T05:'잔독 폭발',T06:'전이',T07:'독무호신',T08:'반혼향',T09:'독막',T13:'연막',
+    T14:'무효',T15:'봉독',TU3:'만천화우',hit:'명중',kill:'처치',guard:'흡수',mark:'표식',charge:'축적',
+    stack:'중독',poison:'독 폭발',counter:'반격',evade:'무효'
+  };
+  const active=[],origins=new Map();
+  let message=null;
+  function reset(){
+    active.length=0;
+    origins.clear();
+    message=null;
+  }
+  function announce(text,color,start,rank){
+    if(!wall&&(!message||message.until<=start||message.rank<=rank))
+      message={text,color,rank,until:start+(rank>3?650:410)};
+  }
+  function collect(state,prev,now,tickMs){
+    const people=new Map(state.players.map(p=>[p.id,p]));
+    const focus=wall?0:state.watching||state.selfId;
+    const mine=people.get(focus);
+    const tint=colors[mine?.augment]||gold;
+    const fresh=t=>t>prev.tick&&t<=state.tick&&state.tick-t<2;
+    const grouped=new Map();
+    let victims=0,kills=0;
+    const events=(state.feedback||[]).filter(e=>fresh(e.tick));
+    const previousTargets=new Set(events.filter(e=>e.tick<state.tick&&e.target&&damage.has(e.kind)).map(e=>e.target));
+    for(const cue of state.cues||[])if(cue.kind==='H07Parry'&&fresh(cue.start)&&cue.owner===focus)
+      announce('패링 · '+cue.guards+'회 남음',ice,now,3);
+    if(mine?.hp&&!state.watching&&state.cards?.includes('H11')&&prev.guardReady>prev.tick&&
+       state.guardReady===prev.guardReady&&state.guardReady<=state.tick)announce('수비 준비',ice,now,1);
+    for(const e of events) {
+      const {owner,target,kind,value}=e;
+      if(!target&&kind==='hit'){
+        if(owner===focus)victims=Math.max(victims,value);
+        continue;
+      }
+      const color=colors[people.get(owner)?.augment]||({H:fire,S:gold,T:mint})[kind[0]]||gold;
+      const start=now+(e.tick===state.tick&&previousTargets.has(target)?tickMs:0);
+      if(kind==='T13'||kind==='T07'||kind==='T15')origins.set(owner,{x:e.x,y:e.y,until:now+200-(state.tick-e.tick)*tickMs});
+      if(target&&damage.has(kind)){
+        if(!value)continue;
+        const key=e.tick+':'+owner+':'+target;
+        const last=grouped.get(key);
+        if(last){
+          last.value+=value;
+          if(kind==='H10')last.echo=true;
+          if(kind==='H09')last.charge=true;
+          if(last.kind==='hit')last.kind=kind;
+        }else grouped.set(key,{...e,color,start,impact:true});
+        continue;
+      }
+      if(kind==='kill'&&owner===focus)kills++;
+      if(kind==='SU3'&&wall)continue;
+      if(owner===focus&&kind!=='kill'){
+        if(heal.has(kind))announce('회복 +'+value,mint,now,1);
+        else if(kind==='guard')announce('흡수 '+value,ice,now,3);
+        else if(kind==='charge')announce('차력 '+value+'/3',fire,now,2);
+        else if(kind==='T09')announce('독막 −'+value+'%',mint,now,2);
+        else if(kind==='counter')announce('반격 · '+value+'명',gold,now,3);
+        else if(kind==='stack'){
+          if(!(state.gauge?.power&7))announce('독 '+value+'겹',mint,now,1);
+          else if(value===(state.cards?.includes('T04')?4:2))announce('폭발 임박',gold,now,1);
+        }
+        else if(labels[kind]&&kind!=='H14')announce(labels[kind],color,now,2);
+      }
+      active.push({...e,color,start});
+    }
+    let best;
+    for(const e of grouped.values()){
+      active.push(e);
+      if(e.owner===focus&&(!best||e.value>best.value))best=e;
+    }
+    if(!best&&victims>1)announce('명중  '+victims+'명',tint,now,3);
+    if(best){
+      const title=best.charge&&best.echo?'차력·잔향':best.charge?'차력':best.echo?'잔향':labels[best.kind];
+      announce(title+'  '+(victims>1?victims+'명':best.value),tint,now,3);
+    }
+    kills=Math.max(kills,(state.kills||0)-(prev.kills||0));
+    if(kills)announce((best?.kind==='TU3'?'만천화우 · ':'')+(kills>1?kills+'명 ':'')+'처치',gold,now,5);
+    // Prefer death locations and high-impact contacts in a packed arena.
+    if(active.length>48){
+      const weight=e=>e.kind==='kill'?4:e.kind==='T13'?3:e.impact?2:1;
+      active.sort((a,b)=>weight(b)-weight(a)||b.start-a.start);
+      active.length=48;
+    }
+  }
+
+  function ring(x,y,r,color,width,part=1) {
+    ctx.beginPath();
+    ctx.arc(x,y,r,-Math.PI/2,-Math.PI/2+2*Math.PI*part);
+    ctx.lineWidth=width;ctx.strokeStyle=color;ctx.stroke();
+  }
+  function line(a,b,color,width){
+    ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);
+    ctx.lineWidth=width;ctx.strokeStyle=color;ctx.stroke();
+  }
+  function text(value,x,y,color,size){
+    ctx.font='bold '+size+'px sans-serif';
+    ctx.strokeStyle=ink;ctx.lineWidth=3;ctx.strokeText(value,x,y);
+    ctx.fillStyle=color;ctx.fillText(value,x,y);
+  }
+  function world(now,positions,markers,ox,oy,scale,r,focus,dense){
+    ctx.save();
+    ctx.lineJoin=ctx.lineCap='round';
+    ctx.textAlign='center';ctx.textBaseline='middle';
+    for(const [id,v] of origins)if(v.until<=now)origins.delete(id);
+    for(let i=active.length-1;i>=0;i--){
+      const e=active[i],{owner,target,kind,value}=e;
+      const t=(now-e.start)/(kind==='kill'?450:e.impact?240:320);
+      if(t>=1){active.splice(i,1);continue;}
+      if(t<0)continue;
+      const fixed={x:ox+e.x*scale,y:oy+e.y*scale};
+      const from=markers?.get(owner)||positions.get(owner);
+      const to=markers?.get(target)||positions.get(target);
+      const {x,y}=kind==='kill'?fixed:to||fixed;
+      const color=e.color;
+      ctx.globalAlpha=(1-t*t)*(dense&&owner!==focus?.id ? .64:1);
+      if(e.impact){
+        const venom=poison.has(kind);
+        const power=value>=60?3:value>=30?2:value>=13?1:0;
+        const a=from?Math.atan2(y-from.y,x-from.x):0;
+        const extent=r*(.65+.19*power+t*.45);
+        if(venom||kind==='S11'||kind==='TU3'||kind==='HU2')ring(x,y,extent+5*t,color,2+power*.7);
+        const p=venom?6+power*2:4;
+        for(let j=0;j<p;j++){
+          const angle=a+j*2*Math.PI/p+(venom?t*.55:.62);
+          const dx=Math.cos(angle),dy=Math.sin(angle);
+          const end=extent+(1-t)*(6+power*3);
+          line({x:x+dx*extent,y:y+dy*extent},{x:x+dx*end,y:y+dy*end},j%2?color:'#fff9da',1.6+power*.5);
+        }
+        if(kind==='H03'||kind==='HU3'||kind==='H01'||kind==='H13'||kind==='S05'){
+          // Keep the connection between the bodies so it cannot cover either face.
+          if(from&&Math.hypot(x-from.x,y-from.y)>r*1.6){
+            const dx=Math.cos(a)*r*.8,dy=Math.sin(a)*r*.8;
+            line({x:from.x+dx,y:from.y+dy},{x:x-dx,y:y-dy},color,kind==='S05'?4:2);
+          }
+        }
+        if(e.echo||kind==='H10'||kind==='H04'||e.charge){
+          const d=r*(1+t*.5);
+          line({x:x-d,y:y+d*.55},{x:x+d,y:y-d*.55},e.echo?'#ffbae2':'#fff4a0',3);
+        }
+        if(owner===focus?.id&&!dense&&value>=12){
+          const side=from&&x<from.x?-1:1;
+          text('−'+value,x+side*(r+18),y-r+5-8*t,color,12+power);
+        }
+      }else if(kind==='kill'){
+        ring(x,y,r*(.6+t*1.3),gold,2);
+        if(owner===focus?.id)text('처치',x,y-14*t,gold,14);
+      }else if(kind==='stack'||kind==='mark'){
+        if(!dense||owner===focus?.id)ring(x,y,r*(.9+.5*t),color,2);
+      }else if(kind==='T06'||kind==='T08'||kind==='S01'||kind==='S02'||kind==='S03'){
+        if(to)line(kind==='T08'&&from?from:fixed,to,color,2.5);
+      }else if(kind==='H14'||kind==='S13'||kind==='counter'){
+        const range=kind==='H14'?value:kind==='S13'?64.8:86.4;
+        ring(fixed.x,fixed.y,range*scale*(1-(1-t)**3),color,kind==='H14'?3:2);
+      }else if(['H08','S14','H15','T13'].includes(kind)){
+        if(from)line(fixed,from,color,2);
+      }else if(heal.has(kind)){
+        if(!dense||owner===focus?.id)text('+'+value,x+r+5,y-12*t,mint,13);
+      }else{
+        ring(x,y,r*(.9+.35*t),['guard','S07','evade','T14'].includes(kind)?ice:color,2.5);
+      }
+    }
+    ctx.restore();
+  }
+
+  function status(frame,me,now,w,positions,markers,r){
+    if(wall||!me?.hp||frame.watching||frame.phase!=='battle')return;
+    const g=frame.gauge;
+    const cards=frame.cards||[];
+    const parts=[];
+    const tint=colors[me.augment]||gold;
+    ctx.save();ctx.textAlign='center';ctx.textBaseline='middle';
+    const buff=frame.cues?.find(c=>c.owner===me.id&&['TU1','TU2','SU1','SU2'].includes(c.kind));
+    if(buff){
+      const [title,duration]={TU1:['흡인',24],TU2:['광역',60],SU1:['연권',60],SU2:['회복',120]}[buff.kind];
+      const left=Math.max(0,duration-(frame.tick-buff.start));
+      const paused=buff.kind==='TU1'&&me.mode==='evade'||buff.kind==='SU1'&&me.mode!=='attack';
+      parts.push(paused?(buff.kind==='TU1'?'흡인 · 살포 중지':'연권 · 공격 대기'):title+' '+(left*.05).toFixed(1)+'초');
+    }
+    if(me.shield)parts.push('방패 '+me.shield);
+    if(g){
+      const {power,flags,timer,target}=g;
+      const enemy=markers?.get(target)||positions.get(target);
+      if(me.augment==='hwasan'){
+        if(power&3)parts.push('차력 '+(power&3));
+        if(flags&16)parts.push('잔향');
+        if(cards.includes('H04'))parts.push(power>=16?'강검 준비':'매화 '+(power>>2)+'/5');
+        if(flags&8)parts.push('유운보');
+        if(flags&7)parts.push('속검 '+(flags&7));
+        if(timer)parts.unshift('복귀 '+(timer*.05).toFixed(1)+'초');
+      }else if(me.augment==='shaolin'){
+        if(power)parts.push('반격 '+power+'/18');
+        if(flags&8)parts.push('고정');
+        if(flags&16)parts.push('금강보');
+        if(flags&7)parts.push('연속 '+(flags&7));
+        if(timer)parts.unshift('파산 표식');
+      }else{
+        if(power&7)parts.push('독 '+(power&7)+'/'+(cards.includes('T04')?5:3));
+        if(power&8)parts.push(cards.includes('T01')?'속사':'확산');
+        if(power&16)parts.push(cards.includes('T07')?'고속 살포':cards.includes('T08')?'반혼향':'독막');
+        if(flags&16)parts.push('유지');
+        if(flags&8)parts.push('추적');
+        if(flags&7)parts.push('경신 '+(flags&7));
+      }
+      if(enemy&&timer){
+        const time=me.augment==='tang'?(cards.includes('T10')?44:30):me.augment==='shaolin'?60:20;
+        ring(enemy.x,enemy.y,r+4,ink,3);
+        ring(enemy.x,enemy.y,r+4,tint,2,Math.min(1,timer/time));
+        if(me.augment==='tang'){
+          const max=cards.includes('T04')?5:3;
+          for(let i=0;i<max;i++){
+            const x=enemy.x+(i-(max-1)/2)*6;
+            ctx.fillStyle=ink;ctx.fillRect(x-3,enemy.y+r+1,6,6);
+            ctx.fillStyle=i<(power&7)?((power&7)===max-1?gold:mint):'#4a6079';ctx.fillRect(x-2,enemy.y+r+2,4,4);
+          }
+        }
+      }
+    }
+    const lines=[];
+    if(message&&message.until>now)lines.push([message.text,message.color]);
+    if(parts.length)lines.push([parts.slice(0,3).join(' · '),tint]);
+    ctx.font='bold 12px sans-serif';
+    const width=lines.map(([s])=>Math.min((w-16)/lines.length,ctx.measureText(s).width+18));
+    let x=(w-width.reduce((s,v)=>s+v,0)-(lines.length-1)*5)/2;
+    lines.forEach(([s,color],i)=>{
+      ctx.fillStyle='#1c364e';ctx.beginPath();ctx.roundRect(x,32,width[i],21,6);ctx.fill();
+      ctx.fillStyle=color;ctx.fillText(s,x+width[i]/2,43,Math.max(1,width[i]-10));
+      x+=width[i]+5;
+    });
+    ctx.restore();
+  }
+  return {reset,collect,world,status,origins,get active(){return active.length>0;}};
+};

@@ -1,5 +1,6 @@
 import {constrain} from './arena.js';
 import {cards} from './cards.js';
+import {note,strike as contact} from './feedback.js';
 
 export const punchDamage=27;
 const unit=36;
@@ -13,7 +14,11 @@ const end=(p,a,r)=>({x:p.x+unit*r*Math.cos(a),y:p.y+unit*r*Math.sin(a)});
 const direction=(p,q)=>dist(p,q)>0?angle(p,q):p.id<q.id?0:Math.PI;
 const after=(p,n,run)=>p.jobs.push({due:p.now+n,run});
 const addShield=(p,value,time)=>{p.shield=value;p.shieldEnd=p.now+time;};
-function heal(p,n){if(p.hp)p.hp=Math.min(p.maxHp,p.hp+n);}
+function heal(p,n,kind){
+  const before=p.hp;
+  if(p.hp)p.hp=Math.min(p.maxHp,p.hp+n);
+  if(p.hp>before)note(p,kind,p,p.hp-before);
+}
 function blocked(p,q,w){
   const dx=q.x-p.x,dy=q.y-p.y;
   if(dist(p,w)<2)return dist(q,w)>=2;
@@ -74,26 +79,32 @@ function counter(p,list){
   p.counter=0;p.counterReady=p.now+40;
   const victims=near(list,p,2.4);
   if(has(p,'S12')&&victims.length)addShield(p,5*Math.min(4,victims.length),60);
+  let moved=0;
   for(const q of victims){
-    if(shift(q,direction(p,q),1.2,true)&&has(p,'S11'))p.extra.push([p,q,24]);
+    const x=q.x,y=q.y;
+    const collision=shift(q,direction(p,q),1.2,true);
+    if(collision&&has(p,'S11'))contact(p.extra,p,q,24,'S11');
+    if(collision||x!==q.x||y!==q.y)moved++;
   }
+  if(moved)note(p,'counter',p,moved);
 }
 function poison(p,q,n,list,hits,chain){
-  if(immune(q))return;
+  if(immune(q)){note(q,'T14');return;}
   const count=(p.poison.get(q)?.count||0)+n;
   const threshold=has(p,'T04')?5:3;
   const until=p.now+(has(p,'T10')?44:30);
-  if(count<threshold){p.poison.set(q,{count,until});return;}
+  if(count<threshold){p.poison.set(q,{count,until});note(p,'stack',q,count);return;}
   const residual=has(p,'T05');
   if(residual)p.poison.set(q,{count:1,until});else p.poison.delete(q);
-  hits.push([p,q,residual?26:threshold===5?72:36,undefined,undefined,'poison']);
+  contact(hits,p,q,residual?26:threshold===5?72:36,residual?'T05':threshold===5?'T04':'poison','poison');
+  if(residual)note(p,'stack',q,1);
   if(has(p,'T12')){
     p.heals=p.heals.filter(t=>p.now-t<20);
     if(p.heals.length<3){p.heals.push(p.now);p.recover+=3;}
   }
   if(chain && has(p,'T06')&&!chain.used){
     const next=nearest(near(list,p,1.5,q).filter(v=>v!==q),q);
-    if(next){chain.used=true;poison(p,next,1,list,hits,null);}
+    if(next){chain.used=true;if(!immune(next))note(p,'T06',next,0,q);poison(p,next,1,list,hits,null);}
   }
 }
 export function spray(p,list,hits,instant=false){
@@ -130,7 +141,7 @@ function cast(p,c,list,hits,game){
       after(p,8,(live,rows)=>{
         const victims=strip(live,p,c,a,4.5,1.2).sort((x,y)=>dist(c,y)-dist(c,x));
         const last=victims[0];
-        for(const v of victims){rows.push([p,v,24]);move(v,last.x,last.y,true);}
+        for(const v of victims){contact(rows,p,v,24,'HU1');move(v,last.x,last.y,true);}
         Object.assign(p,end(c,a,4.5));
       });break;
     case 'HU2': {
@@ -140,26 +151,26 @@ function cast(p,c,list,hits,game){
           stopped=true;
           game.cues=game.cues.filter(v=>v.owner!==p.id||v.kind!=='HU2');
         }
-        if(!stopped)rows.push([p,q,6]);
+        if(!stopped)contact(rows,p,q,6,'HU2');
       });
       break;
     }
     case 'HU3': {
       const victims=near(list,p,3).slice(0,4);
       p.invulnerable=t+12;
-      victims.forEach((v,i)=>after(p,1+3*i,(_,rows)=>{if(v.hp)rows.push([p,v,16]);}));
+      victims.forEach((v,i)=>after(p,1+3*i,(_,rows)=>{if(v.hp)contact(rows,p,v,16,'HU3');}));
       after(p,12,()=>move(p,q.x+9,q.y));break;
     }
     case 'SU1':p.fury=t+60;p.furyHits=new Set();p.ready=Math.min(p.ready,t+8);break;
     case 'SU2':p.regen=t+120;break;
-    case 'SU3':move(p,q.x,q.y);game.walls.push({x:p.x,y:p.y,until:t+60,owner:p.id});break;
+    case 'SU3':move(p,q.x,q.y);note(p,'SU3');game.walls.push({x:p.x,y:p.y,until:t+60,owner:p.id});break;
     case 'TU1':p.pull=p.root=t+24;break;
     case 'TU2':p.mist=t+60;break;
     case 'TU3':
       after(p,12,(live,rows)=>{
         // The burst is locked to the damage origin, even when it hits nobody.
         game.cues.push({kind:'TU3Burst',owner:p.id,x:p.x,y:p.y,start:p.now,until:p.now+39,target:0,angle:0});
-        for(const v of near(live,p,4))rows.push([p,v,18,undefined,undefined,'execute']);
+        for(const v of near(live,p,4))contact(rows,p,v,18,'TU3','execute');
         p.hidden=p.now+stealthTicks;
       });break;
   }
@@ -171,7 +182,7 @@ function skill(p,id,list,hits,game){
   if(id===p.cards[0]){
     p.first=true;
     if(id==='H01'&&q){
-      shift(p,a,dist(p,q)+.8);hits.push([p,q,6]);p.dashTarget=q;p.dashAt=t+10;
+      shift(p,a,dist(p,q)+.8);contact(hits,p,q,6,'H01');p.dashTarget=q;p.dashAt=t+10;
     }
   }
   if(id===p.cards[2]){
@@ -183,6 +194,9 @@ function skill(p,id,list,hits,game){
     p.stealthReady=t+stealthCooldown;
     for(const v of list)if(v.target===p)v.target=null;
   }
+  // Record the origin before evasive movement changes the caster's position.
+  if(['H08','H15','S09','S13','S14','S15'].includes(id))note(p,id);
+  if(id==='H14')note(p,id,null,reach(p)*unit,p);
   switch(id){
     case 'H07':
       p.parry=t+24;p.blocks=3;
@@ -192,7 +206,7 @@ function skill(p,id,list,hits,game){
     case 'H08':p.turn*=-1;if(q)p.flank={q,until:t+8,goal:end(q,(q.facing??(a+Math.PI))+Math.PI,1.8)};break;
     case 'H09':p.charge=t+40;p.charged=t+80;p.stored=0;break;
     case 'H13':shift(p,a+p.turn*Math.PI/2,1.4);p.back=q;p.backUntil=t+20;break;
-    case 'H14':for(const v of near(list,p,reach(p)))hits.push([p,v,6]);break;
+    case 'H14':for(const v of near(list,p,reach(p)))contact(hits,p,v,6,'H14');break;
     case 'H15':
       game.images.push({x:p.x,y:p.y,until:t+16,owner:p.id});
       for(const v of list)if(v.target===p){v.target=null;v.ignore=p;v.ignoreUntil=t+16;}
@@ -210,10 +224,10 @@ function skill(p,id,list,hits,game){
       for(const v of strip(list,p,p,a+Math.PI,2,1))shift(v,a+Math.PI/2*Math.sign(Math.sin(angle(p,v)-a)||1),.6,true);
       shift(p,a,-2);break;
     case 'S15':p.gold=t+40;break;
-    case 'T07':p.fast=t+20;spray(p,list,hits,true);break;
+    case 'T07':p.fast=t+20;if(spray(p,list,hits,true))note(p,'T07');break;
     case 'T08':p.retort=t+40;break;
     case 'T09':p.veil=t+40;break;
-    case 'T13':spray(p,list,hits,true);shift(p,a,-1.2);break;
+    case 'T13':if(spray(p,list,hits,true))note(p,'T13');shift(p,a,-1.2);break;
   }
 }
 export function prepare(game,list,hits){
@@ -254,12 +268,12 @@ export function prepare(game,list,hits){
       if(next){p.target=next;skill(p,'H01',list,hits,game);}
     }
     if(p.mode==='attack'&&p.backUntil>t&&p.back?.hp&&dist(p,p.back)<=4){
-      shift(p,angle(p,p.back),dist(p,p.back)-.25);hits.push([p,p.back,6]);p.back=null;
+      shift(p,angle(p,p.back),dist(p,p.back)-.25);contact(hits,p,p.back,6,'H13');p.back=null;
     }
     if(p.pull>t)for(const v of near(list,p,4)){
       shift(v,angle(v,p),Math.max(0,dist(p,v)-1.2)/(p.pull-t),true);
     }
-    if(has(p,'T15')&&p.hidden===t)spray(p,list,hits,true);
+    if(has(p,'T15')&&p.hidden===t&&spray(p,list,hits,true))note(p,'T15');
     const jobs=p.jobs;p.jobs=[];
     for(const job of jobs)if(job.due<=t)job.run(list,hits);else p.jobs.push(job);
   }
@@ -271,7 +285,7 @@ export function slash(p,list,hits,q){
   const echo=p.echo>t;
   if(p.targetId!==q.id)p.speedStacks=0;
   p.targetId=q.id;
-  if(p.first&&has(p,'H03'))for(const v of near(list,p,1.2,q).filter(v=>v!==q).slice(0,2))hits.push([p,v,5]);
+  if(p.first&&has(p,'H03'))for(const v of near(list,p,1.2,q).filter(v=>v!==q).slice(0,2))contact(hits,p,v,5,'H03');
   const prime=p.first&&has(p,'H04');
   p.echo=0;p.first=false;
   for(let i=0;i<(triple?3:1);i++){
@@ -279,19 +293,19 @@ export function slash(p,list,hits,q){
       if(!q.hp)return;
       p.count=(p.count+1)%5;
       const strong=has(p,'H04')&&!p.count;
-      rows.push([p,q,6+(strong?7:0)]);
+      contact(rows,p,q,6+(strong?7:0),strong?'H04':'hit');
       // A delayed strike can trigger H04 independently. Echo and charge damage share this blade.
       p.blades.push({from:p.id,tick:p.now,x:Math.round(p.x),y:Math.round(p.y),
         angle:Math.round(direction(p,q)*18000/Math.PI)/100,reach:reach(p)*unit,width:unit,
         ...(strong&&{strong:true}),...(i&&{followUp:true})});
       if(prime&&i===(triple?2:0))p.count=4;
-      if(echo)rows.push([p,q,3]);
+      if(echo)contact(rows,p,q,3,'H10');
       if(has(p,'H05'))p.swift=p.now+40;
       if(has(p,'H02')){p.speedStacks=Math.min(6,p.speedStacks+1);p.speedEnd=p.now+40;}
     };
     if(i)after(p,2*i,strike);else strike(list,hits);
   }
-  if(p.charged>t)for(let i=0;i<p.stored;i++)hits.push([p,q,4]);
+  if(p.charged>t)for(let i=0;i<p.stored;i++)contact(hits,p,q,4,'H09');
   p.stored=0;
   return [q];
 }
@@ -304,9 +318,9 @@ export function punch(p,list,hits){
   if(!targets.length)p.combo=0;
   for(const q of targets){
     const marked=p.marks.get(q)>t;
-    hits.push([p,q,punchDamage+(marked?8:0)]);
+    contact(hits,p,q,punchDamage+(marked?8:0),marked?'S04':p.fury>t?'SU1':'hit');
     p.marks.delete(q);
-    if(p.first&&has(p,'S04'))p.marks.set(q,t+60);
+    if(p.first&&has(p,'S04')){p.marks.set(q,t+60);note(p,'mark',q);}
     if(p.fury>t&&p.furyHits.has(q))continue;
     if(p.fury>t)p.furyHits.add(q);
     const d=dist(p,q);
@@ -319,9 +333,9 @@ export function punch(p,list,hits){
   if(targets.length){
     if(has(p,'S06')){p.combo=Math.min(5,p.combo+1);p.comboEnd=t+60;}
     if(p.first&&has(p,'S05'))after(p,3,(live,rows)=>{
-      for(const q of strip(live,p,origin,a,r,w))rows.push([p,q,12]);
+      for(const q of strip(live,p,origin,a,r,w))contact(rows,p,q,12,'S05');
     });
-    if(p.first&&has(p,'S01'))shift(p,a,.8);
+    if(p.first&&has(p,'S01')){note(p,'S01');shift(p,a,.8);}
   }
   p.first=false;
   return targets;
@@ -329,7 +343,7 @@ export function punch(p,list,hits){
 export function damage(hit,list,cues){
   const [source,p,n,kind,,type]=hit,t=p.now;
   if(kind==='rock'||type==='zone')return n;
-  if(immune(p)||p.invulnerable>t)return 0;
+  if(immune(p)||p.invulnerable>t){note(p,immune(p)?'T14':'evade');return 0;}
   const direct=source&&type!=='poison';
   if(direct&&p.parry>t&&p.blocks>0){
     p.blocks--;
@@ -339,19 +353,24 @@ export function damage(hit,list,cues){
   }
   let value=n;
   if(p.mode==='guard'){
-    if(source&&p.charge>t)p.stored=Math.min(3,p.stored+1);
-    if(source&&p.iron>t){p.iron=0;if(t>=p.counterReady)p.counter+=n;value*=.1;hit[6]=true;}
+    if(source&&p.charge>t&&p.stored<3){p.stored++;note(p,'charge',p,p.stored);}
+    if(source&&p.iron>t){note(p,'S07',p,n);p.iron=0;if(t>=p.counterReady)p.counter+=n;value*=.1;hit[6]=true;}
     else value*=p.augment==='tang'?.85:.6;
   }
-  if(source&&p.veil>t)value*=1-Math.min(.32,.08*(p.poison.get(source)?.count||0));
+  if(source&&p.veil>t){
+    const ratio=Math.min(.32,.08*(p.poison.get(source)?.count||0));
+    if(ratio)note(p,'T09',p,ratio*100);
+    value*=1-ratio;
+  }
   if(direct&&p.retort>t&&dist(p,source)<=2.4&&!(p.retaliated.get(source)>t)){
-    p.retaliated.set(source,t+12);poison(p,source,1,list,p.extra,null);
+    p.retaliated.set(source,t+12);if(!immune(source))note(p,'T08',source);poison(p,source,1,list,p.extra,null);
   }
   const scaled=Math.round(value*100)+p.remainder;
   p.remainder=scaled%100;
   value=Math.floor(scaled/100);
   const absorbed=Math.min(p.shield,value);
   p.shield-=absorbed;value-=absorbed;
+  if(absorbed)note(p,'guard',p,absorbed);
   // Expiry, parry and immunity never count as a successful shield absorption.
   if(absorbed && !value && !(p.impact & 2))p.impact |= 1;
   return type==='execute'&&p.hp-value<=p.maxHp*.05?p.hp:value;
@@ -361,10 +380,15 @@ export function finish(list){
     if(!p.hp||!p.cards.length)continue;
     if(p.counter>=18)counter(p,list);
     if(p.regen>p.now||p.now-p.lastCombat>=80){
-      if(++p.regenTicks>=20){heal(p,4);p.regenTicks=0;}
+      if(++p.regenTicks>=20){heal(p,4,p.regen>p.now?'SU2':'heal');p.regenTicks=0;}
     }else p.regenTicks=0;
-    heal(p,p.recover);p.recover=0;
-    for(const {q,a,amount} of p.shoves)if(q.hp)shift(q,a,amount,true);
+    heal(p,p.recover,has(p,'T12')?'T12':'S10');p.recover=0;
+    for(const {q,a,amount} of p.shoves)if(q.hp){
+      const origin={x:q.x,y:q.y};
+      shift(q,a,amount,true);
+      if((origin.x!==q.x||origin.y!==q.y)&&(amount<0||amount>1))
+        note(p,amount<0?'S03':'S02',q,0,origin);
+    }
     p.shoves.length=0;
   }
 }

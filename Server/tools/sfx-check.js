@@ -106,7 +106,7 @@ async function checkPlum(wall, phone) {
     return decodeFrame(encodeFrame(view,self,RULES),RULES,view,{1:'매화',2:'소림'});
   });
   for (const [page,views] of [[wall,states],[phone,mobile]]) {
-    const cuts = await page.evaluate(async ({views,offset})=>{
+    const sounds = await page.evaluate(async views=>{
       ws.onmessage = null;
       sound.reset();
       frame = null;
@@ -117,8 +117,14 @@ async function checkPlum(wall, phone) {
         update(state);
         update(state); // duplicate delivery must be silent
       }
-      return audioStats.starts.slice(first).filter(s=>s.offset===offset).map(s=>[s.tick,s.strong]);
-    },{views,offset:manifest.shared.clips.sword[0]});
+      return audioStats.starts.slice(first);
+    },views);
+    const {sword,hit,heavy} = manifest.shared.clips;
+    const cuts = sounds.filter(s=>s.offset===sword[0]).map(s=>[s.tick,s.strong]);
+    if (page === phone) {
+      const contacts = sounds.filter(s=>s.offset===hit[0] || s.offset===heavy[0]);
+      assert.deepEqual(contacts.map(s=>[s.tick,s.offset===heavy[0]]),[[1,false],[3,true],[5,false]]);
+    }
     console.log(page===wall?'Display cuts':'Phone cuts',cuts);
     assert.deepEqual(cuts,[[1,false],[3,true],[5,false]]);
   }

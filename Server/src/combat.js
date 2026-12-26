@@ -1,5 +1,6 @@
 // Server owns targeting and timing. The clients only draw the resolved pose and hits.
 import * as fx from './effects.js';
+import {strike} from './feedback.js';
 import { constrain } from './arena.js';
 
 const unit = 36;
@@ -155,7 +156,7 @@ export function resolveAttack(p,alive,tick,attacks,pushes,threshold) {
     if(p.mode!=='attack')return;
     if(p.cards?.includes('H03') && p.lastMove===tick)for(const v of alive){
       if(v!==p&&distance2(p,v)<=18**2&&!(p.marks.get(v)>tick)){
-        p.marks.set(v,tick+12);attacks.push([p,v,3]);
+        p.marks.set(v,tick+12);strike(attacks,p,v,3,'H03');
       }
     }
     if(p.punch)return tick>=p.punch.due?fx.punch(p,alive,attacks):undefined;

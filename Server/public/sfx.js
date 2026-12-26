@@ -2,6 +2,7 @@
 globalThis.createSfx = function createSfx({wall}) {
   const limit = wall ? 8 : 5;
   const levels = wall ? [0,.20,.32,.43,.58,.66] : [0,.36,.50,.50,.64,.70];
+  const flurries = new Map();
   const active = new Map(), clips = new Map(), last = new Map();
   let ctx, output, loading, enabled = false, version = 0;
 
@@ -20,6 +21,14 @@ globalThis.createSfx = function createSfx({wall}) {
         clips.set(key, {buffer, start:start/1000, duration:duration/1000, priority});
       }
     }));
+    // Reuse the full faded clips. Quicker, quieter outgoing hits stay distinct
+    // from damage received without a second download or a hard audio cut.
+    clips.set('land', {...clips.get('hit'), rate:1.45, trim:.50});
+    clips.set('landHeavy', {...clips.get('heavy'), rate:1.35, trim:.55});
+    clips.set('venomHit', {...clips.get('heavy'), rate:1.12, trim:.50});
+    clips.set('parry', {...clips.get('guard'), rate:1.33, trim:.85});
+    // SU1 ends with a pose. Don't duck real impacts for the closing drum.
+    clips.set('finish', {...clips.get('finish'), rate:1, trim:.38, priority:2});
   }
 
   async function enable() {
@@ -49,7 +58,21 @@ globalThis.createSfx = function createSfx({wall}) {
 
   function stop(source) {
     active.delete(source);
+    flurries.delete(source);
     source.stop();
+  }
+
+  // HU2 may stop early when the target hides or leaves its reach.
+  // On the wall the clip represents all casters currently using the skill.
+  function syncFlurries(cues, self) {
+    if (!flurries.size || cues?.some(c=>c.kind==='HU2' && (wall || c.owner===self))) return;
+    const now=ctx.currentTime;
+    for (const [source,volume] of flurries) {
+      volume.setValueAtTime(volume.value, now);
+      volume.linearRampToValueAtTime(0, now+.025);
+      source.stop(now+.025);
+    }
+    flurries.clear();
   }
 
   function reset() {
@@ -69,14 +92,18 @@ globalThis.createSfx = function createSfx({wall}) {
     if (!clip) return;
     const {buffer, start, duration, priority} = clip;
     const now = ctx.currentTime;
-    const repeat = priority === 4 ? .28 : priority < 3 ? .10 : .065;
-    // Sword cuts are already gated by server ticks. Network jitter can put two
-    // distinct cuts less than 100 ms apart on the audio clock.
-    if (key !== 'sword' && now - (last.get(key) ?? -Infinity) < repeat) return;
+    const repeat = priority === 4 || key === 'finish' ? .28 : priority < 3 ? .10 : .065;
+    // Confirmed cuts and their impacts are gated by server ticks. Network
+    // jitter can put distinct cuts less than 100 ms apart on the audio clock.
+    if (!['sword','fist','land','landHeavy','venomHit'].includes(key) &&
+        now - (last.get(key) ?? -Infinity) < repeat) return;
 
     // When the arena is full, yield the oldest low-priority sound first.
     if (active.size >= limit) {
-      let lowest = priority, victim;
+      // A confirmed phone swing can replace an old footstep or weapon tail
+      // at the same rank. Don't drop H02's third cut when five voices overlap.
+      const swing = !wall && (key === 'sword' || key === 'fist');
+      let lowest = swing ? 2 : priority, victim;
       for (const [source, rank] of active) {
         if (rank < lowest) { lowest = rank; victim = source; }
       }
@@ -87,12 +114,14 @@ globalThis.createSfx = function createSfx({wall}) {
     const gain = ctx.createGain();
     source.buffer = buffer;
     // Variation is reserved for repeated movement and impacts, never timed skill cues.
-    if (priority <= 2) source.playbackRate.value = .955 + Math.random() * .09;
+    if (priority <= 2) source.playbackRate.value = clip.rate ?? (.955 + Math.random() * .09);
     const accent = wall && priority < 3 && [...active.values()].some(rank => rank >= 4);
     const trim = key === 'step' ? .52 : wall && ['heal','warn','down'].includes(key) ? .66 : 1;
-    gain.gain.value = levels[priority] * trim * (accent ? .48 : 1);
+    gain.gain.value = levels[priority] * (clip.trim ?? trim) * (accent ? .48 : 1);
     source.connect(gain).connect(output);
+    if (key==='HU2') flurries.set(source,gain.gain);
     source.onended = () => {
+      flurries.delete(source);
       active.delete(source);
       source.disconnect();
       gain.disconnect();
@@ -102,5 +131,5 @@ globalThis.createSfx = function createSfx({wall}) {
     last.set(key, now);
   }
 
-  return {enable, play, reset, mute};
+  return {enable, play, reset, mute, syncFlurries};
 };

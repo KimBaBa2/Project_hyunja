@@ -6,6 +6,7 @@ const names = {attack:'공격', guard:'수비', evade:'회피'};
 const colors = {attack:'#ff9776', guard:'#59e3ba', evade:'#95c7ff'};
 const canvas = $('map');
 const ctx = canvas.getContext('2d');
+const feedback = createBattleFeedback(ctx,wall);
 const characters = new Image();
 const lighting = new ArenaLighting(characters);
 const background = new Image();
@@ -101,7 +102,10 @@ function setupSound() {
   }
   function update(state) {
     if (!wall && document.hidden) return;
-    try { events?.update(state,wall,me); } catch { mute(); }
+    try {
+      audio.syncFlurries(state.cues,state.selfId??me);
+      events?.update(state,wall,me);
+    } catch { mute(); }
   }
 
   showSetting(enabled);
@@ -477,6 +481,7 @@ const damageHits = [
 const inkSlashes = new Map();
 const inkFrames = 73;
 function resetEffects() {
+  feedback.reset();
   inkSlashes.clear();
   lighting.reset();
   slashes.length = 0;
@@ -494,7 +499,16 @@ function updateEffects(state, now) {
     return;
   }
   if (state.tick === frame.tick || frame.phase !== 'battle') return;
+  feedback.collect(state,frame,now,rules.tickMs);
   const before = new Map(frame.players.map(p=>[p.id,p]));
+  // Do not let a simultaneous heal erase impact strength. Two broadcast
+  // ticks may contain very different hits on the same fighter.
+  const losses = new Map();
+  for(const h of state.hits){
+    if(h.tick<=frame.tick||h.tick<state.tick-1||!h.damage)continue;
+    const key=h.to*2+(h.tick===state.tick?1:0);
+    losses.set(key,(losses.get(key)||0)+h.damage);
+  }
   const players = new Map(state.players.map(p=>[p.id,p]));
   for (const p of frame.players) {
     if (!players.has(p.id)) {
@@ -533,28 +547,35 @@ function updateEffects(state, now) {
     if (!first) continue;
     attacks.delete(p.id);
     const second = older && current;
-    const damage = prev.hp - p.hp;
-    const tier = damageHits[damage<=6 ? 0 : damage<=15 ? 1 : damage<=29 ? 2 : 3];
+    // The last-three phone log can undercount a simultaneous volley.
+    const a=losses.get(p.id*2+(older?0:1))||0;
+    const b=second===2?(losses.get(p.id*2+1)||0):0;
+    const damage=first===2?Math.max(a,prev.hp-p.hp-b):0;
+    const nextDamage=second===2?Math.max(b,prev.hp-p.hp-damage):0;
+    const tier=damageTier(damage), nextTier=damageTier(nextDamage);
     const origin = glide.get(p.id);
     if (origin) origin.hold = first===1 ? shieldHit.stop : tier.stop;
     const own = !wall && !state.watching && state.selfId === p.id;
     const last = now + (second ? rules.tickMs : 0);
     const dir = first===2 && recoil(p,state.tick-(older?1:0),state.hits,players);
     const nextDir = second===2 && recoil(p,state.tick,state.hits,players);
-    impacts.set(p.id,{start:now,last,first,second,own,tier,dir,nextDir,pose:prev.walkFrame});
+    impacts.set(p.id,{start:now,last,first,second,own,tier,nextTier,dir,nextDir,pose:prev.walkFrame});
     if (own && (first === 2 || second === 2)) {
-      shake = {start:first === 2 ? now : last, strength:shakeStrength(damage)};
+      shake = {start:first === 2 ? now : last, strength:shakeStrength(Math.max(damage,nextDamage,prev.hp-p.hp))};
     }
   }
 }
 
-// Scale around the feet, never the UI or collision bounds. Each impulse starts
-// from the original dimensions so rapid hits cannot multiply the deformation.
+function damageTier(damage) {
+  return damageHits[damage<=6 ? 0 : damage<=15 ? 1 : damage<=29 ? 2 : 3];
+}
+
+// Scale around the feet. Repeated hits always use the original dimensions.
 function impactPose(hit,now) {
   const follow = hit.second && now >= hit.last;
   const age = now - (follow ? hit.last : hit.start);
   const kind = follow ? hit.second : hit.first;
-  const {stop,squash} = kind===1 ? shieldHit : hit.tier;
+  const {stop,squash} = kind===1 ? shieldHit : follow ? hit.nextTier : hit.tier;
   const power = squash*(hit.own ? 1 : .5);
   const rising = age < reboundMs;
   const t = rising ? age/reboundMs : (age-reboundMs)/(impactMs-reboundMs);
@@ -691,7 +712,7 @@ function drawSkills(positions,ox,oy,scale,r,crowded,now) {
         break;
       case 'SU1Finish':
         flurries.set(c.owner,c);
-        if (t < .7) skillFrame(skills.fist,90+Math.floor(t*30),x,y,240*scale,.25,.5,c.angle,alpha);
+        if (t < .7) skillFrame(skills.fist,90+Math.floor(t*30),x,y,160*scale,.25,.5,c.angle,alpha*.48);
         break;
       case 'SU2':
       case 'TU2':
@@ -1227,7 +1248,9 @@ function draw() {
     if (!p.hp || (p.aim < 0 && !p.spraying)) continue;
     const option = p.reach?p:augments.get(p.augment);
     if (!option) continue;
-    const {x,y} = positions.get(p.id);
+    const trail=p.spraying&&feedback.origins.get(p.id);
+    const origin=trail&&now<trail.until?trail:null;
+    const {x,y}=origin?{x:ox+origin.x*scale,y:oy+origin.y*scale}:positions.get(p.id);
     ctx.save();
     ctx.translate(x,y);
     if (p.aim >= 0) {
@@ -1239,7 +1262,7 @@ function draw() {
     } else {
       const age = tick-(lighting.sprays.get(p.id) ?? tick);
       if (frame.phase === 'battle' && p.spraying) {
-        const at = world.get(p.id);
+        const at = origin||world.get(p.id);
         lighting.add(mint,at.x,at.y,option.reach,1-age/4);
       }
       ctx.beginPath();
@@ -1257,7 +1280,7 @@ function draw() {
     ctx.beginPath();
     ctx.arc(w/2, h/2, reach * scale, 0, 2*Math.PI);
     ctx.setLineDash([4,5]);
-    ctx.strokeStyle = '#476783'; ctx.stroke();
+    ctx.strokeStyle = self.augment==='hwasan'&&reach>72 ? '#aa496e' : '#476783'; ctx.stroke();
     ctx.setLineDash([]);
   }
   drawDust(ox, oy, scale, r);
@@ -1371,6 +1394,7 @@ function draw() {
       }
     }
   }
+  feedback.world(now,positions,markers,ox,oy,scale,r,self,dense);
   for (const {text,font,color,half,cx,cy,primary,x,y} of labels.reverse()) {
     if (!crowded && Math.abs(cx-x) > r) {
       const a = Math.atan2(cy-y,cx-x);
@@ -1409,6 +1433,7 @@ function draw() {
       ctx.fillText((rocks ? '바위 낙하 ' + count + '곳' : '무기 발사 ' + count + '개') + '  ·  ' + secs + '초',w/2,top+18);
     }
   }
+  if (!warning&&!(self?.stunUntil>frame.tick))feedback.status(frame,self,now,w,positions,markers,r);
   if (warning || self?.stunUntil>frame.tick) {
     const stun = self.stunUntil>frame.tick;
     const title = stun ? '기절' : warning.kind==='rock' ? '바위 낙하' : hazardName[warning.kind]+' 발사';
@@ -1423,7 +1448,7 @@ function draw() {
   const moving = frame.players.some(p => world.get(p.id).x !== p.x || world.get(p.id).y !== p.y);
   const effects = (inkSlashes.size || frame.hazards.length || frame.cues?.length || frame.walls?.length) &&
     now-tickArrived < (frame.phase==='finished' ? 2000 : 150);
-  if ((moving || posing || dust.length || swingWarning || effects || slashes.length || impacts.size || shake || lighting.lights.length) && !animation) {
+  if ((moving || posing || feedback.active || dust.length || swingWarning || effects || slashes.length || impacts.size || shake || lighting.lights.length) && !animation) {
     animation = requestAnimationFrame(() => {
       animation = 0;
       draw();

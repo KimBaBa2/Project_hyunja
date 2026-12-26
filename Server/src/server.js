@@ -39,6 +39,7 @@ const pages = new Map([
   ['/app.js', ['app.js', 'text/javascript']],
   ['/lighting.js', ['lighting.js', 'text/javascript']],
   ['/frame.js', ['frame.js', 'text/javascript']],
+  ['/feedback.js', ['feedback.js', 'text/javascript']],
   ['/style.css', ['style.css', 'text/css']]
 ].map(([route, [file, mime]]) => {
   const body = readFileSync(new URL('../public/' + file, import.meta.url));
@@ -245,7 +246,7 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
   // Everything else is resent only when it differs.
   function sendView(ws, state) {
     if (ws.readyState !== WebSocket.OPEN) return;
-    const {tick, alive, players, hits, swings, cues, walls, images, targetNames, ...rest} = room.view(state, ws.member);
+    const {tick, alive, players, hits, swings, cues, walls, images, feedback, gauge, targetNames, ...rest} = room.view(state, ws.member);
     if (room.started && !ws.named) {
       ws.named = true;
       send(ws, {type:'names', names:Object.fromEntries(state.players.map(p => [p.id, p.nickname]))});
@@ -255,7 +256,7 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
     ws.info = info;
     const self = {id:rest.selfId, seq:ws.member.player?.seq ?? 0, kills:ws.member.player?.kills ?? 0,
       stealthReady:ws.member.player?.stealthReady};
-    ws.send(globalThis.battleFrame.encodeFrame({tick, alive, players, hits, swings, cues, walls, images}, self, RULES));
+    ws.send(globalThis.battleFrame.encodeFrame({tick, alive, players, hits, swings, cues, walls, images, feedback, gauge}, self, RULES));
   }
 
   function broadcast() {
