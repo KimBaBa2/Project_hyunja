@@ -2,7 +2,7 @@
 
 // Values are relative to the displayed 32 px cell, not the camera zoom.
 const daylight = {
-  shade: 0.17, contact: 0.33, cast: 0.19, length: 0.12, reflection: 0.62,
+  shade: 0.17, contact: 0.62, cast: 0.34, length: 3, reflection: 0.62,
   colours: [[255,135,61], [255,207,88], [95,229,187]]
 };
 const fire = 0, gold = 1, mint = 2;
@@ -22,23 +22,21 @@ function surface(width, height) {
 }
 
 function footShadow() {
-  const canvas = surface(96, 32);
+  // Sample pixel centres like ArenaSage's Footprint pass. The two tones never stack.
+  // Leave transparent rows around the silhouette for fractional canvas scales.
+  const canvas = surface(cell, 12);
   const ctx = canvas.getContext('2d');
-  function ellipse(x, y, rx, ry, alpha) {
-    ctx.save();
-    ctx.translate(x, y);
-    ctx.scale(rx, ry);
-    const ramp = ctx.createRadialGradient(0,0,0,0,0,1);
-    ramp.addColorStop(0, '#283951');
-    ramp.addColorStop(0.45, '#344660c0');
-    ramp.addColorStop(1, '#34466000');
-    ctx.globalAlpha = alpha;
-    ctx.fillStyle = ramp;
-    ctx.fillRect(-1,-1,2,2);
-    ctx.restore();
+  ctx.fillStyle = '#211b2b';
+  for (let y = 0; y < canvas.height; y++) {
+    for (let x = 0; x < canvas.width; x++) {
+      const dx = x + 0.5 - 17, dy = y + 0.5 - 6;
+      const heel = (dx/7)**2 + (dy/2)**2;
+      const cast = ((dx-daylight.length)/11)**2 + ((dy-1)/3)**2;
+      if (heel > 1 && cast > 1) continue;
+      ctx.globalAlpha = heel <= 1 ? daylight.contact : daylight.cast;
+      ctx.fillRect(x,y,1,1);
+    }
   }
-  ellipse(48 + 96*daylight.length, 18, 31, 8, daylight.cast);
-  ellipse(48, 16, 24, 6, daylight.contact);
   return canvas;
 }
 
@@ -143,10 +141,13 @@ class ArenaLighting {
 
   ground(ctx, players, positions, r) {
     ctx.save();
+    ctx.imageSmoothingEnabled = false;
+    const size = Math.round(2*r), pixel = size/cell;
     for (const p of players) {
       const {x,y} = positions.get(p.id);
       ctx.globalAlpha = (p.hidden ?? (p.mode === 'evade')) ? 0.45 : 1;
-      ctx.drawImage(this.shadow, x-r+r/16, y+r*(0.875-1/3), r*2, r*2/3);
+      // Use the same rounded origin as the body. The feet sit at row 30.
+      ctx.drawImage(this.shadow, Math.round(x-r), Math.round(y-r) + 24*pixel, size, this.shadow.height*pixel);
     }
     ctx.restore();
   }
