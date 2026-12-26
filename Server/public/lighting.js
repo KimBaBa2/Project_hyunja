@@ -6,7 +6,7 @@ const daylight = {
   colours: [[255,135,61], [255,207,88], [95,229,187]]
 };
 const fire = 0, gold = 1, mint = 2;
-const directions = 8, levels = 6, columns = 5, cell = 32, strip = 6 * cell;
+const directions = 8, levels = 6, columns = 5, cell = 34, strip = 6 * cell;
 const tau = Math.PI * 2;
 // Compact phone snapshots carry a cue's start but omit its end. Use the
 // server's durations in ticks, and always respect an earlier removal.
@@ -41,12 +41,12 @@ function footShadow() {
   return canvas;
 }
 
-// Composite the approved body and optional hair once. Quantized light directions
+// Each baked row includes a 1px border. Quantized light directions
 // and strengths keep each fighter to one draw, including while translucent.
-function lightSheet(layers) {
+function lightSheet(characters, row) {
   const variants = 1 + daylight.colours.length * directions * levels;
   const source = surface(strip,cell).getContext('2d',{willReadFrequently:true});
-  for (const image of layers) source.drawImage(image,0,0);
+  source.drawImage(characters,0,row*cell,strip,cell,0,0,strip,cell);
   const pixels = source.getImageData(0,0,strip,cell).data;
   const canvas = surface(columns * strip, Math.ceil(variants/columns) * cell);
   const ctx = canvas.getContext('2d');
@@ -56,7 +56,7 @@ function lightSheet(layers) {
   for (let i = 0; i < pixels.length; i += 4) {
     if (!pixels[i+3]) continue;
     const x = (i/4) % strip, y = Math.floor(i/4/strip);
-    const nx = (x % cell - 16.5)/9, ny = (y - 16)/13;
+    const nx = (x % cell - 17.5)/9, ny = (y - 17)/13;
     // Upper left skylight, slightly cooler on the shaded side. Keep the eyes black.
     const shade = Math.max(0, Math.min(1, 0.39 + nx*0.48 + ny*0.4)) * daylight.shade;
     const r = pixels[i]   * (1.03 - shade*1.30);
@@ -90,7 +90,8 @@ function lightSheet(layers) {
 }
 
 class ArenaLighting {
-  constructor() {
+  constructor(characters) {
+    this.characters = characters;
     this.shadow = footShadow();
     this.sheets = new Map();
     this.frames = new Set();
@@ -204,25 +205,25 @@ class ArenaLighting {
 
   // Do this in the lobby when possible. A late join can draw immediately
   // through the same cache, even before the browser runs its idle callbacks.
-  warm(layers) {
-    if (this.sheets.has(layers)) return;
-    const build = () => this.sheet(layers);
+  warm(row) {
+    if (this.sheets.has(row)) return;
+    const build = () => this.sheet(row);
     if (window.requestIdleCallback) window.requestIdleCallback(build,{timeout:1200});
     else setTimeout(build,0);
   }
 
-  sheet(layers) {
-    let sheet = this.sheets.get(layers);
+  sheet(row) {
+    let sheet = this.sheets.get(row);
     if (!sheet) {
-      sheet = lightSheet(layers);
-      this.sheets.set(layers,sheet);
+      sheet = lightSheet(this.characters,row);
+      this.sheets.set(row,sheet);
       this.frames.add(sheet);
     }
     return sheet;
   }
 
-  sprite(ctx,layers,pose,at,x,y,size,hit) {
-    const sheet = this.sheet(layers);
+  sprite(ctx,row,pose,at,x,y,size,hit) {
+    const sheet = this.sheet(row);
     let strength = 0, best;
     if (!hit) for (const light of this.lights) {
       const dx = light.x - at.x, dy = light.y - at.y;
@@ -236,6 +237,8 @@ class ArenaLighting {
       const d = (directions+Math.round(angle*directions/tau))%directions;
       n = (best.colour*directions+d)*levels+level;
     }
-    ctx.drawImage(sheet,(n%columns)*strip+pose*cell,Math.floor(n/columns)*cell,cell,cell,x,y,size,size);
+    const pad = size / 32;
+    ctx.drawImage(sheet,(n%columns)*strip+pose*cell,Math.floor(n/columns)*cell,cell,cell,
+      x-pad,y-pad,size+2*pad,size+2*pad);
   }
 }
