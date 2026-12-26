@@ -83,12 +83,17 @@ try {
   await a.locator('[data-mode=guard]').tap();
   await see(a,'current','수비');
   await see(b,'current','공격');
-  for (const page of [wall,a,b]) await see(page,'hit','−2');
+  // Hit history spans three seconds and may include attacks before guard was confirmed.
+  const guardTick = await a.evaluate(()=>frame.tick);
+  for (const page of [wall,a,b]) {
+    await page.waitForFunction(t=>frame.hits.some(h=>h.tick>t && h.from===2 && h.to===1 && h.damage===2),guardTick);
+  }
   await b.locator('[data-mode=guard]').tap();
   await see(b,'current','수비');
   await Promise.all([wall,a,b].map(async p=>{
     await p.waitForFunction(()=>frame.players.every(p=>p.mode==='guard'));
-    assert.ok(await p.evaluate(()=>frame.hits.every(h=>h.from===2 && h.to===1)));
+    const hits = await p.evaluate(t=>frame.hits.filter(h=>h.tick>t),guardTick);
+    assert.ok(hits.length && hits.every(h=>h.from===2 && h.to===1));
     await p.waitForFunction(()=>!slashes.length && frame.hits.length>0);
   }));
   const health = await a.locator('#hp').textContent();

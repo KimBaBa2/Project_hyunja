@@ -47,7 +47,7 @@ button small { display:block; font-size:12px; font-weight:600; opacity:.8; margi
 #focusAugment { flex:none; margin-right:auto; font-size:13px; color:var(--amber); font-weight:bold }
 #picker { width:min(360px,92vw); max-height:94dvh; padding:22px; border:1px solid #45617c;
   border-radius:20px; color:var(--ink); background:#101f36; text-align:left }
-#picker::backdrop { background:#060e1dcc }
+#picker::backdrop, #credits::backdrop { background:#060e1dcc }
 #picker h2 { font-size:23px; letter-spacing:-.05em }
 #pickerTime { color:var(--amber); font-size:20px }
 #pickProgress { display:block; width:100%; height:5px; accent-color:var(--amber); margin:6px 0 16px }
@@ -171,6 +171,35 @@ dd { font-weight:700; font-size:18px; margin:2px 0 0 }
 .counting .lobby-title h2, .counting .eyebrow { color:var(--amber) }
 .lobby-total { flex-wrap:wrap; color:var(--dim); font-size:14px; font-weight:600 }
 #joined { color:var(--sea) }
+#openCredits { padding:9px 17px; font-size:14px; border-radius:12px;
+  color:var(--sea); background:#143441; border-color:#38716f }
+#credits { --gap:22px; width:min(360px,92vw); max-height:calc(100dvh - 24px);
+  padding:calc(var(--gap) + 4px) 22px; overflow-y:auto; text-align:center;
+  border:1px solid #45617c; border-radius:20px; color:var(--ink);
+  background:linear-gradient(160deg,#193450,#101f36 60%) }
+.wall #credits { inset:0; width:min(490px,94%); max-height:calc(100% - 24px);
+  box-shadow:0 0 0 100vmax #060e1dcc }
+.wall #lobby:has(#credits[open]) #openCredits { visibility:hidden }
+#credits h2 { display:flex; align-items:center; gap:16px; color:var(--sea); font-size:22px; letter-spacing:.14em }
+#credits h2::before, #credits h2::after { content:""; height:1px; background:#38716f; flex:1 }
+#credits h3 { color:var(--amber); font-size:14px; margin:var(--gap) 0 3px }
+#credits p { margin:0; font-size:20px; font-weight:700; word-spacing:.55em; word-break:keep-all }
+#credits span { display:inline-block }
+.wall #credits p { font-size:clamp(20px,2vw,26px) }
+#credits button { width:100%; padding:11px; margin-top:var(--gap); font-size:16px;
+  border-color:var(--sea); color:#0b192d; background:var(--sea) }
+#openCredits:is(:hover,:focus-visible), #credits button:is(:hover,:focus-visible) { border-color:var(--ink) }
+@media (max-width:480px) {
+  #credits span { display:block }
+}
+@media (max-height:510px) {
+  #credits { --gap:7px }
+  #credits p { font-size:17px }
+}
+@media (max-width:760px), (max-height:610px) {
+  .wall #credits { --gap:5px }
+  .wall #credits p { font-size:16px }
+}
 .wall #lobby { position:absolute; inset:0; z-index:2; padding:clamp(18px,3vw,52px);
   background:radial-gradient(ellipse at 80% -40%, #214466, #101f36 72%) }
 .wall .lobby-total { border-bottom:1px solid var(--edge); padding-bottom:12px; font-size:clamp(15px,1.3vw,20px) }

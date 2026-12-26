@@ -124,6 +124,22 @@ for (const button of buttons) {
   });
 }
 
+const credits = $('credits');
+credits.innerHTML = `
+  <h2 lang="en">CREDIT</h2>
+  <h3>기획</h3>
+  <p>김효장 이수성</p>
+  <h3>프로그래밍</h3>
+  <p>박민영</p>
+  <h3>아트</h3>
+  <p><span>오지현 백하은</span> <span>박진우 신수현</span></p>
+  <form method="dialog"><button>닫기</button></form>`;
+$('openCredits').addEventListener('click', () => {
+  // Keep the host's QR code and start button available beside the roster.
+  if (wall) credits.show();
+  else credits.showModal();
+});
+
 if (wall) {
   $('fill').addEventListener('click', () => {
     if (frame?.canJoin && ws.readyState === WebSocket.OPEN) {
@@ -477,6 +493,7 @@ function saveProfile() {
 function showLobby(state) {
   const counting = state.phase === 'countdown';
   $('lobby').classList.toggle('counting', counting);
+  $('openCredits').hidden = counting;
   label('joined', '참가 확정 ' + state.count + '명' + (state.bots ? ' · 봇 ' + state.bots + '명 포함' : ''));
   label('editing', '입력 중 ' + state.entering + '명');
   label('countdown', counting ? '문파 선택 ' + state.remaining + '초 전' :
@@ -577,6 +594,7 @@ function update(state) {
   arrived = performance.now();
   frame = state;
   const lobby = state.phase === 'waiting' || state.phase === 'countdown';
+  if (credits.open && state.phase !== 'waiting') credits.close();
   $('lobby').hidden = !lobby;
   if (wall) {
     showWall(state);
