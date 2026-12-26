@@ -315,7 +315,11 @@ namespace Hyunja
             {
                 var h = state.hits[state.hits.Length-1-i];
                 string source = h.from == 0 ? "구역" : h.from.ToString();
-                Label(1098, 708 + i*37, 290, $"#{h.id}   {source} → {h.to}   −{h.damage}   체력 {h.hp}", 16, Color.white);
+                int row = 708 + i*37;
+                Label(1098, row, 62, $"#{h.id}", 15, Color.white);
+                Label(1160, row, 94, $"{source} → {h.to}", 15, Color.white);
+                Label(1254, row, 46, $"−{h.damage}", 15, Color.white, TextAnchor.MiddleRight);
+                Label(1300, row, 76, $"체력 {h.hp}", 15, Color.white, TextAnchor.MiddleRight);
             }
         }
     }
