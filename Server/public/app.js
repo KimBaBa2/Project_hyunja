@@ -10,22 +10,33 @@ const lighting = new ArenaLighting();
 const background = new Image();
 background.onload = draw;
 background.src = '/BG.webp';
-const sage = new Image();
-sage.onload = () => {
-  lighting.warm(sage);
-  draw();
-};
-sage.src = '/sage.png';
-const sorim = new Image(), hair2 = new Image();
-sorim.onload = hair2.onload = () => {
-  if (sorim.complete && sorim.naturalWidth) {
-    lighting.warm(sorim);
-    if (hair2.complete && hair2.naturalWidth) lighting.warm(sorim,hair2);
+const loaded = image => image.complete && image.naturalWidth > 0;
+function sheet(name) {
+  const image = new Image();
+  image.onload = () => {
+    for (const layers of outfits)
+      if (layers.includes(image) && layers.every(loaded)) lighting.warm(layers);
+    draw();
+  };
+  image.src = '/' + name + '.png';
+  return image;
+}
+const sage = sheet('sage');
+const sorim = sheet('Abata_run_sorim_1');
+const sorimHair = sheet('Hair_run_sorim_2_2');
+const hwasan = sheet('Abata_run_hwassan_2');
+// Back to front, shared by the picker and battlefield.
+const appearances = {
+  shaolin: {0:[sorim], 2:[sorim, sorimHair]},
+  hwasan: {
+    0:[hwasan],
+    1:[sheet('Hair_run_hwassan_1_1'), hwasan],
+    2:[hwasan, sheet('Hair_run_hwassan_2_3')],
+    3:[sheet('Hair_run_hwassan_3_1'), hwasan]
   }
-  draw();
 };
-sorim.src = '/Abata_run_sorim_1.png';
-hair2.src = '/Hair_run_sorim_2_2.png';
+const basicAppearance = [sage];
+const outfits = [basicAppearance, ...Object.values(appearances).flatMap(Object.values)];
 
 if (!wall) {
   for (const option of document.querySelectorAll('[data-hair]')) {
@@ -733,13 +744,15 @@ function draw() {
     }
     ctx.save();
     if (!impact && (p.hidden??(p.mode === 'evade'))) ctx.globalAlpha = 0.45;
-    const body = p.augment === 'shaolin' && sorim.complete && sorim.naturalWidth ? sorim : sage;
-    if (body.complete && body.naturalWidth) {
+    const styles = appearances[p.augment];
+    const selected = styles?.[p.hair] ?? styles?.[0] ?? basicAppearance;
+    const layers = selected.every(loaded) ? selected :
+      styles && loaded(styles[0][0]) ? styles[0] : basicAppearance;
+    if (loaded(layers[0])) {
       ctx.imageSmoothingEnabled = false;
       const size = Math.round(r * 2);
       if (impact) ctx.filter = 'brightness(3) saturate(0.4)';
-      const hair = body === sorim && p.hair === 2 && hair2.complete && hair2.naturalWidth ? hair2 : null;
-      lighting.sprite(ctx, body, hair, impact?.pose ?? p.walkFrame ?? 0, world.get(p.id),
+      lighting.sprite(ctx, layers, impact?.pose ?? p.walkFrame ?? 0, world.get(p.id),
         Math.round(x-r), Math.round(y-r), size, impact);
       if (impact) ctx.filter = 'none';
     } else {
@@ -1068,14 +1081,24 @@ function update(state) {
     } else {
       if (custom) {
         enable(false);
-        const editable = focus?.augment === 'shaolin';
+        const editable = appearances[focus?.augment];
         document.querySelector('.controls').hidden = true;
         $('appearance').hidden = false;
         $('hairOptions').hidden = !editable;
-        label('appearanceTitle', editable ? '소림 · 머리 선택' : '전투 시작 대기');
+        label('appearanceTitle', editable ? (focus.augment === 'hwasan' ? '화산파' : '소림') + ' · 머리 선택' : '전투 시작 대기');
         label('appearanceTime', state.remaining+'초');
         label('appearanceHint', editable ? '시간이 끝나면 선택한 모습으로 전투를 시작합니다.' : '현재 문파의 외형은 그대로 유지됩니다.');
-        for (const option of $('hairOptions').children)
+        const options = $('hairOptions');
+        if (editable && options.dataset.sect !== focus.augment) {
+          options.dataset.sect = focus.augment;
+          for (const option of options.children) {
+            const layers = editable[option.dataset.hair];
+            option.hidden = !layers;
+            if (layers) option.firstElementChild.style.backgroundImage =
+              [...layers].reverse().map(layer => 'url("' + layer.src + '")').join(',');
+          }
+        }
+        for (const option of options.children)
           option.setAttribute('aria-pressed', String(Number(option.dataset.hair) === focus?.hair));
         draw();
         return;

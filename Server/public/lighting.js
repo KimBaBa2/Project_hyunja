@@ -43,11 +43,10 @@ function footShadow() {
 
 // Composite the approved body and optional hair once. Quantized light directions
 // and strengths keep each fighter to one draw, including while translucent.
-function lightSheet(body, hair) {
+function lightSheet(layers) {
   const variants = 1 + daylight.colours.length * directions * levels;
   const source = surface(strip,cell).getContext('2d',{willReadFrequently:true});
-  source.drawImage(body,0,0);
-  if (hair) source.drawImage(hair,0,0);
+  for (const image of layers) source.drawImage(image,0,0);
   const pixels = source.getImageData(0,0,strip,cell).data;
   const canvas = surface(columns * strip, Math.ceil(variants/columns) * cell);
   const ctx = canvas.getContext('2d');
@@ -205,26 +204,25 @@ class ArenaLighting {
 
   // Do this in the lobby when possible. A late join can draw immediately
   // through the same cache, even before the browser runs its idle callbacks.
-  warm(body,hair) {
-    if (this.sheets.has(hair || body)) return;
-    const build = () => this.sheet(body,hair);
+  warm(layers) {
+    if (this.sheets.has(layers)) return;
+    const build = () => this.sheet(layers);
     if (window.requestIdleCallback) window.requestIdleCallback(build,{timeout:1200});
     else setTimeout(build,0);
   }
 
-  sheet(body,hair) {
-    const key = hair || body;
-    let sheet = this.sheets.get(key);
+  sheet(layers) {
+    let sheet = this.sheets.get(layers);
     if (!sheet) {
-      sheet = lightSheet(body,hair);
-      this.sheets.set(key,sheet);
+      sheet = lightSheet(layers);
+      this.sheets.set(layers,sheet);
       this.frames.add(sheet);
     }
     return sheet;
   }
 
-  sprite(ctx,body,hair,pose,at,x,y,size,hit) {
-    const sheet = this.sheet(body,hair);
+  sprite(ctx,layers,pose,at,x,y,size,hit) {
+    const sheet = this.sheet(layers);
     let strength = 0, best;
     if (!hit) for (const light of this.lights) {
       const dx = light.x - at.x, dy = light.y - at.y;

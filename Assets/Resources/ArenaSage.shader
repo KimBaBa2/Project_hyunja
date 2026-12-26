@@ -4,7 +4,7 @@ Shader "Hyunja/Arena Sage"
     {
         [PerRendererData] _MainTex("Body", 2D) = "white" {}
         _Hair("Hair", 2D) = "black" {}
-        _HasHair("Use hair", Float) = 0
+        _HairOrder("Hair behind (-1) or in front (1)", Float) = 0
         _Flash("Hit flash", Float) = 0
         _Sun("Key direction and depth", Vector) = (-0.65,0.76,0.32,0)
         _Bounce("Maximum reflected light", Range(0,1)) = 0.42
@@ -38,7 +38,7 @@ Shader "Hyunja/Arena Sage"
             TEXTURE2D(_Hair); SAMPLER(sampler_Hair);
             CBUFFER_START(UnityPerMaterial)
                 float4 _Sun;
-                float _HasHair, _Flash, _Bounce;
+                float _HairOrder, _Flash, _Bounce;
             CBUFFER_END
 
             Varyings Vert(Attributes v)
@@ -57,10 +57,11 @@ Shader "Hyunja/Arena Sage"
             {
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
                 half4 ink = SAMPLE_TEXTURE2D(_MainTex, sampler_MainTex, i.uv);
-                if (_HasHair > .5)
+                if (_HairOrder != 0)
                 {
                     half4 hair = SAMPLE_TEXTURE2D(_Hair, sampler_Hair, i.uv);
-                    ink.rgb = lerp(ink.rgb, hair.rgb, hair.a);
+                    ink.rgb = _HairOrder < 0 ? lerp(hair.rgb, ink.rgb, ink.a)
+                                             : lerp(ink.rgb, hair.rgb, hair.a);
                     ink.a += hair.a * (1 - ink.a);
                 }
                 clip(ink.a - .001);

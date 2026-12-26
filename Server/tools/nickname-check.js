@@ -92,12 +92,12 @@ try {
     assert.ok((await phone.textContent('#name')).includes('관전 중 · 현자'+id));
   }
   // Keep the runner at the edge so both phone cameras see the entire evade.
-  Object.assign(near,{x:840,y:300,mode:'guard',augment:'shaolin',hair:2});
+  Object.assign(near,{x:RULES.width-120,y:300,mode:'guard',augment:'shaolin',hair:2});
   // With cards equipped only Tang's evade enters stealth.
-  Object.assign(match.players[2],{x:900,y:300,mode:'guard',target:near,
+  Object.assign(match.players[2],{x:RULES.width-60,y:300,mode:'guard',target:near,
     augment:'tang',cards:['T01','T04','T07','T10','T14','TU1']});
   const pages = [runner,opponent,phone,wall];
-  await Promise.all(pages.map(p=>p.waitForFunction(()=>frame.players.some(p=>p.id===3 && p.x===900))));
+  await Promise.all(pages.map(p=>p.waitForFunction(x=>frame.players.some(p=>p.id===3 && p.x===x),RULES.width-60)));
   await runner.locator('[data-mode=evade]').tap();
   await Promise.all(pages.map(p=>checkEvade(p,true)));
   await Promise.all(pages.map(p=>checkEvade(p,false)));

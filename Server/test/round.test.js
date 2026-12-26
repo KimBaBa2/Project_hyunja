@@ -18,10 +18,10 @@ test('waiting freezes time and distant guards stay unharmed at the edges', () =>
   assert.equal(m.snapshot().phase,'waiting');
   m.join();
   const [a,b] = m.players;
-  Object.assign(a,{x:18,mode:'guard',online:false});
-  Object.assign(b,{x:942,mode:'guard'});
+  Object.assign(a,{x:150,mode:'guard',online:false});
+  Object.assign(b,{x:1320,mode:'guard'});
   step(m,120 * second);
-  assert.deepEqual([a.x,b.x,a.hp,b.hp],[18,942,RULES.maxHp,RULES.maxHp]);
+  assert.deepEqual([a.x,b.x,a.hp,b.hp],[150,1320,RULES.maxHp,RULES.maxHp]);
   assert.equal(m.snapshot().phase,'battle');
   assert.deepEqual(m.hits,[]);
 });
@@ -54,8 +54,8 @@ test('fighters trade attacks at the map edge and the final state freezes', () =>
   const m = new Match();
   const a = m.join(), b = m.join();
   for (const p of m.players) p.augment='hwasan';
-  Object.assign(a,{x:790, ready:0, hp:5});
-  Object.assign(b,{x:755, ready:0});
+  Object.assign(a,{x:1320, ready:0, hp:5});
+  Object.assign(b,{x:1285, ready:0});
   step(m,1+RULES.windup);
   assert.equal(a.hp,0);
   assert.equal(b.hp,294);
@@ -115,10 +115,10 @@ test('spectator can only see and follow a survivor and must reselect when that s
   const a=m.join(), b=m.join(), c=m.join(), d=m.join();
   for (const p of m.players) p.augment='hwasan';
   assert.equal(m.watch(a,watch(b.id)),false);
-  Object.assign(a,{x:20,hp:1});
+  Object.assign(a,{x:180,hp:1});
   Object.assign(b,{x:720});
-  Object.assign(c,{x:710,y:300});
-  Object.assign(d,{x:30,y:300,ready:0});
+  Object.assign(c,{x:710,y:b.y});
+  Object.assign(d,{x:190,y:a.y,ready:0});
   step(m,1+RULES.windup);
   assert.equal(m.canJoin,false);
   assert.equal(m.watch(a,watch(a.id)),false);

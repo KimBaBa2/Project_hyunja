@@ -22,8 +22,10 @@ namespace Hyunja
         readonly bool restoreLayer;
         readonly RenderTexture board, shadow;
         RenderTexture straight;
-        readonly Sprite[] sage, sorim;
-        readonly Material[] materials = new Material[4];
+        readonly Sprite[] sage, sorim, hwasan;
+        // One normal and one hit material per hair layer, including the plain body.
+        readonly Material[] materials = new Material[10];
+        float arenaScale;
         readonly List<SpriteRenderer> bodies = new();
         readonly List<(Rect bounds, bool hidden)> feet = new();
         readonly List<Light2D> lights = new();
@@ -58,19 +60,23 @@ namespace Hyunja
             return obj;
         }
 
-        public ArenaLighting(Transform owner, Texture2D original, Texture2D monk, Texture2D hair)
+        public ArenaLighting(Transform owner, Texture2D original, Texture2D monk, Texture2D monkHair,
+            Texture2D swordsman, Texture2D hair1, Texture2D hair2, Texture2D hair3)
         {
             root = new GameObject("Arena lighting");
             root.transform.SetParent(owner, false);
             sage = Frames(original);
             sorim = Frames(monk);
+            hwasan = Frames(swordsman);
+            var layers = new Texture2D[] { null, monkHair, hair1, hair2, hair3 };
             var shader = Resources.Load<Shader>("ArenaSage");
             for (int i = 0; i < materials.Length; i++)
             {
                 var m = materials[i] = new Material(shader);
-                m.SetTexture("_Hair", hair);
-                m.SetFloat("_HasHair", i & 1);
-                m.SetFloat("_Flash", i >> 1);
+                int layer = i / 2;
+                m.SetTexture("_Hair", layers[layer]);
+                m.SetFloat("_HairOrder", layer == 0 ? 0 : layer == 2 || layer == 4 ? -1 : 1);
+                m.SetFloat("_Flash", i & 1);
                 m.SetVector("_Sun", new Vector4(Key.x, Key.y, KeyShade, 0));
                 m.SetFloat("_Bounce", Reflection);
             }
@@ -112,6 +118,7 @@ namespace Hyunja
             foreach (var m in materials) Object.Destroy(m);
             foreach (var s in sage) Object.Destroy(s);
             foreach (var s in sorim) Object.Destroy(s);
+            foreach (var s in hwasan) Object.Destroy(s);
             Object.Destroy(shadow);
             Object.Destroy(board);
             if (straight) Object.Destroy(straight);
@@ -152,8 +159,9 @@ namespace Hyunja
             }
         }
 
-        public void Begin(bool updateBodies)
+        public void Begin(bool updateBodies, float scale)
         {
+            arenaScale = scale;
             camera.enabled = true;
             lightCount = 0;
             if (!updateBodies) return;
@@ -172,12 +180,15 @@ namespace Hyunja
             }
             var body = bodies[bodyCount++];
             bool monk = p.augment == "shaolin";
+            bool swordsman = p.augment == "hwasan";
             bool hidden = !hit && p.hidden;
             translucent |= hidden;
             feet[bodyCount - 1] = (new Rect(68 + center.x + radius/16f - 1.25f*radius,
                 215 + center.y + (.875f-.48f)*radius, 2.5f*radius, .96f*radius), hidden);
-            var frame = (monk ? sorim : sage)[pose.walkFrame];
-            var mat = materials[(monk && p.hair == 2 ? 1 : 0) + (hit ? 2 : 0)];
+            var frame = (monk ? sorim : swordsman ? hwasan : sage)[pose.walkFrame];
+            int layer = monk && p.hair == 2 ? 1 :
+                swordsman && p.hair >= 1 && p.hair <= 3 ? p.hair + 1 : 0;
+            var mat = materials[2 * layer + (hit ? 1 : 0)];
             body.transform.position = new Vector3(center.x, -center.y, 0);
             body.transform.localScale = Vector3.one * (radius / 16f);
             if (body.sprite != frame) body.sprite = frame;
@@ -242,8 +253,9 @@ namespace Hyunja
             }
             var lamp = lights[lightCount++];
             lamp.enabled = true;
-            lamp.transform.position = new Vector3(center.x, -center.y, 0);
-            lamp.pointLightOuterRadius = radius;
+            // All attack geometry stays in world units until it reaches the 960 x 600 camera.
+            lamp.transform.position = new Vector3(center.x, -center.y, 0) * arenaScale;
+            lamp.pointLightOuterRadius = radius * arenaScale;
             lamp.color = tint;
             lamp.intensity = strength * Reflection;
         }

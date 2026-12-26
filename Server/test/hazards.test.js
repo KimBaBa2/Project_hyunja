@@ -181,6 +181,7 @@ test('no stored attacks during warning or wait, restart exactly at impact + 200 
 });
 test('0/1/2 guarded fighters, not attack count; a shot blocked by C is consumed once',()=>{
   const [m,a,b,c]=fixture(3,()=>0.9);
+  a.y=b.y=c.y=RULES.height/2;
   a.mode=b.mode='attack';
   a.augment=b.augment='shaolin';
   m.hazards.action(a,[b],0);
@@ -199,7 +200,7 @@ test('0/1/2 guarded fighters, not attack count; a shot blocked by C is consumed 
   advance(m,7);
   assert.deepEqual([a.hp,b.hp,c.hp],[300,300,296]);
   assert.equal(m.hits[0].kind,'club');
-  assert.ok(Math.abs(Math.hypot(c.x-380,c.y-250)-36)<1e-6);
+  assert.ok(Math.abs(Math.hypot(c.x-380,c.y-(RULES.height/2-50))-36)<1e-6);
   assert.equal(active(m).length,0);
   assert.equal(m.hazards.membership.has(c),false);
   advance(m,10);
@@ -211,8 +212,9 @@ test('all six weapon and axis combinations use guard at impact, including final 
     const rolls=[(axis+.1)/3,0,0,club ? .8 : .1];
     if (axis!==2) rolls.splice(1,1);
     const [m,a,b]=fixture(2,()=>rolls.shift());
+    a.y=RULES.height/2;
     b.x=500;
-    b.y=350;
+    b.y=a.y+50;
     b.mode='attack'; b.augment='shaolin';
     m.hazards.action(a,[b],0);
     m.step();
@@ -230,7 +232,7 @@ test('all six weapon and axis combinations use guard at impact, including final 
     m.step();
     assert.equal(a.mode,'guard');
     assert.equal(a.environment,club ? (guard?4:10) : (guard?6:15));
-    assert.ok(Math.abs(Math.hypot(a.x-400,a.y-300)-(club?36:0))<1e-6);
+    assert.ok(Math.abs(Math.hypot(a.x-400,a.y-RULES.height/2)-(club?36:0))<1e-6);
   }
 });
 
@@ -326,9 +328,9 @@ test('phone and observer recover visible hazards beyond 12 players, stun and sou
 });
 
 test('simultaneous evades can escape without targets, even against an arena edge',()=>{
-  for (const start of [constrain(0,300)[0],400]) {
+  for (const start of [constrain(0,RULES.height/2)[0],400]) {
     const [m,a,b,c]=fixture();
-    for (const p of [a,b,c]) p.x=start;
+    for (const p of [a,b,c]) Object.assign(p,{x:start,y:RULES.height/2});
     brawl(m);
     for (const p of m.players) assert.equal(choose(m,p,'evade'),'applied');
     advance(m,30);
@@ -391,11 +393,13 @@ test('rock cancels a pending slash and punch but a released wave keeps travellin
 test('rock and club displacement stay inside the railing',()=>{
   for (const kind of ['rock','club']) {
     const [m,a,b]=fixture(2);
-    a.x=870;
-    const data={kind,x:a.x,y:a.y,endX:950,endY:a.y,due:1,radius:36,travel:4};
+    const startX=1305;
+    a.x=startX;
+    a.y=b.y=RULES.height/2;
+    const data={kind,x:a.x,y:a.y,endX:RULES.width,endY:a.y,due:1,radius:36,travel:4};
     m.hazards.active.push({data,center:b,owner:{}});
     m.step();
     assert.ok(a.environment>0);
-    assert.deepEqual([a.x,a.y],constrain(870+(kind==='rock'?72:36),300));
+    assert.deepEqual([a.x,a.y],constrain(startX+(kind==='rock'?72:36),RULES.height/2));
   }
 });

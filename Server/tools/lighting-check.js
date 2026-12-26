@@ -19,11 +19,11 @@ function replay(count, phone) {
   for(let i=0;i<count;i++) {
     const p = match.join({nickname:'현자'+(i+1)});
     p.augment = ['shaolin','hwasan','tang'][i%3];
-    p.hair = i%2 ? 0 : 2;
-    if (count===4) [p.x,p.y] = [[480,300],[548,300],[410,312],[502,382]][i];
+    p.hair = p.augment==='hwasan' ? i%4 : p.augment==='shaolin' && i%2===0 ? 2 : 0;
+    if (count===4) [p.x,p.y] = [[720,450],[788,450],[650,462],[742,532]][i];
     if (count===150) {
-      p.x = 130 + (i%15)*50;
-      p.y = 66 + Math.floor(i/15)*52;
+      p.x = 370 + (i%15)*50;
+      p.y = 216 + Math.floor(i/15)*52;
     }
   }
   const id = count === 4 ? 1 : 83;
@@ -80,12 +80,13 @@ function checkPixels(state) {
   }
   const dpr=ctx.getTransform().a;
   const scale=Math.min((canvas.clientWidth-70)/rules.width,(canvas.clientHeight-100)/rules.height);
-  const r=wall ? 20 : 18;
+  const r=wall ? Math.min(20,Math.max(12,scale*23)) : 18;
+  const center=state.players[0];
   function sample(x,y,w=1,h=1) {
     const {x:px,y:py}=position(frame.players.find(p=>p.id===1));
     const cx=canvas.clientWidth/2+(wall ? (px-rules.width/2)*scale : 0);
     const cy=canvas.clientHeight/2+(wall ? (py-rules.height/2)*scale+10 : 0);
-    const factor=r*2/32*dpr;
+    const factor=Math.round(r*2)/32*dpr;
     return ctx.getImageData(Math.round(Math.round(cx-r)*dpr+x*factor),
       Math.round(Math.round(cy-r)*dpr+y*factor),Math.round(w*factor),Math.round(h*factor)).data;
   }
@@ -116,7 +117,7 @@ function checkPixels(state) {
     for (const hidden of [false,true]) {
       const head=hair=>{
         reset();
-        paint(s=>Object.assign(s.players[0],{x:455+10*i,augment:'shaolin',hair,hidden,walkFrame:i}));
+        paint(s=>Object.assign(s.players[0],{x:center.x-25+10*i,augment:'shaolin',hair,hidden,walkFrame:i}));
         return sample(7,3,18,16);
       };
       expect(diff(head(2),head(0))>80,'missing Shaolin hair at pose '+i);
@@ -135,7 +136,7 @@ function checkPixels(state) {
     reset();
     const next=paint(s=>{
       if (i===2) Object.assign(s.players[0],{spraying:true,augment:'tang',reach:115.2});
-      else s.swings=[{x:430,y:300,tick:s.tick-1,angle:0,from:2,thrust:i===1}];
+      else s.swings=[{x:center.x-50,y:center.y,tick:s.tick-1,angle:0,from:2,thrust:i===1}];
     });
     expectColour(name,i);
     if (i===2) {
@@ -158,14 +159,33 @@ function checkPixels(state) {
     expect(lighting.lights[0].power>=first,'new poison on re-entry');
   }
   const durations={HU1:8,HU2:24,HU3:12,SU1:60,SU2:120,SU3:60,TU1:24,TU2:60,TU3:12};
-  const cue=kind=>({kind,x:480,y:300,owner:1,target:1,angle:0,start:state.tick+2,until:state.tick+2+durations[kind]});
+  const cue=kind=>({kind,x:center.x,y:center.y,owner:1,target:1,angle:0,start:state.tick+2,until:state.tick+2+durations[kind]});
+  // The two back layers can extend down to the ankles. Check the whole pose,
+  // including simultaneous lighting of the selected hair and body.
+  for (let pose=0;pose<6;pose++) {
+    const shown=[];
+    for (let hair=0;hair<4;hair++) {
+      const display=lit=>{
+        reset();
+        paint(s=>{
+          Object.assign(s.players[0],{hair,walkFrame:pose});
+          if (lit) s.cues=[cue('HU3')];
+        });
+        return sample(1,1,30,30);
+      };
+      const plain=display(false), lit=display(true);
+      expect(diff(plain,lit)>80,'unlit Hwasan '+hair+' pose '+pose);
+      expect(shown.every(other=>diff(other,plain)>80),'duplicate Hwasan '+hair+' pose '+pose);
+      shown.push(plain);
+    }
+  }
   for (const kind of Object.keys(durations)) {
     reset();
     const active=cue(kind);
     const next=paint(s=>{
       // The compact phone protocol omits end ticks and sends SU3 as a wall only.
       s.cues=wall ? [active] : kind==='SU3' ? [] : [{...active,until:undefined}];
-      if(kind==='SU3') s.walls=[wall ? {x:408,y:300,owner:1,until:active.until} : {x:408,y:300}];
+      if(kind==='SU3') s.walls=[{x:center.x-72,y:center.y,...(wall && {owner:1,until:active.until})}];
     });
     const finish=kind==='HU1' || kind==='TU3';
     clock=finish ? 100+durations[kind]*50 : 200;
@@ -215,9 +235,9 @@ function checkPixels(state) {
 
 function still(phone) {
   const match = new Match();
-  Object.assign(match.join({nickname:'현자'}),{x:480,y:300,augment:'hwasan'});
-  Object.assign(match.join({nickname:'법사'}),{x:410,y:300,augment:'shaolin',hair:2});
-  Object.assign(match.join({nickname:'도사'}),{x:550,y:300,augment:'tang'});
+  Object.assign(match.join({nickname:'현자'}),{x:720,y:450,augment:'hwasan',hair:0});
+  Object.assign(match.join({nickname:'법사'}),{x:650,y:450,augment:'shaolin',hair:2});
+  Object.assign(match.join({nickname:'도사'}),{x:790,y:450,augment:'tang'});
   const snap=match.snapshot();
   return phone ? {...nearby(snap,snap.players[0]),selfId:1} : snap;
 }
@@ -233,12 +253,13 @@ async function check(page,phone) {
     await page.route('**/style.css',route=>route.fulfill({path:join(original,'style.css')}));
   }
   await page.goto(phone ? game.url : game.screen.replace('ws:', 'http:').replace('/screen','/'));
-  await page.waitForFunction(()=>frame && rules && [background,sage,sorim,hair2,attack,thrust,dustSheet].every(image=>image.naturalWidth));
+  await page.waitForFunction(()=>frame && rules && [background,sage,attack,thrust,dustSheet,
+    ...Object.values(appearances).flatMap(Object.values).flat()].every(image=>image.complete && image.naturalWidth));
   // Profile normal lobby entry. Without --profile jump straight to battle to
   // also exercise late entry while the client may still be building its cache.
   if (profile) {
     await page.waitForTimeout(500);
-    if (baseline<0) await page.waitForFunction(()=>lighting.frames.size===3);
+    if (baseline<0) await page.waitForFunction(()=>lighting.frames.size===7);
   }
   const firstDrawMs=await page.evaluate(state=>{
     ws.onmessage=null;
@@ -292,6 +313,22 @@ async function check(page,phone) {
     await page.screenshot({path:join(dir,'three-preview.png'),clip});
   }
   if (baseline < 0) console.log(view,await page.evaluate(checkPixels,state));
+  // Same camera and time for all four appearances, deep into the expanded arena.
+  for (let hair=0;hair<4;hair++) {
+    await page.evaluate(({state,hair})=>{
+      for (const p of state.players) {p.x+=315;p.y+=95;}
+      Object.assign(state.players[0],{hair,walkFrame:1});
+      frame=null;clock=0;update(state);
+      clock=100;
+      update({...state,tick:2,cues:[{kind:'HU3',owner:1,x:1035,y:545,start:2,until:14}]});
+      clock+=40;draw();
+    },{state,hair});
+    if (phone) {
+      const box=await page.locator('#map').boundingBox();
+      const clip={x:Math.round(box.x+box.width/2-68),y:Math.round(box.y+box.height/2-99),width:136,height:198};
+      await page.screenshot({path:join(dir,'hwasan-'+hair+'.png'),clip});
+    } else await capture(page,'wall-hwasan-'+hair);
+  }
   assert.deepEqual(errors,[]);
 }
 

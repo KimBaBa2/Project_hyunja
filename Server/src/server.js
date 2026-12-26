@@ -15,6 +15,10 @@ const pages = new Map([
   ['/BG.webp', ['BG.webp', 'image/webp']],
   ['/Abata_run_sorim_1.png', ['Abata_run_sorim_1.png', 'image/png']],
   ['/Hair_run_sorim_2_2.png', ['Hair_run_sorim_2_2.png', 'image/png']],
+  ['/Abata_run_hwassan_2.png', ['Abata_run_hwassan_2.png', 'image/png']],
+  ['/Hair_run_hwassan_1_1.png', ['Hair_run_hwassan_1_1.png', 'image/png']],
+  ['/Hair_run_hwassan_2_3.png', ['Hair_run_hwassan_2_3.png', 'image/png']],
+  ['/Hair_run_hwassan_3_1.png', ['Hair_run_hwassan_3_1.png', 'image/png']],
   ['/sage.png', ['sage.png', 'image/png']],
   ['/foot-dust.png', ['foot-dust.png', 'image/png']],
   ['/thrust.png', ['thrust.png', 'image/png']],
@@ -94,10 +98,7 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
     const entry = req.url === (screen ? '/' : path);
     let asset;
     if (entry) asset = pages.get(screen ? '/wall' : '/phone');
-    else if (req.url === '/style.css' || req.url === '/app.js' || req.url === '/frame.js' || req.url === '/lighting.js' ||
-             req.url === '/Abata_run_sorim_1.png' || req.url === '/Hair_run_sorim_2_2.png' ||
-             req.url === '/sage.png' || req.url === '/attack.png' || req.url === '/foot-dust.png' ||
-             req.url === '/thrust.png' || req.url === '/BG.webp') asset = pages.get(req.url);
+    else if (req.url !== '/phone' && req.url !== '/wall') asset = pages.get(req.url);
     if (!qr || req.method !== 'GET' || !asset || req.headers.host !== expectedHost) {
       res.writeHead(404).end('This match is unavailable.');
       return;
@@ -223,7 +224,7 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
   // Everything else is resent only when it differs.
   function sendView(ws, state) {
     if (ws.readyState !== WebSocket.OPEN) return;
-    const {tick, alive, players, hits, swings, targetNames, ...rest} = room.view(state, ws.member);
+    const {tick, alive, players, hits, swings, cues, walls, images, targetNames, ...rest} = room.view(state, ws.member);
     if (room.started && !ws.named) {
       ws.named = true;
       send(ws, {type:'names', names:Object.fromEntries(state.players.map(p => [p.id, p.nickname]))});
@@ -232,7 +233,7 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
     if (info !== ws.info) ws.send(info);
     ws.info = info;
     const self = {id:rest.selfId, seq:ws.member.player?.seq ?? 0};
-    ws.send(globalThis.battleFrame.encodeFrame({tick, alive, players, hits, swings}, self, RULES));
+    ws.send(globalThis.battleFrame.encodeFrame({tick, alive, players, hits, swings, cues, walls, images}, self, RULES));
   }
 
   function broadcast() {

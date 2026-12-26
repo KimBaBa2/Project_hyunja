@@ -3,7 +3,9 @@
 const outline = [
   [104,298], [500,82], [612,82], [1000,298], [590,540], [500,540], [104,330]
 ];
-export const arenaWidth = 960, arenaHeight = 600;
+// Spawn coordinates use the same 960 x 600 reference layout as the shared screen.
+const layoutScale = 1.5;
+export const arenaWidth = 960 * layoutScale, arenaHeight = 600 * layoutScale;
 const scale = arenaWidth / 1080;
 const top = (arenaHeight - 600 * scale) / 2;
 const vertices = outline.map(([x,y]) => ({x:x*scale, y:top+y*scale}));
@@ -33,14 +35,14 @@ export function constrain(x,y) {
 }
 
 export function spawn(index,fullRoster,capacity) {
-  if (!fullRoster && index < 2) return [390+index*180,300];
+  if (!fullRoster && index < 2) return [(390+index*180)*layoutScale,arenaHeight/2];
   const angle = index * 2.39996;
   const dx = Math.cos(angle), dy = Math.sin(angle);
   if (!fullRoster) {
-    const radius = 60 + (index % 10) * 22;
+    const radius = (60 + (index % 10) * 22) * layoutScale;
     return constrain(Math.round(arenaWidth/2 + radius*dx), Math.round(arenaHeight/2 + radius*dy));
   }
   // Spread the full roster over a diamond rather than piling outer spawns on the rails.
   const radius = Math.sqrt((index+0.5)/capacity) / (Math.abs(dx)+Math.abs(dy));
-  return constrain(Math.round(494 + 392*radius*dx), Math.round(307 + 218*radius*dy));
+  return constrain(Math.round((494 + 392*radius*dx)*layoutScale), Math.round((307 + 218*radius*dy)*layoutScale));
 }

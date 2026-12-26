@@ -330,8 +330,8 @@ export function nearby(state, self) {
   } : null;
   const live = !self.hp && !state.result ? state.players.filter(p => p.hp) : [];
   const hazards = focus ? state.hazards.filter(h=>inSight(h,focus,RULES.sight)) : [];
-  const sizes=players.filter(v=>v.reach).map(({id,reach,width,shield,hidden})=>({id,reach,width,shield,hidden}));
-  const shapes=swings.filter(s=>s.reach).map(({from,reach,width})=>({from,reach,width}));
-  return {...state, sizes, shapes, evadeReady:self.evadeReady, hazards, players, hits, swings, watching, targets:live.map(p => p.id),
+  // Phones draw HU2 on its target and SU3 as a wall, so other cues of those kinds are never visible.
+  const cues = state.cues.filter(c => c.kind === 'HU2' ? visible.has(c.target) : c.kind !== 'SU3');
+  return {...state, cues, evadeReady:self.evadeReady, hazards, players, hits, swings, watching, targets:live.map(p => p.id),
     targetNames:live.map(p => p.nickname), record};
 }

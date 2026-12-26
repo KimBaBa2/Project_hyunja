@@ -110,7 +110,7 @@ namespace Hyunja
         double nextPoseChange;
         Welcome room;
         BattleState state;
-        Texture2D qr, sage, sorim, hair2, attack, dustSheet, thrust, background;
+        Texture2D qr, sage, sorim, hair2, hwasan, hwasanHair1, hwasanHair2, hwasanHair3, attack, dustSheet, thrust, background;
         const float DustSeconds = 0.3f;
         readonly List<(Vector2 center, double start)> dust = new();
         AugmentOption fist;
@@ -160,7 +160,12 @@ namespace Hyunja
             sage = LoadSheet("Sage.png");
             sorim = LoadSheet("Abata_run_sorim_1.png");
             hair2 = LoadSheet("Hair_run_sorim_2_2.png");
-            lighting = new ArenaLighting(transform, sage, sorim, hair2);
+            hwasan = LoadSheet("Abata_run_hwassan_2.png");
+            hwasanHair1 = LoadSheet("Hair_run_hwassan_1_1.png");
+            hwasanHair2 = LoadSheet("Hair_run_hwassan_2_3.png");
+            hwasanHair3 = LoadSheet("Hair_run_hwassan_3_1.png");
+            lighting = new ArenaLighting(transform, sage, sorim, hair2,
+                hwasan, hwasanHair1, hwasanHair2, hwasanHair3);
             attack = LoadSheet("Attack.png");
             dustSheet = LoadSheet("FootDust.png");
             thrust = LoadSheet("Thrust.png");
@@ -178,6 +183,10 @@ namespace Hyunja
             if (sage) Destroy(sage);
             if (sorim) Destroy(sorim);
             if (hair2) Destroy(hair2);
+            if (hwasan) Destroy(hwasan);
+            if (hwasanHair1) Destroy(hwasanHair1);
+            if (hwasanHair2) Destroy(hwasanHair2);
+            if (hwasanHair3) Destroy(hwasanHair3);
             if (attack) Destroy(attack);
             if (dustSheet) Destroy(dustSheet);
             dust.Clear();
@@ -242,7 +251,7 @@ namespace Hyunja
             // Populate the camera before URP renders. IMGUI draws its texture later in this frame.
             // Poses change on snapshots and when a hit stop ends. Lights still animate between ticks.
             bool updateBodies = frame != null || now >= nextPoseChange;
-            lighting.Begin(updateBodies);
+            lighting.Begin(updateBodies, ArenaScale);
             if (updateBodies)
             {
                 nextPoseChange = double.PositiveInfinity;
@@ -313,7 +322,7 @@ namespace Hyunja
                     if (swing.thrust || swing.tick <= state.tick || swing.tick > next.tick) continue;
                     float age = (next.tick - swing.tick) * room.rules.tickMs / 1000f;
                     if (age < SlashSeconds)
-                        slashes.Add((Origin(swing), swing.angle, now - age, swing.reach));
+                        slashes.Add((new Vector2(swing.x, swing.y), swing.angle, now - age, swing.reach));
                 }
 
                 // Compare HP rather than iterating the bounded recent-hit log.
@@ -329,8 +338,11 @@ namespace Hyunja
             foreach (var p in next.players) fighters[p.id] = p;
         }
 
-        Vector2 Origin(Swing s) =>
-            new Vector2(960f * s.x / room.rules.width, 600f * s.y / room.rules.height);
+        // The arena keeps its aspect ratio inside the fixed 960 x 600 panel.
+        float ArenaScale => 960f / room.rules.width;
+        Vector2 ArenaPoint(float x, float y) => new Vector2(x * ArenaScale, y * 600f / room.rules.height);
+        Vector2 ScreenPoint(float x, float y) => new Vector2(68, 215) + ArenaPoint(x, y);
+        Vector2 Origin(Swing s) => ArenaPoint(s.x, s.y);
 
         // The supplied graph faces left. Cell coordinates are measured from its right edge.
         void DrawThrust(Swing swing, float age, bool crowded)
@@ -339,7 +351,7 @@ namespace Hyunja
             float progress = Mathf.Min(1f, age / fist.travel);
             int index = Mathf.Max(0, (int)((age - fist.travel) * 16 / fist.fade));
             var origin = Origin(swing);
-            float length = (swing.reach > 0 ? swing.reach : fist.reach) * progress * 960f / room.rules.width;
+            float length = (swing.reach > 0 ? swing.reach : fist.reach) * progress * ArenaScale;
             float height = (swing.width > 0 ? swing.width : fist.width) * 128f / 90f * 600f / room.rules.height;
             GUIUtility.RotateAroundPivot(swing.angle + 180f, origin);
             GUI.color = new Color(1f, 1f, 1f, crowded ? .75f : 1f);
@@ -351,7 +363,7 @@ namespace Hyunja
         void DrawSwings(bool crowded)
         {
             double now = Time.unscaledTimeAsDouble;
-            float radius = room.rules.reach * 960f / room.rules.width;
+            float radius = room.rules.reach * ArenaScale;
             // Align the visible blade in the existing 128px sprite with the reach.
             float size = radius * 128f / 53f;
             int frames = attack.width / attack.height;
@@ -390,9 +402,10 @@ namespace Hyunja
             {
                 int index = (int)((now - slash.start) * frames / SlashSeconds);
                 if (index >= frames) continue;
-                size = (slash.reach > 0 ? slash.reach : room.rules.reach) * 960f / room.rules.width * 128f / 53f;
-                GUIUtility.RotateAroundPivot(slash.angle, slash.center);
-                GUI.DrawTextureWithTexCoords(Blade(slash.center), attack, new Rect(index / (float)frames, 0, 1f / frames, 1));
+                size = (slash.reach > 0 ? slash.reach : room.rules.reach) * ArenaScale * 128f / 53f;
+                var center = ArenaPoint(slash.center.x, slash.center.y);
+                GUIUtility.RotateAroundPivot(slash.angle, center);
+                GUI.DrawTextureWithTexCoords(Blade(center), attack, new Rect(index / (float)frames, 0, 1f / frames, 1));
                 GUI.matrix = matrix;
             }
             GUI.color = Color.white;
@@ -597,12 +610,12 @@ namespace Hyunja
             if (augment.Length > 0) Label(slot.x, slot.y+31, width, augment, 13, Gold, TextAnchor.MiddleCenter);
         }
 
-        Vector2 Position(Fighter p) => new Vector2(960f * p.x / room.rules.width, 600f * p.y / room.rules.height);
+        Vector2 Position(Fighter p) => ArenaPoint(p.x, p.y);
 
         void DrawAttackAreas(bool crowded)
         {
             var matrix = GUI.matrix;
-            float scale = 960f / room.rules.width;
+            float scale = ArenaScale;
             GUI.BeginGroup(new Rect(68, 215, 960, 600));
             var groupMatrix = GUI.matrix;
             foreach (var p in state.players)
@@ -673,34 +686,35 @@ namespace Hyunja
             var matrix = GUI.matrix;
             foreach (var h in state.hazards)
             {
-                var start = new Vector2(h.x, h.y);
+                var start = ArenaPoint(h.x, h.y);
+                float radius = h.radius * ArenaScale;
                 if (h.kind == "rock")
                 {
                     GUI.BeginGroup(new Rect(68, 215, 960, 600));
                     float progress = Mathf.InverseLerp(h.start, h.due, tick);
-                    Disc(start, h.radius, new Color(1f, .14f, .20f, .22f + progress*.36f));
-                    Disc(start, h.radius, new Color(1f, .28f, .34f), 2);
-                    if (progress < 1) Disc(start, h.radius*(1-progress), new Color(1f, .69f, .63f), 2);
+                    Disc(start, radius, new Color(1f, .14f, .20f, .22f + progress*.36f));
+                    Disc(start, radius, new Color(1f, .28f, .34f), 2);
+                    if (progress < 1) Disc(start, radius*(1-progress), new Color(1f, .69f, .63f), 2);
                     float fall = Mathf.InverseLerp(.66f, 1f, progress);
                     if (fall > 0)
                     {
-                        var at = start - Vector2.up * (h.radius*2.5f*(1-fall*fall));
-                        Disc(at, h.radius*.62f, new Color(.32f, .28f, .33f));
-                        Disc(at, h.radius*.62f, new Color(.89f, .78f, .67f), 2);
+                        var at = start - Vector2.up * (radius*2.5f*(1-fall*fall));
+                        Disc(at, radius*.62f, new Color(.32f, .28f, .33f));
+                        Disc(at, radius*.62f, new Color(.89f, .78f, .67f), 2);
                     }
                     GUI.EndGroup();
                     GUI.matrix = matrix;
                     continue;
                 }
 
-                Vector2 path = new Vector2(h.endX,h.endY) - start;
+                Vector2 path = ArenaPoint(h.endX,h.endY) - start;
                 float angle = Mathf.Atan2(path.y,path.x) * Mathf.Rad2Deg;
                 float length = path.magnitude;
                 // Rotate in arena coordinates before the window's scale and letterboxing.
-                var origin = new Vector3(68+h.x, 215+h.y, 0);
+                var origin = new Vector3(68+start.x, 215+start.y, 0);
                 var rotated = matrix * Matrix4x4.TRS(origin, Quaternion.Euler(0,0,angle), Vector3.one);
                 GUI.matrix = rotated;
-                Box(0, -h.radius, length, h.radius*2, new Color(1f,.81f,.27f,.12f));
+                Box(0, -radius, length, radius*2, new Color(1f,.81f,.27f,.12f));
                 for (float i = 0; i < length; i += 14)
                     Box(i, -1, Mathf.Min(8, length-i), 2, Gold);
                 for (int i=0; i<3; i++)
@@ -739,7 +753,7 @@ namespace Hyunja
             {
                 if (p.hp <= 0) continue;
                 foreach (var q in state.players)
-                    if (q.hp > 0 && p.id < q.id && Mathf.Abs(p.x-q.x)<86 && Mathf.Abs(p.y-q.y)<58)
+                    if (q.hp > 0 && p.id < q.id && Mathf.Abs(p.x-q.x)*ArenaScale<86 && Mathf.Abs(p.y-q.y)*ArenaScale<58)
                         return true;
             }
             return false;
@@ -778,36 +792,36 @@ namespace Hyunja
             }
             if (state.cues != null) foreach (var cue in state.cues)
             {
-                var center = new Vector2(68+cue.x,215+cue.y);
+                var center = ScreenPoint(cue.x, cue.y);
                 var saved = GUI.matrix;
                 if (cue.kind == "HU1")
                 {
                     GUIUtility.RotateAroundPivot(cue.angle, center);
-                    Box(center.x, center.y-21.6f, 162, 43.2f, new Color(1,.7f,.2f,.4f));
+                    Box(center.x, center.y-21.6f*ArenaScale, 162*ArenaScale, 43.2f*ArenaScale, new Color(1,.7f,.2f,.4f));
                 }
                 else if (cue.kind == "HU2")
                 {
                     if (fighters.TryGetValue(cue.target, out var target))
                     {
-                        center = new Vector2(68+target.x,215+target.y);
+                        center = ScreenPoint(target.x, target.y);
                         float elapsed = state.tick-cue.start+(float)(Time.unscaledTimeAsDouble-receivedAt)*1000/room.rules.tickMs;
                         GUIUtility.RotateAroundPivot(Mathf.Floor(elapsed)*137.5f,center);
-                        Box(center.x-24, center.y-1,48,2,Gold);
+                        Box(center.x-24*ArenaScale, center.y-1,48*ArenaScale,2,Gold);
                     }
                 }
                 else if (cue.kind != "SU3")
                 {
                     if (fighters.TryGetValue(cue.owner, out var caster))
-                        center = new Vector2(68+caster.x,215+caster.y);
+                        center = ScreenPoint(caster.x, caster.y);
                     float radius = cue.kind == "TU2" ? 172.8f : cue.kind == "TU1" || cue.kind == "TU3" ? 144 : cue.kind == "HU3" ? 108 : 22;
-                    Disc(center,radius,Gold,2);
+                    Disc(center,radius*ArenaScale,Gold,2);
                 }
                 GUI.matrix = saved;
             }
             if (state.walls != null) foreach (var w in state.walls)
-                Disc(new Vector2(68+w.x,215+w.y),72,Gold,3);
+                Disc(ScreenPoint(w.x, w.y),72*ArenaScale,Gold,3);
             if (state.images != null) foreach (var w in state.images)
-                Disc(new Vector2(68+w.x,215+w.y),12,Red,3);
+                Disc(ScreenPoint(w.x, w.y),12*ArenaScale,Red,3);
             DrawAttackAreas(crowded);
             DrawHazards();
             DrawDust(crowded ? 10 : 19);
@@ -817,8 +831,11 @@ namespace Hyunja
             if (!crowded)
             {
                 foreach (var fighter in state.players)
-                    if (fighter.hp > 0)
-                        occupied.Add(new Rect(68+fighter.x-24, 215+fighter.y-31, 48, 55));
+                {
+                    if (fighter.hp <= 0) continue;
+                    var center = ScreenPoint(fighter.x, fighter.y);
+                    occupied.Add(new Rect(center.x-24, center.y-31, 48, 55));
+                }
             }
             int augmented = 0;
             foreach (var p in state.players)
@@ -829,8 +846,8 @@ namespace Hyunja
                 var pose = struck ? impact.pose : p;
                 bool hasAugment = !string.IsNullOrEmpty(p.augment);
                 if (hasAugment && p.hp > 0) augmented++;
-                float x = 68 + 960f * pose.x / room.rules.width;
-                float y = 215 + 600f * pose.y / room.rules.height;
+                var point = ScreenPoint(pose.x, pose.y);
+                float x = point.x, y = point.y;
                 Color color = p.mode == "attack" ? Red : p.mode == "guard" ? Mint : Blue;
                 string mode = p.mode == "attack" ? "공격" : p.mode == "guard" ? "수비" : "회피";
                 int r = crowded ? 10 : 19;
