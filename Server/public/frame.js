@@ -59,7 +59,7 @@ function encodeFrame({tick, alive, players, hits, swings, cues = [], walls = [],
   for (const s of swings) {
     view.setUint16(at, s.from);
     view.setInt8(at + 2, s.tick - tick); // positive during windup
-    // The arena is 960 units wide. Reserve the high bit for a released thrust.
+    // The lower 15 bits hold x (0–32767). The high bit marks a released thrust.
     view.setUint16(at + 3, s.x | (s.thrust ? 0x8000 : 0));
     view.setUint16(at + 5, s.y);
     view.setInt16(at + 7, Math.round(s.angle * 100));

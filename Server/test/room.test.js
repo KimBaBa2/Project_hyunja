@@ -63,9 +63,10 @@ test('a confirmed phone keeps its fighter offline and can reclaim it only with i
   room.start(0);
   room.step(5000);
   room.step(15000);
+  const startX = original.player.x;
   room.step(85000); room.step(85050);
   assert.equal(original.player.online,false);
-  assert.ok(original.player.x > 390);
+  assert.ok(original.player.x > startX);
   const other = room.enter('otherPhone');
   assert.equal(room.save(other,profile('현자1'),85100),'closed');
   assert.equal(room.enter('phone1').player,original.player);

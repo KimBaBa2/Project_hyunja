@@ -54,7 +54,7 @@ test('03 HU1 endpoint is fixed even if targets leave or a wall appears after con
     assert.equal(p.x,562);assert.equal(hits.length,count);
   }
   const [m,p,q]=setup('hwasan','shaolin');
-  p.x=810;q.x=825;
+  p.x=1215;q.x=1230;p.y=q.y=450;
   assert.equal(fx.ultimate(p,20,m.players),'invalid');assert.ok(!p.used);
 });
 test('04 afterimage breaks lock without area immunity',()=>{

@@ -15,8 +15,9 @@ test('wait, chase, block on the server tick, do not repair earlier damage', () =
   for (let i=0; i<40; i++) game.step();
   assert.equal(a.hp, RULES.maxHp);
   const b = game.join();
+  const left = a.x, right = b.x;
   game.step();
-  assert.ok(a.x > 390 && b.x < 570);
+  assert.ok(a.x > left && b.x < right);
   a.x=450; b.x=510;
   b.augment='hwasan';
   game.choose(a, choose('guard', 1));

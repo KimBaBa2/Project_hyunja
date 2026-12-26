@@ -14,12 +14,25 @@ function onFloor({x,y}) {
     v <= .53*u + 278 && v <= 893 - .59*u;
 }
 
+test('the expanded arena scales both the duel and full-roster layout', () => {
+  assert.deepEqual([RULES.width,RULES.height],[1440,900]);
+  const duel = new Match();
+  duel.join();
+  duel.join();
+  assert.deepEqual(duel.players.map(p=>[p.x,p.y]),[[585,450],[855,450]]);
+  const roster = new Match({fullRoster:true});
+  roster.fillWithBots();
+  const xs = roster.players.map(p=>p.x), ys = roster.players.map(p=>p.y);
+  assert.ok(Math.min(...xs)<300 && Math.max(...xs)>1150);
+  assert.ok(Math.min(...ys)<225 && Math.max(...ys)>675);
+});
+
 test('the outer ring is traversable and the bridge, pillars and stairs are closed', () => {
-  for (const point of [[480,300],[120,310],[865,300],[500,115],[485,502]]) {
+  for (const point of [[720,450],[180,465],[1298,450],[750,173],[728,753]]) {
     assert.deepEqual(constrain(...point),point);
   }
-  for (const point of [[0,300],[480,0],[960,300],[480,600],[740,135],[700,490],
-                       [0,0],[960,0],[960,600],[0,600]]) {
+  for (const point of [[0,450],[720,0],[1440,450],[720,900],[1110,203],[1050,735],
+                       [0,0],[1440,0],[1440,900],[0,900]]) {
     const [x,y] = constrain(...point);
     assert.ok(onFloor({x,y}));
     const again = constrain(x,y);
@@ -28,7 +41,7 @@ test('the outer ring is traversable and the bridge, pillars and stairs are close
 });
 
 test('evading into a railing slides along it and repeated pushes stop at the post', () => {
-  const [x,y] = constrain(740,135);
+  const [x,y] = constrain(1110,203);
   const p = {id:1,x,y,hp:300,mode:'evade'};
   const target = {id:2,x:x-60,y:y+10,hp:300,mode:'attack'};
   const [,nx,ny] = planMove(p,[p,target],RULES);
@@ -41,7 +54,7 @@ test('evading into a railing slides along it and repeated pushes stop at the pos
     assert.ok(onFloor(p));
     assert.ok(Math.hypot(p.x-prev.x,p.y-prev.y)<=36+1e-8);
   }
-  assert.ok(p.x>880);
+  assert.ok(p.x>1320);
   const atPost = {...p};
   applyPushes(pushes);
   assert.deepEqual(p,atPost);

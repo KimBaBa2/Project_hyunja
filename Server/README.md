@@ -139,7 +139,7 @@ Unity의 `Assets/Resources/Attack.png.bytes`와 웹의 `Server/public/attack.png
 
 ## 경기장 배경과 이동 범위
 
-웹은 `public/BG.webp`를, Unity는 같은 그림을 PNG로 변환한 `Assets/Resources/BG.png.bytes`를 사용한다. 1080×600 그림을 960×600 전장 너비에 맞추고 세로로 가운데 정렬한다. 휴대폰과 관전 화면도 같은 전장 좌표계를 따라 확대한다.
+웹은 `public/BG.webp`를, Unity는 같은 그림을 PNG로 변환한 `Assets/Resources/BG.png.bytes`를 사용한다. 1080×600 그림을 1440×900 전장 너비에 맞추고 세로로 가운데 정렬한다. Unity 공용 화면은 전장 전체를 960×600 영역에 표시한다. 휴대폰과 관전 화면도 같은 전장 좌표계를 따라 확대한다.
 
 `src/arena.js`의 `outline`은 원본 그림 왼쪽 위를 기준으로 시계 방향으로 지정한 현자 중심의 이동 한계다. 바닥의 타원선은 통과할 수 있고 난간, 기둥과 계단 앞에서 멈춘다. 배경을 교체할 때는 이 좌표와 화면 비율을 함께 확인한다.
 
