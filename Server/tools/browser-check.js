@@ -79,6 +79,10 @@ try {
   await see(a,'augmentName','화산파');
   assert.ok(await a.locator('#picker').isHidden());
   await see(wall,'tick','문파 확정 2명');
+  // Observe the first steps before the fighters meet and stop walking.
+  await Promise.all([wall,a,b].map(page => page.waitForFunction(() =>
+    dust.length > 0 && dustSheet.naturalHeight > 0 &&
+    dustSheet.naturalWidth === 12 * dustSheet.naturalHeight, null, {timeout:15000})));
   await a.waitForSelector('[data-mode=guard]:enabled',{timeout:12000});
   await a.locator('[data-mode=guard]').tap();
   await see(a,'current','수비');
