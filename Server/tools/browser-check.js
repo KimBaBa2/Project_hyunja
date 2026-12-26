@@ -52,38 +52,53 @@ try {
   await capture(a,'profile');
   assert.ok(await b.locator('#augment').isHidden());
   await wall.click('#start');
-  await see(b,'countdown','게임 시작');
+  await see(b,'countdown','문파 선택');
   assert.ok(await b.locator('#augment').isHidden());
-  await see(a,'countdown','게임 시작');
+  await see(a,'countdown','문파 선택');
   await a.fill('#victoryLine', '끝까지 망설였다.');
   await see(a,'saveStatus','저장 완료');
   await a.reload();
-  await see(a,'countdown','게임 시작');
+  await see(a,'countdown','문파 선택');
   assert.equal(await a.inputValue('#victoryLine'),'끝까지 망설였다.');
   await capture(a,'countdown');
   await see(a,'name','#1');
   await see(b,'name','#2');
   await see(wall,'count','2 / 2');
+  await Promise.all([a,b].map(p=>p.locator('#picker').waitFor({state:'visible'})));
+  await capture(a,'augment-picker');
+  await a.locator('#later').tap();
+  await a.locator('#augment').tap();
+  for (const phone of [a,b]) {
+    assert.equal(await phone.locator('[data-choice]').count(),3);
+    await phone.locator('[data-choice=hwasan]').tap();
+    await see(phone,'augmentName','화산파');
+    assert.ok(await phone.locator('#augment').isDisabled());
+    assert.ok(await phone.locator('[data-mode=guard]').isDisabled());
+  }
+  await a.reload();
+  await see(a,'augmentName','화산파');
+  assert.ok(await a.locator('#picker').isHidden());
+  await see(wall,'tick','문파 확정 2명');
+  await a.waitForSelector('[data-mode=guard]:enabled',{timeout:12000});
   await a.locator('[data-mode=guard]').tap();
   await see(a,'current','수비');
   await see(b,'current','공격');
   for (const page of [wall,a,b]) await see(page,'hit','−2');
-  const lines = await Promise.all([wall,a,b].map(p => p.locator('#hit').textContent()));
-  assert.ok(lines[0].includes(lines[1]) && lines[1] === lines[2], JSON.stringify(lines));
-  assert.ok(lines[1].includes('1 → 2') && lines[1].includes('2 → 1'));
-  const health = await a.locator('#hp').textContent();
-  assert.ok(lines[0].includes('체력 ' + health.split(' ')[0]));
-  assert.ok(lines[0].includes('체력 ' + (await b.locator('#hp').textContent()).split(' ')[0]));
-  console.log('QR decoded, hit on all 3:', lines[1]);
-  await Promise.all([capture(wall,'wall'),capture(a,'phone-a'),capture(b,'phone-b')]);
-  // The two hits in the log are an attack and a guard counter in opposite directions.
-  await Promise.all([wall,a,b].map(async page => {
-    await page.waitForFunction(() => attack.naturalWidth === 12 * attack.naturalHeight &&
-      attack.naturalHeight > 0 && slashes.length === 2 &&
-      slashes[0].angle === 0 && slashes[1].angle === Math.PI);
-    await page.waitForFunction(() => !slashes.length && !animation && frame.hits.length > 0);
+  await b.locator('[data-mode=guard]').tap();
+  await see(b,'current','수비');
+  await Promise.all([wall,a,b].map(async p=>{
+    await p.waitForFunction(()=>frame.players.every(p=>p.mode==='guard'));
+    assert.ok(await p.evaluate(()=>frame.hits.every(h=>h.from===2 && h.to===1)));
+    await p.waitForFunction(()=>!slashes.length && frame.hits.length>0);
   }));
-  console.log('Attack and counter played once and expired while hit history remained');
+  const health = await a.locator('#hp').textContent();
+  const lines = await Promise.all([wall,a,b].map(p => p.locator('#hit').textContent()));
+  assert.ok(lines[0].includes(lines[1]) && lines[1] === lines[2],JSON.stringify(lines));
+  assert.ok(lines[1].includes('체력 ' + health.split(' ')[0]));
+  await b.locator('[data-mode=attack]').tap();
+  await Promise.all([wall,a,b].map(p=>p.waitForFunction(()=>slashes.length>0 && attack.naturalWidth===12*attack.naturalHeight)));
+  await Promise.all([capture(wall,'wall'),capture(a,'phone-a'),capture(b,'phone-b')]);
+  console.log('QR, timed selection, shared hits and guard without counter passed');
   // Lose just the socket, then let the phone's own retry logic reconnect.
   await a.evaluate(() => ws.close());
   await see(a,'connection','다시 연결 중');
@@ -113,29 +128,12 @@ try {
   await see(b, 'current', '공격');
   assert.ok(await a.locator('#ultimate').isDisabled());
   await see(a,'ultimate','기능 구현 중');
-  await a.locator('#augment').tap();
-  assert.equal(await a.locator('[data-choice]').count(),3);
-  await capture(a,'augment-picker');
-  await a.locator('#later').tap();
-  assert.ok(await a.locator('#augment').isEnabled());
-  await a.locator('#augment').tap();
-  await a.locator('[data-choice=power]').tap();
-  await see(a,'augmentName','강타');
   assert.ok(await a.locator('#augment').isDisabled());
-  await b.locator('#augment').tap();
-  await b.locator('[data-choice=armor]').tap();
-  await see(b,'augmentName','철벽');
-  await b.locator('[data-mode=attack]').tap();
-  await a.locator('[data-mode=attack]').tap();
-  await see(wall,'tick','증강 2명');
-  for (const page of [wall,a,b]) await see(page,'hit','−6');
-  await Promise.all([capture(a,'power'),capture(b,'armor'),capture(wall,'augmented-wall')]);
-  // Reset both phones' strategy counters before the timed sample.
+  await see(wall,'tick','문파 2명');
   await Promise.all([a.reload(),b.reload()]);
-  await see(a,'augmentName','강타');
-  await see(b,'augmentName','철벽');
-  assert.ok(await a.locator('#augment').isDisabled());
-  console.log('Placeholder, cancel, augment choice, damage on 3 screens and reload OK');
+  await see(a,'augmentName','화산파');
+  await see(b,'augmentName','화산파');
+  console.log('Single locked sect retained on both phones after reload');
   const n = Number(process.argv[2] || 30);
   assert.ok(Number.isSafeInteger(n) && n > 0);
   const stats = await Promise.all([a,b].map(async (page, idx) => {

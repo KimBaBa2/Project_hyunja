@@ -96,10 +96,10 @@ async function run(game,browser) {
   extra.ws.send(JSON.stringify({type:'augment',choice:'haste'}));
   assert.equal((await denied).status,'invalid');
   assert.ok(await a.locator('#augment').isHidden());
-  const first = await wall.until(m=>m.phase==='battle' && m.tick>0,8000);
+  const first = await wall.until(m=>m.phase==='selection' && m.tick===0,8000);
   assert.ok(first.players.every(p=>p.online && !p.augment));
-  const battleStart = elapsed();
-  const countdownMs=battleStart-startAt;
+  const selectionStart=elapsed();
+  const countdownMs=selectionStart-startAt;
   assert.ok(countdownMs>=5000 && countdownMs<7000, 'unexpected countdown: '+countdownMs);
   assert.equal(first.spectators,1);
   assert.ok(!JSON.stringify(first).includes('승리 '));
@@ -107,14 +107,14 @@ async function run(game,browser) {
   assert.equal(targets.selfId,0);
   await Promise.all(users.map(async u=>{
     const ack=u.client.until(m=>m.type==='augmentAck');
-    u.choice = ['armor','haste','power'][u.client.id % 3];
+    // Concentrate sustained area attacks on the outer ring for the input stress phase.
+    u.choice = u.client.id>120 ? 'tang' : u.client.id%2 ? 'hwasan' : 'shaolin';
     u.client.ws.send(JSON.stringify({type:'augment',choice:u.choice}));
     assert.equal((await ack).status,'applied');
   }));
   await Promise.all([a,b].map(async p=>{
-    await p.locator('#augment').tap();
-    await p.locator('[data-choice=armor]').tap();
-    await p.waitForFunction(()=>document.querySelector('#augmentName').textContent.includes('철벽'));
+    await p.locator('[data-choice=shaolin]').tap();
+    await p.waitForFunction(()=>document.querySelector('#augmentName').textContent.includes('소림'));
   }));
   await wall.until(m=>m.players?.filter(p=>p.online && p.augment).length===150);
   const watch = extra.until(m=>m.type==='watchAck');
@@ -122,10 +122,15 @@ async function run(game,browser) {
   assert.ok((await watch).accepted);
   const view=await extra.until(m=>m.watching===1);
   assert.ok(view.players.length<=13);
-  assert.equal(view.players.at(-1).augment,'armor');
+  assert.equal(view.players.at(-1).augment,'shaolin');
   assert.equal((await extra.send({type:'choose',mode:'guard',seq:1})).status,'invalid');
   console.log('150 registered, 151st spectating, countdown',countdownMs,'ms');
 
+  const started = await wall.until(m=>m.phase==='battle',12000);
+  const battleStart = elapsed();
+  const selectionMs = battleStart-selectionStart;
+  assert.ok(selectionMs>=9800 && selectionMs<11500);
+  assert.ok(started.players.every(p=>p.augment));
   async function touch(p) {
     const times=[];
     for (let i=0;i<100;i++) {
@@ -142,7 +147,7 @@ async function run(game,browser) {
   async function bursts() {
     for (let i=0; i<5; i++) {
       await Promise.all(users.map(async u=>{
-        const mode = ['attack','guard','evade','attack','guard'][(u.client.id+i)%5];
+        const mode = i===4 ? 'guard' : ['attack','guard','evade','attack','guard'][(u.client.id+i)%5];
         const t=performance.now();
         const ack=await u.client.send({type:'choose',mode,seq:++u.seq});
         delays.push(performance.now()-t);
@@ -168,6 +173,8 @@ async function run(game,browser) {
   }
   const [phoneA,phoneB]=await Promise.all([touch(a),touch(b),bursts(),capture(display,'battle'),capture(a,'phone')]);
   console.log('ACKs',ackCount,'rejoins 15, stale retries rejected',phoneA,phoneB);
+  // Release guards after both 100-input samples so neither test phone dies mid-sample.
+  await Promise.all(users.map(u=>u.client.send({type:'choose',mode:'attack',seq:++u.seq})));
   const losses = await wall.until(m=>m.alive>1 && m.players?.some(p=>p.id>2 && !p.hp),85000);
   const spectator = users.find(u=>!losses.players.find(p=>p.id===u.client.id).hp);
   assert.ok(spectator);
@@ -178,11 +185,11 @@ async function run(game,browser) {
     watcher.ws.send(JSON.stringify({type:'watch',target:target.id}));
     assert.ok((await ack).accepted);
     await watcher.until(m=>m.watching===target.id && m.players.some(p=>p.id===target.id));
-    assert.equal((await watcher.send({type:'choose',mode:'attack',seq:6})).status,'out');
+    assert.equal((await watcher.send({type:'choose',mode:'attack',seq:7})).status,'out');
   }
   const end=await wall.until(m=>m.phase==='finished',110000);
   const battleMs=elapsed()-battleStart;
-  const simulationMs=(end.tick-first.tick)*rules.tickMs;
+  const simulationMs=(end.tick-started.tick)*rules.tickMs;
   assert.ok(Math.abs(battleMs-simulationMs)<2000, 'game clock drift: '+(battleMs-simulationMs)+' ms');
   assert.equal(end.count,150);
   assert.ok(end.alive<=1);
@@ -232,11 +239,11 @@ async function run(game,browser) {
   await display.waitForFunction(()=>frame?.phase==='countdown' && frame.bots===148);
   await a.waitForFunction(()=>frame?.phase==='countdown' && frame.count===150);
   await capture(display,'local-demo');
-  await display.waitForFunction(()=>frame?.phase==='battle' && frame.players.length===150);
+  await display.waitForFunction(()=>frame?.phase==='battle' && frame.players.length===150,undefined,{timeout:18000});
   assert.equal(await display.evaluate(()=>frame.players.filter(p=>p.bot && p.augment).length),148);
   assert.deepEqual(errors,[]);
   delays.sort((x,y)=>x-y);
-  const report={sessions:records.length,bots:ready.bots,countdownMs,lateSpectators:first.spectators,phoneA,phoneB,ackCount,
+  const report={sessions:records.length,bots:ready.bots,countdownMs,selectionMs,lateSpectators:first.spectators,phoneA,phoneB,ackCount,
     ackP95:Math.ceil(delays[Math.ceil(delays.length*.95)-1]),ackMax:Math.ceil(delays.at(-1)),
     rejoined:15,staleRejected:15,spectatorChecked:!!spectator,battleMs,simulationMs,elapsedMs:roundMs,
     finalTick:end.tick,alive:end.alive,winner:end.result.winner,reason:end.result.reason};

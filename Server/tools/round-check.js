@@ -50,6 +50,9 @@ try {
   await see(late,'#stage','관전 대기실');
   assert.ok(await late.locator('#nickname').isHidden());
   await capture(wall,'countdown');
+  await Promise.all(phones.map(p=>p.locator('[data-choice=hwasan]').tap()));
+  await capture(wall,'selection');
+  await a.waitForSelector('[data-mode=evade]:enabled',{timeout:12000});
   await Promise.all(phones.map((phone,i) =>
     phone.locator('[data-mode=' + ['evade','guard','guard','attack'][i] + ']').tap()));
   for (const viewer of [empty,late]) {
@@ -66,25 +69,31 @@ try {
   await capture(a,'return');
   await see(wall,'#zone','축소 중',16000);
   await capture(wall,'shrinking');
-  await see(a,'#rank','4위',55000);
-  assert.ok(await a.locator('.controls').isHidden());
-  await capture(a,'eliminated');
-  assert.ok(Number(await a.locator('#zoneDamage').textContent()) > 0);
-  await a.selectOption('#target','4');
-  await see(a,'#name','관전 중 · 참가자4 #4');
-  await a.reload();
-  await see(a,'#name','관전 중 · 참가자4 #4');
-  assert.ok(await a.locator('[data-mode=attack]').isDisabled());
-  await capture(a,'watch');
+  await wall.waitForFunction(()=>frame.alive===3,undefined,{timeout:55000});
+  const eliminated = await wall.evaluate(()=>frame.players.find(p=>!p.hp).id);
+  const viewer = phones[eliminated-1];
+  await see(viewer,'#rank','4위');
+  assert.ok(await viewer.locator('.controls').isHidden());
+  await capture(viewer,'eliminated');
+  // Follow the other stationary guard, then pick a remaining fighter after it falls.
+  const watched = eliminated===2 ? 3 : 2;
+  await viewer.selectOption('#target',String(watched));
+  const name = '관전 중 · 참가자'+watched+' #'+watched;
+  await see(viewer,'#name',name);
+  await viewer.reload();
+  await see(viewer,'#name',name);
+  assert.ok(await viewer.locator('[data-mode=attack]').isDisabled());
+  await capture(viewer,'watch');
   console.log('Return, shrink, personal result, spectator selection and reload passed');
-  await see(a,'#watchHint','관전 대상 탈락',55000);
-  await capture(a,'reselect');
-  assert.equal(await a.locator('#target option[value="4"]').count(),0);
-  await a.selectOption('#target','2');
-  await see(a,'#name','관전 중 · 참가자2 #2');
-  await a.setViewportSize({width:740,height:360});
-  await capture(a,'landscape');
-  await a.setViewportSize({width:390,height:844});
+  await see(viewer,'#watchHint','관전 대상 탈락',55000);
+  await capture(viewer,'reselect');
+  assert.equal(await viewer.locator('#target option[value="'+watched+'"]').count(),0);
+  const nextId = await viewer.locator('#target option').nth(1).getAttribute('value');
+  await viewer.selectOption('#target',nextId);
+  await see(viewer,'#name','관전 중 · 참가자'+nextId+' #'+nextId);
+  await viewer.setViewportSize({width:740,height:360});
+  await capture(viewer,'landscape');
+  await viewer.setViewportSize({width:390,height:844});
   await wall.locator('#next').waitFor({state:'visible', timeout:50000});
   const winner = await wall.locator('#winner').textContent();
   const quote = await wall.textContent('#quote');
@@ -95,6 +104,7 @@ try {
     assert.equal(await phone.textContent('#quote'),quote);
     assert.ok(await phone.locator('#target').isHidden());
   }
+  assert.ok(Number(await a.locator('#zoneDamage').textContent()) > 0);
   await capture(wall,'result-wall');
   await capture(a,'result-phone');
   await wall.locator('#next').click();

@@ -84,11 +84,11 @@ test('a returning fighter cannot attack, even if a target is in range', () => {
   const m = new Match();
   const a = m.join(), b = m.join();
   Object.assign(a,{x:790, ready:0, hp:11});
-  Object.assign(b,{x:755, ready:0});
+  Object.assign(b,{x:755, ready:0, augment:'hwasan'});
   m.step();
   assert.equal(a.hp,0);
   assert.equal(b.hp,300);
-  assert.deepEqual(m.hits.map(h => [h.from,h.damage]),[[b.id,5],[0,6]]);
+  assert.deepEqual(m.hits.map(h => [h.from,h.damage]),[[b.id,6],[0,5]]);
   assert.equal(m.result.winner,b.id);
   assert.equal(m.result.reason,'survivor');
   assert.equal(m.choose(b,choose('guard')), 'finished');
@@ -125,6 +125,8 @@ test('combat and zone deaths on one tick use the HP of all and only the final su
   Object.assign(d,{x:10, hp:9});
   m.step();
   assert.equal(d.rank,4);
+  a.augment=b.augment='hwasan';
+  a.target=b; b.target=a;
   Object.assign(a,{x:760,y:300,hp:4,ready:0});
   Object.assign(b,{x:770,y:300,hp:4,ready:0});
   Object.assign(c,{x:800,y:300,hp:8});

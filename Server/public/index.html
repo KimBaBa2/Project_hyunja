@@ -52,7 +52,7 @@
         <button data-mode="evade" disabled>회피<small id="evadeTime">거리 확보</small></button>
       </div>
       <div class="skills">
-        <button id="augment" aria-haspopup="dialog" disabled><span id="augmentName">증강 선택</span><small id="augmentEffect">경기당 1개</small></button>
+        <button id="augment" aria-haspopup="dialog" disabled><span id="augmentName">문파 선택</span><small id="augmentEffect">첫 증강</small></button>
         <button id="ultimate" disabled>필살기<small>기능 구현 중</small></button>
       </div>
       <div class="row metrics"><span id="latency">확정 대기 중</span><span id="rate">목표 300 ms 이내</span></div>
@@ -74,10 +74,12 @@
     </section>
   </main>
   <dialog id="picker" aria-labelledby="pickerTitle" aria-describedby="pickerHint">
-    <h2 id="pickerTitle">증강 선택</h2>
-    <p id="pickerHint">이번 경기에서 사용할 증강을 하나 고르세요.<br>선택 후에는 바꿀 수 없습니다.</p>
+    <div class="row"><span class="eyebrow">첫 증강</span><strong id="pickerTime" role="timer"></strong></div>
+    <progress id="pickProgress" aria-label="문파 선택 남은 시간" max="10" value="10"></progress>
+    <h2 id="pickerTitle">문파를 선택하세요</h2>
+    <p id="pickerHint">선택한 문파는 이번 경기 동안 유지됩니다.<br>시간이 끝나면 자동으로 배정됩니다.</p>
     <div id="choices"></div>
-    <button id="later">나중에 선택</button>
+    <button id="later">전장 보기</button>
   </dialog>
 </body>
 </html>

@@ -9,6 +9,7 @@ namespace Hyunja
     [Serializable] internal class AugmentOption
     {
         public string id = "", name = "";
+        public float reach, width;
     }
 
     [Serializable] internal class ArenaRules
@@ -27,6 +28,8 @@ namespace Hyunja
     {
         public int id = 0, x = 0, y = 0, hp = 0, walkFrame = 0;
         public string mode = "", augment = "";
+        public int aim = -1;
+        public bool spraying;
         public bool online = false, outside = false;
     }
 
@@ -92,7 +95,7 @@ namespace Hyunja
         Texture2D qr, sage, attack;
         const float SlashSeconds = 0.3f;
         readonly List<(Vector2 center, float angle, double start)> slashes = new();
-        readonly Dictionary<int, Vector2> fighters = new();
+        readonly Dictionary<int, Fighter> fighters = new();
         GUIStyle text;
         Font font;
         bool connected;
@@ -185,7 +188,7 @@ namespace Hyunja
             if (next.hits.Length == 0 || next.hits[^1].id <= previousId) return;
             fighters.Clear();
             foreach (var p in next.players)
-                fighters[p.id] = new Vector2(960f * p.x / room.rules.width, 600f * p.y / room.rules.height);
+                fighters[p.id] = p;
 
             double now = Time.unscaledTimeAsDouble;
             foreach (var hit in next.hits)
@@ -194,10 +197,12 @@ namespace Hyunja
                 float age = (next.tick - hit.tick) * room.rules.tickMs / 1000f;
                 if (age >= SlashSeconds || !fighters.TryGetValue(hit.from, out var from) ||
                     !fighters.TryGetValue(hit.to, out var to)) continue;
-                Vector2 delta = to - from;
+                if (from.augment != "hwasan") continue;
+                Vector2 start = Position(from), end = Position(to);
+                Vector2 delta = end - start;
                 float angle = delta == Vector2.zero ? (hit.from < hit.to ? 0 : 180) :
                     Mathf.Atan2(delta.y, delta.x) * Mathf.Rad2Deg;
-                slashes.Add(((from + to) * 0.5f, angle, now - age));
+                slashes.Add(((start + end) * 0.5f, angle, now - age));
             }
         }
 
@@ -265,7 +270,7 @@ namespace Hyunja
             Label(810, 63, 586, $"참가 확정  {total}명    ·    입력 중  {state.entering}명",
                 24, Mint, TextAnchor.MiddleRight);
             Box(44, 150, 1008, 700, Panel);
-            Label(80, 178, 930, counting ? $"게임 시작 {state.remaining}초 전" : "참가자 명단",
+            Label(80, 178, 930, counting ? $"문파 선택 {state.remaining}초 전" : "참가자 명단",
                 36, counting ? Gold : Color.white);
             string hint = counting ? "신규 참가 마감  ·  닉네임과 승리 대사 입력을 마쳐 주세요." :
                 !string.IsNullOrEmpty(state.notice) ? state.notice :
@@ -292,7 +297,7 @@ namespace Hyunja
             Box(1076, 652, 320, 198, Panel);
             Label(1076, 700, 320, $"관전 {state.spectators}명", 22, Mint, TextAnchor.MiddleCenter);
             Label(1076, 756, 320,
-                state.bots > 0 ? $"봇 {state.bots}명 포함" : counting ? "곧 전투가 시작됩니다" : "승리 대사는 선택 사항입니다",
+                state.bots > 0 ? $"봇 {state.bots}명 포함" : counting ? "곧 문파를 선택합니다" : "승리 대사는 선택 사항입니다",
                 17, Dim, TextAnchor.MiddleCenter);
         }
 
@@ -320,7 +325,8 @@ namespace Hyunja
         void DrawZone()
         {
             var zone = state.zone;
-            string status = zone.radius <= 0 ? "안전 구역 폐쇄 · 지속 피해" :
+            string status = state.phase == "selection" ? $"문파 선택  ·  {state.remaining}초 후 전투 시작" :
+                zone.radius <= 0 ? "안전 구역 폐쇄 · 지속 피해" :
                 zone.startsIn > 0 ? $"안전 구역 축소 {zone.startsIn}초 전" :
                 $"안전 구역 축소 중 · 폐쇄까지 {zone.closesIn}초";
             if (state.phase != "finished")
@@ -366,13 +372,50 @@ namespace Hyunja
             Label(180, hasLine ? 642 : 568, 736, values, 20, Dim, TextAnchor.MiddleCenter);
         }
 
+        Vector2 Position(Fighter p) => new Vector2(960f * p.x / room.rules.width, 600f * p.y / room.rules.height);
+
+        void DrawAttackAreas(bool crowded)
+        {
+            var matrix = GUI.matrix;
+            float scale = 960f / room.rules.width;
+            GUI.BeginGroup(new Rect(68, 215, 960, 600));
+            var groupMatrix = GUI.matrix;
+            foreach (var p in state.players)
+            {
+                if (p.hp <= 0 || (p.aim < 0 && !p.spraying)) continue;
+                var center = Position(p);
+                foreach (var option in room.rules.augments)
+                {
+                    if (option.id != p.augment) continue;
+                    float reach = option.reach * scale;
+                    if (p.augment == "shaolin" && p.aim >= 0)
+                    {
+                        GUIUtility.RotateAroundPivot(p.aim, center);
+                        float width = option.width * scale;
+                        Box(center.x, center.y - width/2, reach, width, new Color(1f,.57f,.22f,crowded ? .10f : .22f));
+                        Box(center.x, center.y - 1, reach, 2, Gold);
+                        GUI.matrix = groupMatrix;
+                    }
+                    if (p.augment == "tang" && p.spraying)
+                    {
+                        var bounds = new Rect(center.x - reach, center.y - reach, reach*2, reach*2);
+                        GUI.DrawTexture(bounds, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0,
+                            new Color(.47f,1f,.54f,crowded ? .36f : .85f), 2, reach);
+                    }
+                    break;
+                }
+            }
+            GUI.EndGroup();
+            GUI.matrix = matrix;
+        }
+
         void DrawBattle()
         {
             string count = $"생존  {state.alive} / {state.count}명";
             string detail = state.bots > 0 ? $"봇 {state.bots}명 포함" : "연결됨";
             Label(875, 63, 520, $"{count}    ·    {detail}", 24, Mint, TextAnchor.MiddleRight);
             Box(44, 150, 1008, 700, Panel);
-            Label(67, 162, 440, $"진행 {state.tick * room.rules.tickMs / 1000}초", 17, Dim);
+            Label(67, 162, 440, state.phase == "selection" ? "전투 준비" : $"진행 {state.tick * room.rules.tickMs / 1000}초", 17, Dim);
             Label(824, 162, 70, "공격", 17, Red);
             Label(900, 162, 70, "수비", 17, Mint);
             Label(976, 162, 70, "회피", 17, Blue);
@@ -381,6 +424,7 @@ namespace Hyunja
             for (int y = 0; y <= 600; y += 60) Box(68, 215 + y, 960, 1, Grid);
 
             bool crowded = state.alive > 16;
+            DrawAttackAreas(crowded);
             DrawSlashes(crowded ? 30 : 57);
             int augmented = 0;
             foreach (var p in state.players)
@@ -402,9 +446,13 @@ namespace Hyunja
                         break;
                     }
                 }
+                var originalColor = GUI.color;
+                if (p.mode == "evade") GUI.color = new Color(1f, 1f, 1f, .45f);
                 GUI.DrawTextureWithTexCoords(new Rect(x-r, y-r, 2*r, 2*r), sage,
                     new Rect(p.walkFrame / 6f, 0, 1f / 6f, 1));
-                if (crowded && hasAugment) Box(x+r-4, y-r, 5, 5, Gold);
+                GUI.color = originalColor;
+                if (crowded && hasAugment)
+                    Box(x+r-4, y-r, 5, 5, p.augment == "hwasan" ? Red : p.augment == "shaolin" ? Gold : Mint);
                 Box(x-r-4, y-r-10, 2*r+8, 5, Navy);
                 Box(x-r-4, y-r-10, (2*r+8)*p.hp / (float)room.rules.maxHp, 5, color);
                 int size = crowded ? 10 : 15;
@@ -425,7 +473,7 @@ namespace Hyunja
                     }
                 }
             }
-            Label(188, 162, 130, $"증강 {augmented}명", 17, Gold);
+            Label(188, 162, 130, $"문파 {augmented}명", 17, Gold);
             if (state.phase == "finished") DrawResult();
             DrawInvite();
             Box(1076, 652, 320, 198, Panel);
