@@ -57,7 +57,7 @@ button small { display:block; font-size:12px; font-weight:600; opacity:.8; margi
 #picker { width:min(360px,92vw); max-height:94dvh; padding:22px; border:1px solid #45617c;
   border-radius:20px; color:var(--ink); background:#101f36; text-align:left }
 #picker::backdrop, #credits::backdrop { background:#060e1dcc }
-#picker h2 { font-size:23px; letter-spacing:-.05em }
+#picker h2 { font-size:clamp(18px, 6vw, 23px); letter-spacing:-.05em }
 #pickerTime { color:var(--amber); font-size:20px }
 #pickProgress { display:block; width:100%; height:5px; accent-color:var(--amber); margin:6px 0 16px }
 #sects [data-choice=hwasan] { --accent:var(--hot) }
