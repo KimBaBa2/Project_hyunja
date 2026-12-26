@@ -29,7 +29,7 @@ function encodeFrame({tick, alive, players, hits, swings, cues = [], walls = [],
   // H07, H12 and H14 follow a visible fighter. Reuse that row instead of retransmitting ID and position.
   let cueSize = 0;
   for (const c of cues) cueSize += c.kind==='H07' || c.kind==='H12' || c.kind==='H14' ? 2 :
-    c.kind==='H12Hit' ? 3 : c.kind==='H07Parry' ? 4 : cueBytes;
+    c.kind==='H12Hit' ? 3 : c.kind==='H07Parry' ? 4 : c.cuts ? c.cuts.reduce((n,p)=>n+(p.target==null?3:4),6) : cueBytes;
   if (cues.length > 255) throw new RangeError('Too many cues in phone frame');
   // The one-byte count escapes to a full count during overlapping H15 casts.
   const imageCountBytes = images.length >= 255 ? 2 : 0;
@@ -92,6 +92,28 @@ function encodeFrame({tick, alive, players, hits, swings, cues = [], walls = [],
     at += swingBytes;
   }
   for (const c of cues) {
+    if (c.cuts) {
+      // 0001 + 4-bit cast age, uint16 owner. Each point uses 11 bits X, 10 Y
+      // (arena 1440 x 900) and 3 for the cut count or original strike slot.
+      const age=tick-c.start;
+      if (age<0 || age>15 || c.cuts.length>4) throw new RangeError('Invalid Plum Blink');
+      view.setUint8(at++, 0x10 | age);
+      view.setUint16(at,c.owner);
+      at+=2;
+      for (let i=-1;i<c.cuts.length;i++) {
+        const point=i<0?c:c.cuts[i], x=Math.round(point.x), y=Math.round(point.y);
+        if (x<0 || x>2047 || y<0 || y>1023) throw new RangeError('Invalid Plum Blink position');
+        // The spare high bit on a cut signals a visible target's row for packed layouts.
+        const row=i<0 || point.target==null ? -1 : players.findIndex(p=>p.id===point.target);
+        if (i>=0 && point.target!=null && (row<0 || row>15)) throw new RangeError('Missing Plum Blink target');
+        const bits=(i<0?c.cuts.length:point.id)<<21 | x<<10 | y | (row<0?0:0x800000);
+        view.setUint8(at++,bits>>>16);
+        view.setUint16(at,bits & 65535);
+        at+=2;
+        if (row>=0) view.setUint8(at++,row);
+      }
+      continue;
+    }
     if (c.kind==='H12' || c.kind==='H12Hit') {
       const index = players.findIndex(p=>p.id===c.owner);
       const age = tick - c.start;
@@ -219,6 +241,22 @@ function decodeFrame(data, rules, info, names) {
   const cues = [], walls = [], images = [];
   for (let i = view.getUint8(16); i > 0; i--) {
     const code = view.getUint8(at);
+    if ((code & 0xf0) === 0x10) {
+      const age=code & 15, owner=view.getUint16(at+1), cuts=[];
+      at+=3;
+      const center=view.getUint8(at)<<16 | view.getUint16(at+1);
+      at+=3;
+      for (let n=center>>>21;n>0;n--) {
+        const bits=view.getUint8(at)<<16 | view.getUint16(at+1);
+        const cut={id:bits>>21 & 3,x:bits>>10 & 2047,y:bits & 1023};
+        at+=3;
+        if (bits & 0x800000) cut.target=players[view.getUint8(at++)].id;
+        cuts.push(cut);
+      }
+      cues.push({kind:age<12?'HU3':'HU3Bloom',owner,start:tick-age,
+        x:center>>10 & 2047,y:center & 1023,cuts});
+      continue;
+    }
     if ((code & 0xe0) === 0x20) {
       const bits = view.getUint16(at);
       cues.push({kind:'H12', owner:players[bits >> 9 & 15].id,

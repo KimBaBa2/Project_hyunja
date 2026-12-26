@@ -36,11 +36,24 @@ Object.assign(blade,{x:600,y:400,augment:'hwasan',cards:['H01','H02','H03','H04'
 Object.assign(enemy,{x:690,y:400,augment:'shaolin'});
 blinkMatch.tick=300;
 assert.equal(ultimate(blade,blinkMatch.tick,blinkMatch.players),'applied');
-for(let age=0;age<=12;age++){
+for(let age=0;age<=60;age++){
   blinkMatch.tick++;
   blade.y=400+age*4;
   prepare(blinkMatch,blinkMatch.players,[]);
-  samples.set(300+age,structuredClone({...blinkMatch.snapshot(),spectators:0}));
+  if([0,1,5,11,12,13,24,59,60].includes(age))
+    samples.set(300+age,structuredClone({...blinkMatch.snapshot(),spectators:0}));
+}
+// The closest opponent anchors the bloom. Each strike stays where its own target stood.
+const group=new Match();
+const blinkCaster=Object.assign(group.join(),{x:760,y:420,augment:'hwasan',cards:blade.cards});
+for(const [x,y] of [[720,420],[680,380],[677,474],[800,472]])
+  Object.assign(group.join(),{x,y,augment:'shaolin'});
+group.tick=900;
+assert.equal(ultimate(blinkCaster,group.tick,group.players),'applied');
+for(let age=0;age<=60;age++){
+  group.tick++;
+  prepare(group,group.players,[]);
+  if([0,8,10,11,14,25,60].includes(age))samples.set(900+age,structuredClone({...group.snapshot(),spectators:0}));
 }
 // One activation, then one block and two simultaneous blocks from opposite sides.
 const veilMatch=new Match();
@@ -111,7 +124,7 @@ try{
     const show=async (age,focus=1,watching=false)=>{
       const state=samples.get(age);
       const view=mobile?{...nearby(state,watching?{watching:focus}:state.players[focus-1]),
-        selfId:watching?0:focus,ultimate:watching?undefined:focus===1?'백팔나한권':'만천화우',used:!watching}:state;
+        selfId:watching?0:focus,ultimate:watching?undefined:age>=900 || (age>=300 && age<=360)?'매화무영검':focus===1?'백팔나한권':'만천화우',used:!watching}:state;
       return page.evaluate(state=>{
         performance.now=()=>state.tick*rules.tickMs;
         update(state);
@@ -121,7 +134,9 @@ try{
           const skill=Object.entries(skills).find(([,s])=>s.image===image);
           if(image===thrust)throw new Error("Overlapping base thrust during flurry");
           if(skill?.[0]==='afterimage' && ctx.getTransform().a>=0)throw new Error('Lost H15 facing');
-          if(skill?.[0]==='parry'||skill?.[0]==='qiGuardHit'){
+          if(skill?.[0]==='blink'){
+            draws.push(['blink'+draws.length,y/h*skill[1].columns+x/w]);
+          } else if(skill?.[0]==='parry'||skill?.[0]==='qiGuardHit'){
             const {a,b}=ctx.getTransform();
             const key=skill[0]+draws.filter(([name])=>name.startsWith(skill[0])).length;
             draws.push([key,[y/h*skill[1].columns+x/w,(Math.round(Math.atan2(b,a)*180/Math.PI)+360)%360]]);
@@ -176,13 +191,25 @@ try{
     }
     for (const watching of [false,true]) {
       const blink=age=>show(300+age,1,watching);
-      assert.deepEqual(await blink(0),{blink:0});
-      assert.deepEqual(await blink(5),{blink:15});
-      assert.deepEqual(await blink(5),{blink:15});
-      if(!watching) await page.screenshot({path:dir+'/blink-'+screen+'.png'});
-      assert.deepEqual(await blink(11),{blink:33});
-      assert.deepEqual(await blink(12),{});
+      assert.deepEqual(await blink(0),{});
+      assert.deepEqual(await blink(1),{blink0:0});
+      assert.deepEqual(await blink(5),{blink0:6});
+      assert.deepEqual(await blink(5),{blink0:6});
+      assert.deepEqual(await blink(11),{blink0:15});
+      assert.deepEqual(await blink(12),{blink0:16});
+      assert.deepEqual(await blink(13),{blink0:256,blink1:18,blink2:328});
+      assert.deepEqual(await blink(24),{blink0:273,blink1:34,blink2:345});
+      assert.deepEqual(await blink(59),{blink0:325,blink1:397});
+      assert.deepEqual(await blink(60),{});
     }
+    await show(900); // Establish this group's positions before the first cut.
+    await show(908);
+    assert.deepEqual(await show(911),{blink0:15,blink1:74,blink2:134,blink3:193});
+    await page.screenshot({path:dir+'/blink-'+screen+'.png'});
+    assert.deepEqual(await show(914),{blink0:258,blink1:19,blink2:79,blink3:138,blink4:198,blink5:330});
+    await show(925);
+    await page.screenshot({path:dir+'/bloom-'+screen+'.png'});
+    assert.deepEqual(await show(960),{});
     for (const watching of [false,true]) {
       const veil=age=>show(400+age,1,watching);
       const layers=i=>({veilBack:i,veilFront:i});
@@ -275,15 +302,16 @@ try{
         original.call(this,image,x,y,w,h,...rest);
       };
       try {
-        frame.cues=[{kind:'HU3',owner:1,start:frame.tick-2,x:0,y:0},
-                    {kind:'HU3',owner:3,start:frame.tick-6,x:90,y:80}];
-        const positions=new Map([[1,{x:50,y:40}]]);
-        drawSkills(positions,10,10,1,18,false,tickArrived);
-        drawSkills(positions,10,10,1,18,false,tickArrived+600);
+        plumBlinks.clear();
+        plumBlinks.set(1,{kind:'HU3',start:frame.tick-3,anchors:[],cuts:[{id:0,target:2,x:20,y:30}]});
+        plumBlinks.set(3,{kind:'HU3',start:frame.tick-7,anchors:[],cuts:[{id:1,x:90,y:80}]});
+        drawPlumBlinks(frame.tick,10,10,1,false,true,new Map([[2,{x:50,y:40}]]));
+        drawPlumBlinks(frame.tick+2,10,10,1,false,true,new Map([[2,{x:150,y:140}]]));
+        drawPlumBlinks(frame.tick+60,10,10,1,false,true);
       } finally { ctx.drawImage=original; ctx.restore(); }
       return draws;
     });
-    assert.deepEqual(casts,[[6,50,40],[18,100,90]]);
+    assert.deepEqual(casts,[[3,50,40],[68,100,90],[6,50,40],[71,100,90]]);
     await page.close();
   }
   // The web sheets are lossless WebP. Read stored pixels through WebGL, because a 2D canvas

@@ -327,7 +327,7 @@ export class Match {
       const p=this.players.find(v=>v.id===c.owner);
       if(!p.hp)continue;
       const angle=c.kind==='SU1' && p.swing?.thrust && p.swing.tick>=c.start ? p.swing.angle : c.angle;
-      cues.push({...c,x:p.x,y:p.y,angle});
+      cues.push({...c,x:p.x,y:p.y,...(c.kind!=='HU3' && {angle})});
     }
     const feedback=[];
     for(const p of this.players){
@@ -384,11 +384,23 @@ export function nearby(state, self) {
   // An area can reach the camera even if its owner isn't in the visible player list.
   const cues = state.cues.filter(c => {
     if(c.kind==='HU2')return visible.has(c.target);
+    if(c.kind==='HU3'||c.kind==='HU3Bloom'){
+      const inView=point=>distance2(point,focus)<=(RULES.sight+120)**2;
+      return focus && (inView(c)||c.cuts.some(inView));
+    }
     if(c.kind==='SU3')return false;
     if(c.kind==='SU2'||c.kind==='H07'||c.kind==='H07Parry'||c.kind==='H12'||c.kind==='H12Hit'||c.kind==='H14')return visible.has(c.owner);
     const radius=effectRadius[c.kind];
     return radius===undefined || (focus && distance2(c,focus)<=(RULES.sight+radius)**2);
   });
+  // Only packed phone views displace sprites. Omit target IDs when no marker can use them.
+  for(let i=0;i<cues.length;i++){
+    const c=cues[i];
+    if(!c.cuts)continue;
+    const packed=state.alive>16 || players.length>6;
+    cues[i]={...c,cuts:c.cuts.map(cut=>packed && visible.has(cut.target) ?
+      cut : {id:cut.id,x:cut.x,y:cut.y})};
+  }
   const feedback=personalFeedback(state.feedback||[],focus,visible);
   const meter=!watching&&gauge(self,state.tick,visible);
   return {...state, cues, hazards, players, hits, swings, watching, feedback, ...(meter&&{gauge:meter}), targets:live.map(p => p.id),

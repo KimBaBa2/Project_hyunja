@@ -133,8 +133,10 @@ function cast(p,c,list,hits,game){
   const {id,a,q}=c;
   const t=p.now;
   const duration={HU1:8,HU2:24,HU3:12,SU1:60,SU2:120,SU3:60,TU1:24,TU2:60,TU3:12}[id];
-  game.cues.push({kind:id,x:c.x,y:c.y,owner:p.id,start:t,until:t+duration,
-    angle:a*180/Math.PI,target:q?.id??0});
+  const cue={kind:id,x:c.x,y:c.y,owner:p.id,start:t,until:t+duration};
+  if(id==='HU3')cue.cuts=[];
+  else Object.assign(cue,{angle:a*180/Math.PI,target:q?.id??0});
+  game.cues.push(cue);
   switch(id){
     case 'HU1':
       p.root=t+8;
@@ -158,8 +160,18 @@ function cast(p,c,list,hits,game){
     case 'HU3': {
       const victims=near(list,p,3).slice(0,4);
       p.invulnerable=t+12;
-      victims.forEach((v,i)=>after(p,1+3*i,(_,rows)=>{if(v.hp)contact(rows,p,v,16,'HU3');}));
-      after(p,12,()=>move(p,q.x+9,q.y));break;
+      victims.forEach((v,i)=>after(p,1+3*i,(_,rows)=>{
+        if(!v.hp)return;
+        // Keep earlier snapshots immutable, including gaps left by fallen targets.
+        cue.cuts=[...cue.cuts,{id:i,target:v.id,x:Math.round(v.x),y:Math.round(v.y)}];
+        contact(rows,p,v,16,'HU3');
+      }));
+      after(p,12,()=>{
+        move(p,q.x+9,q.y);
+        // Repeat the final positions for two phone snapshots, then let clients finish locally.
+        game.cues.push({...cue,kind:'HU3Bloom',x:q.x,y:q.y,until:t+16});
+      });
+      break;
     }
     case 'SU1':p.fury=t+60;p.furyHits=new Set();p.ready=Math.min(p.ready,t+8);break;
     case 'SU2':p.regen=t+120;break;

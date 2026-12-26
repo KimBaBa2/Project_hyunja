@@ -45,11 +45,17 @@ namespace Hyunja
         public float reach, width;
     }
 
+    [Serializable] internal class PlumCut
+    {
+        public int id, target, x, y;
+    }
+
     [Serializable] internal class Hazard
     {
         public int id, batch, start, due;
         public float x, y, radius, endX, endY, travel, angle;
         public int owner, target, until, guards;
+        public PlumCut[] cuts;
         public string kind = "";
     }
 
@@ -144,6 +150,9 @@ namespace Hyunja
         readonly List<PlumImage> afterimages = new();
         // HU1 leaves the snapshot after eight ticks. Keep its original line through the petal tail.
         readonly List<Hazard> inkSlashes = new();
+        readonly List<Hazard> plumBlinks = new();
+        readonly HashSet<int> blinking = new();
+        readonly Dictionary<(int owner, int slot), Vector2> plumAnchors = new();
         const int InkFrames = 73;
         readonly Dictionary<int, Hazard> flurries = new();
         const float DustSeconds = 0.3f;
@@ -437,6 +446,7 @@ namespace Hyunja
             {
                 foreach (var p in state.players)
                 {
+                    if (blinking.Contains(p.id)) continue;
                     var pose = p;
                     var scale = Vector2.one;
                     int flash = 0;
@@ -503,6 +513,9 @@ namespace Hyunja
         {
             inkSlashes.Clear();
             afterimages.Clear();
+            plumBlinks.Clear();
+            plumAnchors.Clear();
+            blinking.Clear();
             flurries.Clear();
             slashes.Clear();
             forceCombos.Clear();
@@ -555,6 +568,19 @@ namespace Hyunja
                     if (cue.kind == "HU1" && !inkSlashes.Exists(c => c.owner == cue.owner && c.start == cue.start))
                         inkSlashes.Add(cue);
             }
+
+            // The server sends the landing only briefly. Keep its frozen points for the tail.
+            blinking.Clear();
+            plumBlinks.RemoveAll(c => c.kind == "HU3" || next.tick - c.start >= 60);
+            foreach (var cue in next.cues)
+            {
+                if (cue.kind == "HU3") blinking.Add(cue.owner);
+                else if (cue.kind != "HU3Bloom" ||
+                         plumBlinks.Exists(c => c.owner == cue.owner && c.start == cue.start)) continue;
+                plumBlinks.Add(cue);
+            }
+
+            if (plumBlinks.Count == 0) plumAnchors.Clear();
 
             // An initial snapshot restores mature blossoms. Only animate newly gained stacks.
             foreach (var p in next.players)
@@ -864,7 +890,7 @@ namespace Hyunja
             {
                 if (cue.kind != "H07" && cue.kind != "H14" && !(front && (cue.kind == "H07Parry" ||
                     cue.kind == "H12" || cue.kind == "H12Hit"))) continue;
-                if (!fighters.TryGetValue(cue.owner, out var owner)) continue;
+                if (blinking.Contains(cue.owner) || !fighters.TryGetValue(cue.owner, out var owner)) continue;
                 if (owner.hp <= 0 && cue.kind != "H12Hit") continue;
                 // A lethal overflow removes the crowd marker before the break finishes.
                 var center = ScreenPoint(owner.x, owner.y);
@@ -921,6 +947,42 @@ namespace Hyunja
             }
         }
 
+        // Same 30 fps atlas as the phone: four 64-frame cuts and two 72-frame blossom layers.
+        void DrawPlumBlinks(bool dense, bool front)
+        {
+            if (plumBlinks.Count == 0) return;
+            float elapsed = (float)(Time.unscaledTimeAsDouble - receivedAt);
+            float zoom = dense ? crowdZoom : 1;
+            Vector2 offset = dense ? crowdOffset : Vector2.zero;
+            GUI.BeginGroup(new Rect(68, 215, 960, 600));
+            foreach (var cast in plumBlinks)
+            {
+                float age = state.tick - cast.start + elapsed * 1000 / room.rules.tickMs;
+                if (age < 0 || age >= 60) continue;
+                float opacity = (compact ? .58f : 1) * Mathf.Min(1, (60-age)/6);
+                if (front && cast.cuts != null) foreach (var cut in cast.cuts)
+                {
+                    int i = Mathf.FloorToInt((age-1-3*cut.id) * room.rules.tickMs * .03f);
+                    if (i < 0 || i >= 64) continue;
+                    // Resolve the marker once so movement and later packing cannot drag the ink.
+                    var key = (cast.owner, cut.id);
+                    if (!plumAnchors.TryGetValue(key, out var anchor))
+                    {
+                        anchor = dense && markers.TryGetValue(cut.target, out var mark)
+                            ? (mark-new Vector2(68,215)-offset)/zoom : ArenaPoint(cut.x,cut.y);
+                        plumAnchors[key] = anchor;
+                    }
+                    SkillFrame(skillPlumBlink, 20, 20, cut.id*64+i, anchor*zoom+offset,
+                        176*ArenaScale*zoom, .5f, .5f, 0, opacity);
+                }
+                int bloom = Mathf.FloorToInt(((age-12) * room.rules.tickMs - 30) * .03f);
+                if (cast.kind == "HU3Bloom" && bloom >= 0 && bloom < 72)
+                    SkillFrame(skillPlumBlink, 20, 20, (front ? 328 : 256)+bloom,
+                        ArenaPoint(cast.x,cast.y)*zoom+offset, 176*ArenaScale*zoom, .5f, .5f, 0, opacity);
+            }
+            GUI.EndGroup();
+        }
+
         void DrawSkills(bool crowded)
         {
             float elapsed = (float)(Time.unscaledTimeAsDouble - receivedAt);
@@ -944,11 +1006,6 @@ namespace Hyunja
                 var center = fighters.TryGetValue(cue.owner, out var owner) ? Position(owner) : at;
                 switch (cue.kind)
                 {
-                    case "HU3":
-                        // 36 frames over the 12 server ticks before landing.
-                        int blinkFrame = (state.tick - cue.start) * 3 + (int)(elapsed * 60);
-                        SkillFrame(skillPlumBlink, 6, 6, blinkFrame, center, 240 * ArenaScale, .5f, .5f, 0, opacity);
-                        break;
                     case "HU2":
                         if (fighters.TryGetValue(cue.target, out var target))
                             SkillFrame(skillPlum, 6, 6, (int)(t * 30), Position(target), 128 * ArenaScale, .5f, .5f, 0, opacity);
@@ -1657,9 +1714,11 @@ namespace Hyunja
                 lighting.DrawShadows();
             }
             DrawForceCombos(dense, crowded ? 16 : 19);
+            DrawPlumBlinks(dense, false);
             DrawBodyEffects(dense, false);
             lighting.DrawBodies();
             DrawBodyEffects(dense, true);
+            DrawPlumBlinks(dense, true);
             DrawAccents(dense);
             occupied.Clear();
             if (!crowded)
@@ -1678,6 +1737,7 @@ namespace Hyunja
                 var pose = impacts.TryGetValue(p.id, out var impact) ? impact.Pose(p, Time.unscaledTimeAsDouble) : p;
                 bool hasAugment = !string.IsNullOrEmpty(p.augment);
                 if (hasAugment) augmented++;
+                if (blinking.Contains(p.id)) continue;
                 var point = ScreenPoint(pose.x, pose.y);
                 float x = point.x, y = point.y;
                 Color color = p.mode == "attack" ? Red : p.mode == "guard" ? Mint : Blue;
