@@ -483,10 +483,12 @@ const damageHits = [
 
 // The warning expires at frame 8. Keep its fixed origin for the cut and petals.
 const inkSlashes = new Map();
+const plumBlinks = new Map();
 const inkFrames = 73;
 function resetEffects() {
   feedback.reset();
   inkSlashes.clear();
+  plumBlinks.clear();
   lighting.reset();
   slashes.length = 0;
   forceMarks.clear();
@@ -653,7 +655,7 @@ function skillSheet(name, width, height, columns) {
 const skills = {
   ink:skillSheet('InkSlash',192,96,8),
   plum:skillSheet('PlumSeal',128,128,6),
-  blink:skillSheet('PlumBlink',176,176,6),
+  blink:skillSheet('PlumBlink',176,176,20),
   qiGuard:skillSheet('QiGuard',100,100,27),
   qiGuardHit:skillSheet('QiGuardHit',108,108,8),
   veilBack:skillSheet('VeilBack',96,96,16),
@@ -717,6 +719,28 @@ function effectGap(p) {
   return p.force || forceCombos.has(p.id) || qiGuards.has(p.id) ? 16 : 0;
 }
 
+// 30 fps atlas: four 64-frame cuts, then 72 frames each of floor ink and foreground petals.
+function drawPlumBlinks(tick,ox,oy,scale,crowded,front,markers) {
+  const paint = (point,index,opacity) => skillFrame(skills.blink,index,
+    ox+point.x*scale,oy+point.y*scale,176*scale,.5,.5,0,opacity);
+  for (const cast of plumBlinks.values()) {
+    const age = tick-cast.start;
+    if (age<0 || age>=60) continue;
+    const opacity = (crowded ? .58 : 1)*Math.min(1,(60-age)/6);
+    if (front) for (const cut of cast.cuts) {
+      const i = Math.floor((age-1-3*cut.id)*rules.tickMs*.03);
+      if (i<0 || i>=64) continue;
+      // Freeze the first displayed position in arena units, even when the layout changes.
+      const mark = markers?.get(cut.target);
+      const anchor = cast.anchors[cut.id] ??= mark ?
+        {x:(mark.x-ox)/scale,y:(mark.y-oy)/scale} : cut;
+      paint(anchor,64*cut.id+i,opacity);
+    }
+    const i = Math.floor(((age-12)*rules.tickMs-30)*.03);
+    if (cast.kind==='HU3Bloom' && i>=0 && i<72) paint(cast,(front?328:256)+i,opacity);
+  }
+}
+
 function drawSkills(positions,ox,oy,scale,r,crowded,now) {
   flurries.clear();
   veils.clear();
@@ -758,10 +782,6 @@ function drawSkills(positions,ox,oy,scale,r,crowded,now) {
     const owner = positions.get(c.owner);
     const cx = owner?.x ?? x, cy = owner?.y ?? y;
     switch (c.kind) {
-      case 'HU3':
-        // Three frames per tick. The sheet ends at the landing tick.
-        skillFrame(skills.blink,Math.floor((tick-c.start)*3),cx,cy,240*scale,.5,.5,0,alpha);
-        break;
       case 'HU2': {
         const target = positions.get(c.target);
         if (target) skillFrame(skills.plum,Math.floor(t*30),target.x,target.y,128*scale,.5,.5,0,alpha);
@@ -1276,12 +1296,16 @@ function draw() {
     living.some((p,i)=>living.some((q,j)=>i<j &&
       Math.abs(p.x-q.x)*scale<130 && Math.abs(p.y-q.y)*scale<128));
   const r = dense || compactFinal || crowded ? spriteSize/2 : wall ? Math.min(20,Math.max(16,scale * 23)) : Math.min(18,Math.max(16,scale * 18));
-  const players = wall ? frame.players : [...frame.players].sort((a,b) =>
+  // Keep the camera on the caster, but hide the body, shadow and labels until landing.
+  const visible = p => plumBlinks.get(p.id)?.kind !== 'HU3';
+  const players = frame.players.filter(visible);
+  if (!wall) players.sort((a,b) =>
     Number(b.id === focusId) - Number(a.id === focusId));
   const focusColor = frame.watching ? '#75d6ff' : '#ffdf47';
   const markers = dense || compactFinal ? crowdMarkers(players,positions,focusId,w,h,top,focusColor,hideDetails) : null;
   const tick = frame.tick + (now-tickArrived)/rules.tickMs;
-  lighting.ground(ctx,markers ? living.filter(p=>markers.has(p.id)) : living,markers || positions,r);
+  lighting.ground(ctx,players.filter(p=>p.hp && (!markers || markers.has(p.id))),markers || positions,r);
+  drawPlumBlinks(tick,ox,oy,scale,crowded,false);
   lighting.prepare(frame,world,tick);
   drawSkills(positions,ox,oy,scale,r,crowded,now);
   // Keep the exact boundaries readable when many ultimates overlap.
@@ -1470,6 +1494,7 @@ function draw() {
       }
     }
   }
+  drawPlumBlinks(tick,ox,oy,scale,crowded,true,markers);
   feedback.world(now,positions,markers,ox,oy,scale,r,self,dense);
   for (const {text,font,color,half,cx,cy,primary,x,y} of labels.reverse()) {
     if (!crowded && Math.abs(cx-x) > r) {
@@ -1522,7 +1547,7 @@ function draw() {
     ctx.fillText(title + '  ' + seconds.toFixed(1) + '초',w/2,43);
   }
   const moving = frame.players.some(p => world.get(p.id).x !== p.x || world.get(p.id).y !== p.y);
-  const effects = (inkSlashes.size || frame.hazards.length || frame.cues?.length || frame.walls?.length) &&
+  const effects = (inkSlashes.size || plumBlinks.size || frame.hazards.length || frame.cues?.length || frame.walls?.length) &&
     now-tickArrived < (frame.phase==='finished' ? 2000 : 150);
   if ((moving || posing || feedback.active || dust.length || swingWarning || effects || forceCombos.size || slashes.length || impacts.size || shake || lighting.lights.length) && !animation) {
     animation = requestAnimationFrame(() => {
@@ -1799,6 +1824,17 @@ function update(state) {
   // A finished round can keep broadcasting the same tick. Never restart its tail.
   if (previous?.tick !== state.tick) tickArrived = arrived;
   updateEffects(state, arrived);
+  for (const [owner,c] of plumBlinks) {
+    if (state.tick-c.start>=60 || (c.kind==='HU3' && !state.cues?.some(next=>next.cuts && next.owner===owner)))
+      plumBlinks.delete(owner);
+  }
+  for (const c of state.cues || []) {
+    if (!c.cuts) continue;
+    // Teleport directly to the server landing position, without a 100 ms glide.
+    const last = plumBlinks.get(c.owner);
+    if (c.kind==='HU3Bloom' && last?.kind!=='HU3Bloom') glide.delete(c.owner);
+    plumBlinks.set(c.owner,{...c,anchors:last?.start===c.start ? last.anchors : []});
+  }
   lighting.snapshot(previous,state);
   if (!previous || state.phase !== 'battle' || previous.tick > state.tick ||
       previous.watching !== state.watching) inkSlashes.clear();

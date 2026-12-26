@@ -318,10 +318,10 @@ test('card ranges, shields, ultimates, walls and afterimages travel in the binar
       if (view.players.some(p=>p.hidden)) seen.add('hidden');
     }
   }
-  assert.deepEqual([...seen].sort(),['H07','H07Parry','H12','H12Hit','HU1','HU2','HU3','SU1','SU1Finish','SU2','TU1','TU2','TU3','TU3Burst','hidden','image','shield','wall']);
+  assert.deepEqual([...seen].sort(),['H07','H07Parry','H12','H12Hit','HU1','HU2','HU3','HU3Bloom','SU1','SU1Finish','SU2','TU1','TU2','TU3','TU3Burst','hidden','image','shield','wall']);
 });
 
-test('Plum Blink follows an omitted caster for 12 ticks without extra frame fields or hits',()=>{
+test('Plum Blink freezes each cut and landing even if the caster is omitted',()=>{
   const m=new Match({fullRoster:true});
   const focus=m.join();
   Object.assign(focus,{x:300,y:450});
@@ -334,25 +334,59 @@ test('Plum Blink follows an omitted caster for 12 ticks without extra frame fiel
   caster.x=390;
   assert.equal(ultimate(caster,m.tick,m.players),'applied');
   const hits=[];
-  for(let age=0;age<=12;age++){
+  const cuts=[];
+  for(let age=0;age<=16;age++){
     m.tick++;
+    if(age===13)focus.x-=25; // Move away without changing the 12 nearest neighbours.
+    if(age===13)m.players[RULES.nearbyEnemies].x-=1;
     caster.y=450+age;
     prepare(m,m.players,hits);
     const local=nearby(m.snapshot(),focus);
     assert.ok(!local.players.some(p=>p.id===caster.id));
     const data=encodeFrame(local,focus,RULES);
     const {cues}=decodeFrame(data,RULES,{},{});
-    assert.equal(data.byteLength,19+16*local.players.length+(age<12?12:0));
-    if(age===12) assert.deepEqual(cues,[]);
-    else {
-      assert.equal(cues.length,1);
-      const {kind,start,owner,x,y}=cues[0];
-      assert.deepEqual([kind,start,owner,x,y],['HU3',41,caster.id,390,450+age]);
-    }
+    if(age===12)assert.deepEqual([caster.x,caster.y],[321,450]);
+    if([1,4,7,10].includes(age))cuts.push({id:cuts.length,target:cuts.length+1,x:300+cuts.length,y:450});
+    assert.equal(data.byteLength,19+16*local.players.length+(age<16?6+cuts.length*4:0));
+    if(age===16)assert.deepEqual(cues,[]);
+    else assert.deepEqual(cues,[{kind:age<12?'HU3':'HU3Bloom',start:41,owner:caster.id,
+      x:age<12?390:312,y:age<12?450+age:450,cuts}]);
   }
   assert.equal(caster.invulnerable,53);
-  assert.deepEqual([caster.x,caster.y],[321,450]);
+  assert.deepEqual([caster.x,caster.y],[321,466]); // Caster keeps moving after landing.
   assert.deepEqual(hits.map(h=>h[2]),[16,16,16,16]);
+});
+
+test('Plum Blink packs the arena limits and a sparse owner ID into a single cue',()=>{
+  assert.ok(RULES.width<=2047 && RULES.height<=1023);
+  const m=new Match(), p=m.join();
+  const state=m.snapshot();
+  const c={kind:'HU3Bloom',start:0,owner:65535,x:2047,y:1023,
+    cuts:[{id:0,x:0,y:0},{id:3,x:2047,y:1023}]};
+  const data=encodeFrame({...state,tick:15,cues:[c]},p,RULES);
+  assert.deepEqual(decodeFrame(data,RULES,{},{}).cues,[c]);
+});
+
+test('Plum Blink uses one cut per living target, keeps strike slots and adds no blossom damage',()=>{
+  for(const count of [1,2,3,4,5]){
+    const m=new Match(), caster=m.join(), hits=[];
+    Object.assign(caster,{x:600,y:450,augment:'hwasan',cards:['H01','H02','H03','H04','H14','HU3']});
+    const targets=Array.from({length:count},(_,i)=>Object.assign(m.join(),{x:610+i*10,y:450}));
+    m.tick=10;
+    assert.equal(ultimate(caster,m.tick,m.players),'applied');
+    const expected=[];
+    for(let age=0;age<=60;age++){
+      m.tick++;
+      if(age===3 && count===5)targets[1].hp=0;
+      for(const p of targets)p.y++;
+      prepare(m,m.players.filter(p=>p.hp),hits);
+      const index=(age-1)/3;
+      if(Number.isInteger(index) && index<4 && targets[index]?.hp)
+        expected.push({id:index,target:targets[index].id,x:targets[index].x,y:targets[index].y});
+      assert.deepEqual(m.snapshot().cues[0]?.cuts,age<16?expected:undefined);
+      assert.deepEqual(hits.map(row=>row[2]),expected.map(()=>16));
+    }
+  }
 });
 
 test('walls retain 1..60 ticks alongside images, and a finishing cue can reach an observer outside the actor list',()=>{
