@@ -26,7 +26,7 @@ namespace Hyunja
     [Serializable] internal class Fighter
     {
         public int id = 0, x = 0, y = 0, hp = 0, walkFrame = 0;
-        public string mode = "", augment = "";
+        public string mode = "", augment = "", nickname = "";
         public bool online = false, outside = false;
     }
 
@@ -409,7 +409,12 @@ namespace Hyunja
                 Box(x-r-4, y-r-10, (2*r+8)*p.hp / (float)room.rules.maxHp, 5, color);
                 int size = crowded ? 10 : 15;
                 float labelY = y-r-21-size/2f-7;
-                Label(x-30, labelY, 60, "#" + p.id, size, Color.white, TextAnchor.MiddleCenter);
+                string tag = "#" + p.id;
+                if (!crowded && !string.IsNullOrEmpty(p.nickname)) tag = p.nickname + " " + tag;
+                text.fontSize = size;
+                float tagWidth = crowded ? 60 : text.CalcSize(new GUIContent(tag)).x + 8;
+                float tagX = crowded ? x - 30 : Mathf.Clamp(x - tagWidth / 2, 68, 1028 - tagWidth);
+                Label(tagX, labelY, tagWidth, tag, size, Color.white, TextAnchor.MiddleCenter);
                 if (!crowded)
                 {
                     Label(x-40, y-71, 80, p.hp.ToString(), 14, color, TextAnchor.MiddleCenter);

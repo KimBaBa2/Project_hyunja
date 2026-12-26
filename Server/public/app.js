@@ -214,6 +214,54 @@ function position(p) {
   return {x:p.x + (from?.x - p.x || 0) * left, y:p.y + (from?.y - p.y || 0) * left};
 }
 
+// Lay out the focus first, then paint it last so nearby names cannot cover it.
+function phoneLabels(players, positions, focusId, r, w, h, top, focusColor) {
+  const labels = [];
+  const occupied = [{cx:w/2,cy:h/2,half:r+8,height:r+13}];
+  for (const p of players) {
+    if (!p.hp) continue;
+    const {x,y} = positions.get(p.id);
+    if (x < -r || x > w+r || y < top-r || y > h-46+r) continue;
+    const primary = p.id === focusId;
+    const color = primary ? focusColor : '#f1f7ff';
+    const font = primary ? 'bold 15px sans-serif' : 'bold 12px sans-serif';
+    ctx.font = font;
+    const number = '#' + p.id;
+    let text = p.nickname || number;
+    let cy = Math.max(top+10, y-r-(primary ? 32 : 22));
+    const bounds = () => {
+      const half = Math.min(w/2-4, ctx.measureText(text).width/2+5);
+      const cx = Math.max(half+3, Math.min(w-half-3, x));
+      return {half,cx};
+    };
+    let {half,cx} = bounds();
+    const overlaps = (center = cx) => occupied.some(b =>
+      Math.abs(b.cy-cy) < b.height+12 && Math.abs(b.cx-center) < b.half+half+2);
+    if (!primary && overlaps()) {
+      text = number;
+      ({half,cx} = bounds());
+      if (overlaps()) {
+        const side = x < w/2 ? -1 : 1;
+        // Try nearby rows as well when several fighters share one position.
+        const origin = cy;
+        let slot;
+        for (const row of [0,-1,1,-2,2,3]) {
+          cy = origin + row*22;
+          if (cy < top+10 || cy > h-56) continue;
+          slot = [0,1,-1,2,-2,3,-3,4,-4].map(i => cx + side*i*(2*half+3))
+            .find(center => center >= half && center <= w-half && !overlaps(center));
+          if (slot !== undefined) break;
+        }
+        if (slot === undefined) continue;
+        cx = slot;
+      }
+    }
+    occupied.push({cx,cy,half,height:10});
+    labels.push({text,font,color,half,cx,cy,primary,x});
+  }
+  return labels;
+}
+
 function draw() {
   if (!frame || frame.phase === 'waiting' || frame.phase === 'countdown') return;
   const w = canvas.clientWidth, h = canvas.clientHeight;
@@ -283,7 +331,11 @@ function draw() {
   drawSlashes(ox, oy, scale, r);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  for (const p of frame.players) {
+  const players = wall ? frame.players : [...frame.players].sort((a,b) =>
+    Number(b.id === focusId) - Number(a.id === focusId));
+  const focusColor = frame.watching ? '#75d6ff' : '#ffdf47';
+  const labels = wall ? [] : phoneLabels(players, positions, focusId, r, w, h, top, focusColor);
+  for (const p of wall ? players : players.reverse()) {
     if (!p.hp && p.id !== focusId) continue;
     const {x,y} = positions.get(p.id);
     if (!wall && (x < -r || x > w+r || y < top-r || y > h-46+r)) continue;
@@ -296,9 +348,11 @@ function draw() {
     } else {
       ctx.beginPath(); ctx.arc(x,y,r,0,2*Math.PI); ctx.fillStyle = color; ctx.fill();
     }
-    if (p.id === focusId) {
-      ctx.strokeStyle = '#f2ffff'; ctx.lineWidth = crowded ? 3 : 2;
-      ctx.beginPath(); ctx.arc(x,y,r+4,0,2*Math.PI); ctx.stroke();
+    if (!wall && p.hp && p.id === focusId) {
+      ctx.beginPath();
+      ctx.ellipse(x,y+r-1,r+5,5,0,0,2*Math.PI);
+      ctx.strokeStyle = '#071020'; ctx.lineWidth = 5; ctx.stroke();
+      ctx.strokeStyle = focusColor; ctx.lineWidth = 3; ctx.stroke();
     }
     const tag = '#' + p.id;
     const bw = crowded ? 19 : wall ? 50 : r * 2 + 8;
@@ -308,21 +362,45 @@ function draw() {
       ctx.fillStyle = '#ffd380';
       ctx.fillRect(x+r-3, y-r, 4, 4);
     }
-    if (crowded) {
+    if (crowded && wall) {
       ctx.fillStyle = '#f1f7ff';
       ctx.font = 'bold 9px sans-serif';
-      ctx.fillText(p.id === me ? tag + ' 나' : tag, x, y-r-18);
-    } else {
+      ctx.fillText(tag, x, y-r-18);
+    } else if (!crowded) {
       ctx.font = 'bold ' + (wall ? 14 : 12) + 'px sans-serif';
       ctx.fillStyle = '#f1f7ff';
-      ctx.fillText(tag + (p.id === me ? ' 나' : ' · ' + p.hp), x, y-r-22);
+      if (wall) {
+        const title = p.nickname ? p.nickname + ' ' + tag : tag;
+        const half = ctx.measureText(title).width/2 + 3;
+        const labelY = Math.max(top+8,y-r-38);
+        ctx.fillText(title, Math.max(half, Math.min(w-half,x)), labelY);
+        ctx.fillStyle = color;
+        ctx.fillText(String(p.hp), x, labelY+16);
+      }
       ctx.fillStyle = color;
-      ctx.fillText(!p.hp ? '탈락' : p.outside ? '복귀' : names[p.mode] + (p.online ? '' : ' · 자동'),x,y+r+16);
+      const status = !p.hp ? '탈락' : p.outside ? '복귀' : names[p.mode] + (p.online ? '' : ' · 자동');
+      ctx.fillText(!wall && p.hp && p.id !== focusId ? status + ' · ' + p.hp : status,x,y+r+16);
       const selected = augments.get(p.augment);
       if (p.hp && selected) {
         ctx.fillStyle = '#ffd380';
         ctx.fillText(selected.name, x, y+r+34);
       }
+    }
+  }
+  for (const {text,font,color,half,cx,cy,primary,x} of labels.reverse()) {
+    ctx.fillStyle = '#081324ed';
+    ctx.beginPath();
+    ctx.roundRect(cx-half,cy-10,half*2,20,5);
+    ctx.fill();
+    ctx.fillStyle = color;
+    ctx.font = font;
+    ctx.fillText(text,cx,cy,half*2-8);
+    if (primary) {
+      ctx.beginPath();
+      ctx.moveTo(x-6,cy+11);
+      ctx.lineTo(x+6,cy+11);
+      ctx.lineTo(x,cy+18);
+      ctx.fill();
     }
   }
   ctx.restore();

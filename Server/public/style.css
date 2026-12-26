@@ -15,7 +15,7 @@ h2 { font-size:16px; letter-spacing:-.03em }
 #connection { font-weight:700; color:var(--amber); display:flex; font-size:13px; gap:7px; align-items:center }
 #connection::before { content:""; background:currentColor; height:7px; width:7px; border-radius:100% }
 #connection.online, #hp, #current, .legend span { color:var(--sea) }
-.phone { max-width:580px; grid-template-rows:auto auto minmax(190px,1fr) auto;
+.phone { max-width:580px; grid-template-rows:auto auto minmax(230px,1fr) auto;
   padding-block:max(16px,env(safe-area-inset-top)) max(15px,env(safe-area-inset-bottom)); min-height:545px }
 .vitals { padding-top:6px }
 .track { height:8px; background:#30455e; border-radius:9px; margin-top:9px }
