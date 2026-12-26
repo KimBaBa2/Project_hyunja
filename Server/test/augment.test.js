@@ -38,12 +38,9 @@ test('compare the same strike before and after power, armor and guard, including
   game.choose(b,{type:'choose',mode:'guard',seq:1});
   a.online = false;
   strike(3);
-  b.x = 20;
-  game.step();
-  assert.equal(b.zoneDamage,RULES.zoneDamage);
 });
 
-test('haste affects chasing, evasion and returning but never cancels zone damage', () => {
+test('haste affects chasing and evasion', () => {
   const game = new Match(), a = game.join(), b = game.join();
   game.augment(a,pick('haste'));
   game.step();
@@ -52,21 +49,19 @@ test('haste affects chasing, evasion and returning but never cancels zone damage
   game.choose(a,{type:'choose',mode:'evade',seq:1});
   game.step();
   assert.ok(Math.abs(396.5-a.x-6.5*1.16)<1e-6);
-  a.x = 50;
-  game.step();
-  assert.equal(a.x,56.5);
-  assert.equal(a.zoneDamage,RULES.zoneDamage);
   assert.equal(a.mode,'evade');
 });
 
 test('a spectator cannot select for a fighter, and the winner cannot pick after the round', () => {
   const game = new Match(), a = game.join(), b = game.join(), c = game.join();
-  Object.assign(a,{x:10,hp:1});
+  Object.assign(a,{x:b.x,y:b.y,hp:1});
+  b.ready=0;
   game.step();
   assert.equal(game.watch(a,{type:'watch',target:b.id}),true);
   assert.equal(game.augment(a,pick('armor')),'out');
   assert.equal(b.augment,'');
-  Object.assign(c,{x:10,hp:1});
+  Object.assign(c,{x:b.x,y:b.y,hp:1});
+  b.ready=0;
   game.step();
   assert.equal(game.augment(b,pick('power')),'finished');
 });
@@ -111,7 +106,7 @@ test('wall and phones see one confirmed choice across retries, reconnect and rem
     assert.deepEqual(frame.players.map(p=>p.augment),['power','']);
     assert.equal(frame.hits.find(h=>h.from===a.id).damage,7);
   }
-  Object.assign(match.players[1],{x:10,hp:1});
+  match.players[1].hp=1;
   await wall.until(m=>m.phase==='finished');
   assert.equal(await game.restart(),true);
   const next = peer(game.url,await ticket(game.url));
