@@ -1,0 +1,401 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {Match, RULES, nearby} from '../src/match.js';
+import '../public/frame.js';
+import {constrain} from '../src/arena.js';
+
+function fixture(n=3,random=()=>0.4) {
+  const game = new Match({random});
+  for (let i=0; i<n; i++) Object.assign(game.join(),{
+    x:400+i*30, y:300, mode:'guard', augment:'hwasan',ready:1000
+  });
+  return [game,...game.players];
+}
+const advance = (game,count) => { for (let i=0; i<count; i++) game.step(); };
+const choose = (m,p,mode) => m.choose(p,{type:'choose',mode,seq:p.seq+1});
+const active = m => m.snapshot().hazards;
+function brawl(m,count=12) {
+  const [a,b,c] = m.players;
+  for (let i=0;i<count;i++) m.hazards.action(a,[b,c],m.tick);
+  return m.hazards.membership.get(a);
+}
+
+test('separate contacts, not proximity, form fights; the third player starts a new count',()=>{
+  const [m,a,b,c,d,e] = fixture(5), h=m.hazards;
+  for (let i=0; i<12; i++) h.action(a,[b],1);
+  h.action(d,[e],1);
+  const fight=h.membership.get(a);
+  assert.equal(h.groups.size,2);
+  assert.ok(!h.membership.has(c));
+  assert.equal(fight.count,0);
+  h.action(b,[a,c],2);
+  assert.equal(fight.count,1);
+  for (let i=0;i<10;i++) h.action(c,[b],3);
+  assert.equal(fight.count,11);
+  assert.equal(h.active.length,0);
+  h.action(d,[e],3);
+  assert.equal(fight.count,11);
+  h.action(b,[a],4);
+  assert.equal(h.active.length,3);
+  assert.ok(h.active.every(e=>e.data.kind==='rock' && e.data.due===34));
+});
+
+test('radius 120 is inclusive, inactivity expires at 60 ticks; 4→3 keeps 11, 3→2 resets',()=>{
+  const [m,a,b,c,d]=fixture(4), h=m.hazards;
+  const g=brawl(m,10);
+  d.x=520;
+  h.action(d,[a],0);
+  assert.equal(g.count,11);
+  h.prune(59);
+  assert.equal(g.members.size,4);
+  d.x+=0.01;
+  h.prune(59);
+  assert.equal(g.members.size,3);
+  assert.equal(g.count,11);
+  c.x=540;
+  h.prune(59);
+  assert.equal(g.count,0);
+  c.x=490;
+  h.action(c,[b],59);
+  assert.equal(g.count,1);
+  h.prune(60);
+  assert.deepEqual([...g.members.keys()],[b,c]);
+  assert.equal(g.count,0);
+  h.prune(119);
+  assert.equal(h.groups.size,0);
+});
+
+test('one real action per poison pulse, slash or released punch, even when it misses',()=>{
+  const [m,a,b,c]=fixture();
+  Object.assign(a,{augment:'tang',ready:0});
+  m.step();
+  const g=m.hazards.membership.get(a);
+  assert.equal(g.count,1);
+  assert.equal(m.hits.length,0);
+  a.ready=0;
+  m.step();
+  a.ready=0;
+  m.step();
+  assert.equal(m.tickHits.length,2);
+  assert.equal(g.count,3);
+  Object.assign(a,{augment:'hwasan',mode:'attack',ready:0});
+  m.step();
+  assert.equal(g.count,3);
+  advance(m,2);
+  assert.equal(g.count,4);
+  Object.assign(a,{augment:'shaolin',ready:0,x:400,y:300});
+  m.step();
+  assert.ok(a.punch);
+  choose(m,a,'guard');
+  assert.equal(g.count,4);
+  Object.assign(a,{mode:'attack',ready:0});
+  m.step();
+  b.y=c.y=350;
+  advance(m,6);
+  assert.equal(m.tickHits.length,0);
+  assert.equal(g.count,5);
+});
+
+test('fixed red sites survive departures, hit bystanders once and disperse by 72 with 1s stun',()=>{
+  const [m,a,b,c,d]=fixture(4);
+  a.x=400; b.x=430; c.x=460; d.x=432;
+  const g=brawl(m);
+  const zones=active(m);
+  assert.equal(zones.length,3);
+  assert.equal(new Set(zones.map(h=>h.batch)).size,1);
+  assert.ok(zones.filter(h=>Math.abs(h.x-b.x)<36).length>=2);
+  b.mode=c.mode='attack';
+  b.augment=c.augment='shaolin';
+  a.x=160;
+  advance(m,29);
+  assert.deepEqual(active(m).filter(h=>h.kind==='rock'),zones);
+  assert.equal(b.hp,300);
+  m.step();
+  assert.deepEqual([a.hp,b.hp,c.hp,d.hp],[300,280,280,280]);
+  assert.deepEqual([b.x,c.x],[502,532]);
+  assert.equal(g.members.has(c),false);
+  assert.equal(m.hazards.membership.has(d),false);
+  assert.equal(b.environment,20);
+  assert.equal(m.tickHits.filter(h=>h.to===b.id).length,1);
+  assert.equal(choose(m,b,'evade'),'stunned');
+  assert.equal(b.evadeReady,undefined);
+  choose(m,b,'attack');
+  b.augment='hwasan';
+  b.ready=0;
+  advance(m,19);
+  assert.equal(b.x,502);
+  assert.equal(b.dealt,0);
+  assert.equal(choose(m,b,'evade'),'stunned');
+  m.step();
+  assert.ok(b.windup);
+  advance(m,2);
+  assert.ok(b.dealt>0);
+  assert.equal(choose(m,b,'evade'),'applied');
+});
+
+test('a rock warning, two guard shots and their independent cooldowns may overlap',()=>{
+  const [m,a,b,c]=fixture(), h=m.hazards;
+  h.action(a,[b],0);
+  m.step();
+  const pair=active(m);
+  assert.equal(pair.length,2);
+  assert.equal(pair[0].due,21);
+  assert.notEqual(pair[0].id,pair[1].id);
+  assert.equal(pair[0].batch,pair[1].batch);
+  assert.deepEqual(pair.map(x=>x.x),[a.x,b.x]);
+  advance(m,8);
+  const g=brawl(m);
+  assert.equal(active(m).length,5);
+  choose(m,b,'attack');
+  b.augment='shaolin';
+  advance(m,12);
+  assert.deepEqual(active(m).slice(0,2),pair);
+  assert.equal(m.event,0);
+  advance(m,8);
+  assert.deepEqual([a.hp,b.hp],[294,285]);
+  assert.equal(g.weaponReady,229);
+  assert.equal(g.rockReady,239);
+  assert.equal(active(m).length,3);
+  for (const p of [a,b,c]) p.x=220;
+  advance(m,10);
+  assert.equal(m.event,2);
+});
+
+test('no stored attacks during warning or wait, restart exactly at impact + 200 ticks',()=>{
+  const [m,a,b,c]=fixture(), h=m.hazards;
+  const g=brawl(m);
+  // Stay in the encounter but move off each of the fixed circles.
+  a.y=b.y=c.y=370;
+  for (let tick=1;tick<230;tick++) {
+    m.step();
+    h.action(a,[b,c],tick);
+    assert.equal(g.count,0);
+  }
+  assert.equal(a.hp,300);
+  assert.equal(active(m).length,0);
+  m.step();
+  h.action(a,[b,c],m.tick);
+  assert.equal(g.count,1);
+  brawl(m,11);
+  assert.equal(active(m).length,3);
+});
+test('0/1/2 guarded fighters, not attack count; a shot blocked by C is consumed once',()=>{
+  const [m,a,b,c]=fixture(3,()=>0.9);
+  a.mode=b.mode='attack';
+  a.augment=b.augment='shaolin';
+  m.hazards.action(a,[b],0);
+  advance(m,3);
+  assert.equal(active(m).length,0);
+  choose(m,b,'guard');
+  m.step();
+  const [shot]=active(m);
+  assert.equal(shot.kind,'club');
+  assert.equal(shot.due,m.tick+20);
+  assert.equal(active(m).length,1);
+  c.x=b.x-50; c.y=b.y-50;
+  choose(m,a,'guard');
+  advance(m,19);
+  assert.deepEqual(active(m),[shot]);
+  advance(m,7);
+  assert.deepEqual([a.hp,b.hp,c.hp],[300,300,296]);
+  assert.equal(m.hits[0].kind,'club');
+  assert.ok(Math.abs(Math.hypot(c.x-380,c.y-250)-36)<1e-6);
+  assert.equal(active(m).length,0);
+  assert.equal(m.hazards.membership.has(c),false);
+  advance(m,10);
+  assert.equal(m.event,1);
+});
+
+test('all six weapon and axis combinations use guard at impact, including final evade tick',()=>{
+  for (const axis of [0,1,2]) for (const club of [false,true]) for (const guard of [false,true]) {
+    const rolls=[(axis+.1)/3,0,0,club ? .8 : .1];
+    if (axis!==2) rolls.splice(1,1);
+    const [m,a,b]=fixture(2,()=>rolls.shift());
+    b.x=500;
+    b.y=350;
+    b.mode='attack'; b.augment='shaolin';
+    m.hazards.action(a,[b],0);
+    m.step();
+    const [h]=active(m);
+    assert.equal(h.kind,club?'club':'sword');
+    assert.equal(h.x===h.endX,axis===1);
+    assert.equal(h.y===h.endY,axis===0);
+    if (!guard) Object.assign(a,{mode:'evade',evadeUntil:29,resumeMode:'guard'});
+    const attacks=[];
+    m.hazards.resolve(28,[a],attacks);
+    assert.equal(attacks.length,0);
+    // Keep the body stationary to isolate the impact/strategy boundary.
+    m.tick=28;
+    if (!guard) b.mode='evade';
+    m.step();
+    assert.equal(a.mode,'guard');
+    assert.equal(a.environment,club ? (guard?4:10) : (guard?6:15));
+    assert.ok(Math.abs(Math.hypot(a.x-400,a.y-300)-(club?36:0))<1e-6);
+  }
+});
+
+test('the last projectile starts the wait, persistent guard fires again at 200 ticks',()=>{
+  const [m,a,b]=fixture(2);
+  m.hazards.action(a,[b],0);
+  m.step();
+  const g=m.hazards.membership.get(a);
+  b.x+=30;
+  advance(m,28);
+  assert.equal(active(m).length,1);
+  advance(m,8);
+  assert.equal(active(m).length,0);
+  assert.equal(g.weaponReady,m.tick+200);
+  for (let n=0;n<199;n++) {
+    if (n%30===0) m.hazards.action(a,[b],m.tick);
+    m.step();
+  }
+  assert.equal(active(m).length,0);
+  m.step();
+  assert.equal(active(m).length,2);
+});
+
+test('two weapons can hit one bystander and each deals its own damage',()=>{
+  const [m,a,b,c]=fixture();
+  a.x=b.x=c.x=480; c.y=365;
+  m.hazards.action(a,[b],0);
+  advance(m,30);
+  assert.deepEqual([a.hp,b.hp,c.hp],[300,300,288]);
+  assert.equal(m.hits.length,2);
+  assert.equal(m.hazards.membership.has(c),false);
+});
+
+test('both guards can be hit without ordinary attacks, no environmental credit on a final draw',()=>{
+  const [m,a,b]=fixture(2);
+  a.hp=b.hp=5;
+  m.hazards.action(a,[b],0);
+  advance(m,29);
+  assert.equal(m.result.reason,'draw');
+  assert.deepEqual([a.environment,b.environment,a.dealt,b.dealt],[5,5,0,0]);
+  assert.equal(nearby(m.snapshot(),a).record.environment,5);
+  assert.equal(active(m).length,0);
+  assert.equal(m.hazards.groups.size,0);
+});
+
+test('ordinary attacks and hazards reconcile once before deciding the last survivor',()=>{
+  const [m,a,b]=fixture(2);
+  a.hp=6; b.hp=3;
+  a.mode='attack'; a.augment='shaolin';
+  m.hazards.action(a,[b],0);
+  m.step();
+  choose(m,b,'attack');
+  b.augment='shaolin';
+  // The only warned fighter moves away. A stands in the flight path.
+  a.x=430; b.x=490;
+  advance(m,25);
+  a.punch={x:1,y:0,due:27};
+  advance(m,3);
+  assert.equal(m.result.reason,'health');
+  assert.equal(m.result.winner,a.id);
+  assert.deepEqual([a.dealt,a.environment,b.hp],[3,6,0]);
+});
+
+test('phone and observer recover visible hazards beyond 12 players, stun and source survive binary roundtrip',()=>{
+  const [m,a,b,c,...others]=fixture(20);
+  for (const [i,p] of others.entries()) p.x=395-i;
+  brawl(m);
+  const watcher=others.at(-1);
+  watcher.hp=0;
+  assert.ok(m.watch(watcher,{type:'watch',target:a.id}));
+  const before=nearby(m.snapshot(),watcher);
+  assert.equal(before.players.length,13);
+  assert.ok(!before.players.some(p=>p.id===c.id));
+  assert.deepEqual(before.hazards,active(m));
+  watcher.watching=0;
+  watcher.x=940;
+  assert.deepEqual(nearby(m.snapshot(),watcher).hazards,[]);
+  advance(m,30);
+  const {players,hits,swings,tick,alive,...info}=nearby(m.snapshot(),a);
+  const bytes=globalThis.battleFrame.encodeFrame({players,hits,swings,tick,alive},a,RULES);
+  const restored=globalThis.battleFrame.decodeFrame(bytes,RULES,info,{});
+  assert.deepEqual(restored.hits,hits);
+  assert.equal(restored.hits.at(-1).kind,'rock');
+  assert.equal(restored.players.at(-1).stunUntil,50);
+  // The push sent C past radius 120: both remaining guards are now warned.
+  assert.deepEqual(restored.hazards,active(m));
+  assert.deepEqual(restored.hazards.map(h=>h.kind),['rock','rock','rock','sword','sword']);
+  advance(m,20);
+  assert.ok(m.snapshot().players.every(p=>p.stunUntil===0));
+  assert.deepEqual(active(m).map(h=>h.kind),['sword','sword']);
+  advance(m,16);
+  assert.equal(active(m).length,0);
+});
+
+test('simultaneous evades can escape without targets, even against an arena edge',()=>{
+  for (const start of [constrain(0,300)[0],400]) {
+    const [m,a,b,c]=fixture();
+    for (const p of [a,b,c]) p.x=start;
+    brawl(m);
+    for (const p of m.players) assert.equal(choose(m,p,'evade'),'applied');
+    advance(m,30);
+    assert.ok(m.players.every(p=>p.hp===300 && Math.abs(p.x-constrain(p.x,p.y)[0])<1e-8 && !p.stunUntil));
+  }
+});
+
+test('three simultaneous evades leave the whole set of overlapping circles',()=>{
+  for (let spacing=10;spacing<60;spacing+=2) {
+    const [m,a,b,c]=fixture();
+    b.x=a.x+spacing;
+    c.x=b.x+spacing;
+    a.target=b; b.target=a; c.target=b;
+    brawl(m);
+    for (const p of m.players) choose(m,p,'evade');
+    advance(m,30);
+    assert.equal(m.event,0,'spacing '+spacing);
+  }
+});
+
+test('a landing scatters survivors instead of counting deaths as dispersal',()=>{
+  function compare(withDrop) {
+    const [m,a,b,c]=fixture();
+    brawl(m,withDrop ? 12 : 11);
+    advance(m,50);
+    assert.equal(m.snapshot().alive,3);
+    return [a,b,c].filter(p=>Math.hypot(p.x-400,p.y-300)<=120).length;
+  }
+  assert.equal(compare(false),3);
+  assert.equal(compare(true),2);
+});
+
+test('one piercing wave joins fighters on successive ticks without multiplying actions',()=>{
+  const [m,a,b,c,d]=fixture(4);
+  d.x=480; // Stay inside 120 even after the 36-unit push.
+  Object.assign(a,{mode:'attack',augment:'shaolin',punch:{x:1,y:0,due:1}});
+  advance(m,4);
+  const g=m.hazards.membership.get(a);
+  assert.equal(g.members.size,4);
+  assert.equal(g.count,1);
+  assert.deepEqual([b.hp,c.hp,d.hp],[291,291,291]);
+});
+
+test('rock cancels a pending slash and punch but a released wave keeps travelling',()=>{
+  const [m,a,b,c,d]=fixture(4);
+  brawl(m);
+  advance(m,29);
+  a.windup={from:a.id,tick:31,x:a.x,y:a.y,angle:0};
+  b.punch={x:1,y:0,due:31};
+  c.punch={x:1,y:0,due:30};
+  m.step();
+  assert.equal(a.windup,null);
+  assert.equal(b.punch,null);
+  assert.ok(c.thrust && c.stunUntil>m.tick);
+  advance(m,3);
+  assert.ok(c.dealt>0);
+  assert.equal(a.dealt+b.dealt,0);
+});
+
+test('rock and club displacement stay inside the railing',()=>{
+  for (const kind of ['rock','club']) {
+    const [m,a,b]=fixture(2);
+    a.x=870;
+    const data={kind,x:a.x,y:a.y,endX:950,endY:a.y,due:1,radius:36,travel:4};
+    m.hazards.active.push({data,center:b,owner:{}});
+    m.step();
+    assert.ok(a.environment>0);
+    assert.deepEqual([a.x,a.y],constrain(870+(kind==='rock'?72:36),300));
+  }
+});

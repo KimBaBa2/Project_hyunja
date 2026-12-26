@@ -179,7 +179,8 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
           }
           const strategy = match.fullRoster ? loadout : player;
           const status = strategy ? match.choose(strategy, request) : 'invalid';
-          send(ws, {type:'ack', status, evadeReady:player?.evadeReady, seq:strategy?.seq, mode:strategy?.mode, tick:match.tick});
+          send(ws, {type:'ack', status, evadeReady:player?.evadeReady, seq:strategy?.seq,
+            rejectedSeq:status==='stunned' ? request.seq : undefined, mode:strategy?.mode, tick:match.tick});
         });
         send(ws, {type:'welcome', key, lobbyId, id:member.id, rules:RULES,
           nickname:member.nickname, victoryLine:member.victoryLine});

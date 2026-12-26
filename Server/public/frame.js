@@ -2,6 +2,10 @@
 // so both ends always share one layout. Names travel as positions in these lists.
 const frameModes = ['attack', 'guard', 'evade'];
 
+// Source zero is reserved for environmental hits. Only those rows use
+// the top two damage bits to distinguish rocks, swords and clubs.
+const hazardKinds = [null,'rock','sword','club'];
+
 // A single swing can produce many hits. Recent hit count needs two bytes even
 // in a 16-player room. Each fighter may have both a previous blade and a new warning.
 const headerBytes = 16, playerBytes = 12, hitBytes = 13, swingBytes = 9;
@@ -25,8 +29,9 @@ function encodeFrame({tick, alive, players, hits, swings}, self, rules) {
     // bits: 0-1 strategy, 2 online, 4-6 walk frame, 8-15 augment (0 = none)
     view.setUint16(at + 8, frameModes.indexOf(p.mode) | p.online << 2 | p.walkFrame << 4 |
       rules.augments.findIndex(option => option.id === p.augment) + 1 << 8);
-    // 0 = no telegraph, 1..360 = fixed angle + 1; bit 9 marks a poison pulse.
-    view.setUint16(at + 10, (p.aim+1) | p.spraying << 9);
+    // Aim fits in 9 bits, followed by poison and up to 63 remaining stun ticks.
+    const stun = p.stunUntil > tick ? p.stunUntil-tick : 0;
+    view.setUint16(at + 10, (p.aim+1) | p.spraying << 9 | stun << 10);
     at += playerBytes;
   }
   for (const h of hits) {
@@ -34,7 +39,7 @@ function encodeFrame({tick, alive, players, hits, swings}, self, rules) {
     view.setUint8(at + 4, tick - h.tick);
     view.setUint16(at + 5, h.from);
     view.setUint16(at + 7, h.to);
-    view.setUint16(at + 9, h.damage);
+    view.setUint16(at + 9, h.from ? h.damage : h.damage | hazardKinds.indexOf(h.kind) << 14);
     view.setUint16(at + 11, h.hp);
     at += hitBytes;
   }
@@ -60,7 +65,7 @@ function decodeFrame(data, rules, info, names) {
   for (let i = view.getUint8(11); i > 0; i--, at += playerBytes) {
     const id = view.getUint16(at), bits = view.getUint16(at + 8);
     const cue = view.getUint16(at+10);
-    const player = {aim:(cue & 511)-1, spraying:Boolean(cue & 512), id, nickname:names[id], x:view.getUint16(at + 2), y:view.getUint16(at + 4),
+    const player = {stunUntil:cue>>10 ? tick+(cue>>10) : 0, aim:(cue & 511)-1, spraying:Boolean(cue & 512), id, nickname:names[id], x:view.getUint16(at + 2), y:view.getUint16(at + 4),
       hp:view.getUint16(at + 6), mode:frameModes[bits & 3], online:Boolean(bits & 4),
       walkFrame:bits >> 4 & 7, augment:rules.augments[(bits >> 8) - 1]?.id ?? ''};
     // Only the owner needs a confirmed request number.
@@ -68,8 +73,11 @@ function decodeFrame(data, rules, info, names) {
     players.push(player);
   }
   for (let i = view.getUint16(12); i > 0; i--, at += hitBytes) {
-    hits.push({id:view.getUint32(at), tick:tick - view.getUint8(at + 4), from:view.getUint16(at + 5),
-      to:view.getUint16(at + 7), damage:view.getUint16(at + 9), hp:view.getUint16(at + 11)});
+    const from = view.getUint16(at+5), raw = view.getUint16(at+9);
+    const kind = from ? null : hazardKinds[raw>>14];
+    hits.push({id:view.getUint32(at), tick:tick - view.getUint8(at + 4), from,
+      to:view.getUint16(at + 7), damage:kind ? raw & 0x3fff : raw, hp:view.getUint16(at + 11),
+      ...(kind && {kind})});
   }
   for (let i = view.getUint16(14); i > 0; i--, at += swingBytes) {
     const x = view.getUint16(at + 3);

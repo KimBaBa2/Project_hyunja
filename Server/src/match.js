@@ -4,6 +4,8 @@ import {
   resolveAttack, guardedDamage, applyPushes
 } from './combat.js';
 
+import { Hazards, applyHazardPushes, inSight } from './hazards.js';
+
 // Distances are in world units. All simulation time is counted in server ticks.
 export const RULES = Object.freeze({
   width: arenaWidth, height: arenaHeight, sight: 300, capacity: 150, countdownSeconds: 5, selectionSeconds: 10, nearbyEnemies: 12, augments,
@@ -29,7 +31,8 @@ export class Match {
   event = 0;
   result = null;
 
-  constructor({fullRoster = false, poisonThreshold = 3} = {}) {
+  constructor({fullRoster = false, poisonThreshold = 3, random} = {}) {
+    this.hazards = new Hazards(random);
     // The five-stack comparison is opt-in for simulations, never a client setting.
     if (![3,5].includes(poisonThreshold)) throw new RangeError('Invalid poison threshold');
     this.poisonThreshold = poisonThreshold;
@@ -51,7 +54,7 @@ export class Match {
       x, y,
       target:null, turn:1, windup:null, swing:null, punch:null, thrust:null, poison:new Map(), sprayUntil:0, remainder:0,
       walkTicks: 0, ready: 0, watching: 0,
-      joined: this.tick, ended: null, rank: 0, tied: false, dealt: 0
+      joined: this.tick, ended: null, rank: 0, tied: false, dealt: 0, environment: 0, stunUntil: 0
     };
     this.players.push(player);
     return player;
@@ -83,6 +86,7 @@ export class Match {
     if (message.seq <= player.seq) return 'stale';
     // Lobby choices can be revised freely. Only the final selection carries into tick zero.
     if (message.mode === 'evade') {
+      if (this.tick < player.stunUntil) return 'stunned';
       if (player.hp !== undefined && this.tick < player.evadeReady) return 'cooldown';
       if (player.mode !== 'evade') startEvade(player, this.tick);
     } else {
@@ -134,7 +138,11 @@ export class Match {
       expirePoison(p,this.tick);
       p.beforeX = p.x;
       p.beforeY = p.y;
-      const move = planMove(p,alive,RULES);
+      if (this.tick<p.stunUntil) continue;
+      let move = planMove(p,alive,RULES);
+      if (p.mode==='evade' && (!move || (move[1]===p.x && move[2]===p.y))) {
+        move = this.hazards.escape(p,this.tick,RULES);
+      }
       if (move) moves.push(move);
     }
     for (const [p, x, y] of moves) {
@@ -145,35 +153,54 @@ export class Match {
       p.x = x;
       p.y = y;
     }
+    this.hazards.prune(this.tick);
     for (const p of this.players) {
-      if (p.thrust) advanceThrust(p,alive,this.tick,attacks,pushes);
+      const wave = p.thrust;
+      if (!wave) continue;
+      const start = attacks.length;
+      advanceThrust(p,alive,this.tick,attacks,pushes);
+      if (p.hp && attacks.length>start) {
+        const targets = attacks.slice(start).map(row=>row[1]);
+        this.hazards.action(p,targets,this.tick,wave);
+      }
     }
     for (const p of alive) {
-      if (p.mode !== 'evade') {
-        resolveAttack(p,alive,this.tick,attacks,pushes,this.poisonThreshold);
+      if (p.mode !== 'evade' && this.tick>=p.stunUntil) {
+        const contacts = resolveAttack(p,alive,this.tick,attacks,pushes,this.poisonThreshold);
+        if (contacts) this.hazards.action(p,contacts,this.tick,p.thrust);
       }
       if (p.lastMove !== this.tick) p.walkTicks = 0;
     }
+    this.hazards.resolve(this.tick,alive,attacks);
     // Apply guard before the last tick of an evade restores the previous strategy.
-    for (const hit of attacks) hit[2] = guardedDamage(hit[1],hit[2]);
+    for (const hit of attacks) {
+      if (hit[3]!=='rock') hit[2] = guardedDamage(hit[1],hit[2]);
+    }
     for (const p of alive) {
       if (p.mode === 'evade' && this.tick >= p.evadeUntil) p.mode = p.resumeMode;
     }
-    if (!attacks.length) return;
+    if (!attacks.length) {
+      this.hazards.warnGuards(this.tick,RULES);
+      return;
+    }
     // No elimination or victory decision until every simultaneous hit has landed.
     const before = new Map(alive.map(p => [p.id, p.hp]));
-    for (const [source, target, amount] of attacks) {
+    for (const [source, target, amount, kind] of attacks) {
       if (!target.hp) continue;
       const damage = Math.min(target.hp,amount);
       target.hp -= damage;
-      source.dealt += damage;
-      this.tickHits.push({id: ++this.event, tick: this.tick, from: source.id, to: target.id,
-        damage, hp: target.hp});
+      if (source) source.dealt += damage;
+      else target.environment += damage;
+      this.tickHits.push({id: ++this.event, tick: this.tick, from: source?.id ?? 0, to: target.id,
+        damage, hp: target.hp, ...(kind && {kind})});
     }
     // Preserve the full tick for combat checks, but bound the display history.
     this.hits.push(...this.tickHits);
     if (this.hits.length > RULES.capacity * 2) this.hits.splice(0, this.hits.length - RULES.capacity * 2);
     applyPushes(pushes);
+    applyHazardPushes(attacks,RULES);
+    this.hazards.prune(this.tick);
+    this.hazards.warnGuards(this.tick,RULES);
     const out = alive.filter(p => !p.hp);
     if (!out.length) return;
 
@@ -205,6 +232,7 @@ export class Match {
       const draw = finalists[0].hp === finalists[1].hp;
       this.result = {reason:draw ? 'draw' : 'health', winner:draw ? 0 : finalists[0].id, finalists};
     }
+    if (this.result) this.hazards = new Hazards();
     if (this.result?.winner) {
       const winner = alive.find(p => p.id === this.result.winner);
       this.result.nickname = winner.nickname;
@@ -220,6 +248,7 @@ export class Match {
       id:p.id, nickname:p.nickname, x:Math.round(p.x), y:Math.round(p.y), hp:p.hp, mode:p.mode, augment:p.augment, online:p.online, seq:p.seq,
       aim:p.punch ? (Math.round(Math.atan2(p.punch.y,p.punch.x)*180/Math.PI)+360)%360 : -1,
       spraying:p.sprayUntil>this.tick,
+      stunUntil:p.hp && !this.result && this.tick<p.stunUntil ? p.stunUntil : 0,
       // All views use the same six-frame cycle, advancing every 100 ms.
       walkFrame: p.hp && !this.result && p.walkTicks ? Math.floor((p.walkTicks - 1) * RULES.tickMs / 100) % 6 : 0,
       bot:p.bot
@@ -237,6 +266,7 @@ export class Match {
       phase:this.result ? 'finished' : players.length < this.required ? 'waiting' : 'battle',
       result:this.result, canJoin:this.canJoin,
       alive:players.filter(p => p.hp > 0).length, players,
+      hazards:this.hazards.active.map(event=>event.data),
       hits:this.hits.filter(hit => this.tick - hit.tick <= 60)};
   }
 }
@@ -262,16 +292,17 @@ export function nearby(state, self) {
     players = state.players.filter(p => distance2(p, focus) <= RULES.sight ** 2);
     const ids = new Set(players.map(p => p.id));
     hits = state.hits.filter(h => h.to === focus.id || h.from === focus.id ||
-      (ids.has(h.from) && ids.has(h.to)));
+      ((!h.from || ids.has(h.from)) && ids.has(h.to)));
   }
   const visible = new Set(players.map(p => p.id));
   const swings = state.swings.filter(s => visible.has(s.from) ||
     (focus && distance2(s,focus) <= (s.thrust ? fist.reach**2 + (fist.width/2)**2 : sword.reach**2)));
   const record = self.rank ? {
-    rank:self.rank, tied:self.tied, dealt:self.dealt, received:RULES.maxHp - self.hp,
+    rank:self.rank, tied:self.tied, dealt:self.dealt, environment:self.environment, received:RULES.maxHp - self.hp,
     seconds:Math.floor((self.ended - self.joined) / second)
   } : null;
   const live = !self.hp && !state.result ? state.players.filter(p => p.hp) : [];
-  return {...state, evadeReady:self.evadeReady, players, hits, swings, watching, targets:live.map(p => p.id),
+  const hazards = focus ? state.hazards.filter(h=>inSight(h,focus,RULES.sight)) : [];
+  return {...state, evadeReady:self.evadeReady, hazards, players, hits, swings, watching, targets:live.map(p => p.id),
     targetNames:live.map(p => p.nickname), record};
 }

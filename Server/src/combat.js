@@ -128,13 +128,17 @@ export function expirePoison(p,tick) {
   }
 }
 
+// Return contacts for one executed action. Damage rows alone miss poison stacks
+// and would count a single multi-target attack more than once.
 export function resolveAttack(p,alive,tick,attacks,pushes,threshold) {
   // Hold the announced sector. Resolve all current occupants together, before knockback.
   if (p.windup) {
     if (tick >= p.windup.tick) {
       p.swing = p.windup;
       p.windup = null;
+      const start = attacks.length;
       slash(p,p.swing,alive,attacks);
+      return attacks.slice(start).map(row=>row[1]);
     }
     return;
   }
@@ -144,16 +148,17 @@ export function resolveAttack(p,alive,tick,attacks,pushes,threshold) {
       p.punch = null;
       p.swing = {from:p.id,tick,x:p.x,y:p.y,angle:Math.round(Math.atan2(y,x)*18000/Math.PI)/100,thrust:true};
       p.thrust = {x,y,hit:new Set()};
+      return [];
     }
     return;
   }
   if (tick<p.ready) return;
   const target = p.target;
   if (p.augment===fan.id) {
-    let sprayed = false;
+    const targets = [];
     for (const q of alive) {
       if (q===p || distance2(p,q)>fan.reach**2+epsilon) continue;
-      sprayed = true;
+      targets.push(q);
       const count = (p.poison.get(q)?.count || 0)+1;
       if (count===threshold) {
         attacks.push([p,q,threshold===5 ? 60 : fan.damage]);
@@ -162,9 +167,10 @@ export function resolveAttack(p,alive,tick,attacks,pushes,threshold) {
         p.poison.set(q,{count,until:tick+expiry});
       }
     }
-    if (sprayed) {
+    if (targets.length) {
       p.ready = tick+(p.mode==='guard' ? ticks(1000) : fan.period);
       p.sprayUntil = tick+ticks(200);
+      return targets;
     }
   } else if (p.mode==='attack' && target && target.mode!=='evade') {
     if (p.augment===sword.id && distance2(p,target)<=sword.reach**2+epsilon) {

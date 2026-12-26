@@ -78,12 +78,13 @@ test('unchanged details are not resent, and a slow phone skips to the newest sta
   const wall = peer(game.screen);
   const {key} = await wall.ready;
   const a = peer(game.url,await ticket(game.url));
-  let names = 0, details = 0, frames = 0;
+  let names = 0, frames = 0;
+  const details = [];
   a.ws.on('message',(data,binary)=>{
     if (binary) return frames++;
-    const {type} = JSON.parse(data);
-    if (type==='names') names++;
-    if (type==='info') details++;
+    const message = JSON.parse(data);
+    if (message.type==='names') names++;
+    if (message.type==='info') details.push(message);
   });
   await a.ready;
   await a.profile('현자');
@@ -93,10 +94,19 @@ test('unchanged details are not resent, and a slow phone skips to the newest sta
   const view = await a.until(m=>m.phase==='battle' && m.players.length>1);
   assert.equal(view.players.find(p=>p.id===a.id).nickname,'현자');
   assert.ok(view.players.every(p=>p.nickname));
-  details = frames = 0;
+  const initial = details.at(-1);
+  details.length = frames = 0;
   await wait(1000);
   assert.ok(frames >= 8);
-  assert.deepEqual([names,details],[1,0]);
+  assert.equal(names,1);
+  // New and expired warnings change info, flight progress alone must not.
+  const {hazards,...baseline} = initial;
+  let previous = hazards;
+  for (const {hazards:current,...rest} of details) {
+    assert.deepEqual(rest,baseline);
+    assert.notDeepEqual(current,previous);
+    previous = current;
+  }
 
   // Report a backlog on the server's sockets, as a stalled network would.
   const socket = Object.getPrototypeOf(a.ws);

@@ -98,10 +98,11 @@ function setMode(player) {
   if (player.seq < confirmed) return;
   confirmed = player.seq;
   seq = Math.max(seq, confirmed);
-  label('current', names[player.mode] + ' 중');
+  const stunned = player.stunUntil>frame.tick;
+  label('current', stunned ? '기절 중' : names[player.mode] + ' 중');
   for (const button of buttons) button.setAttribute('aria-pressed', String(button.dataset.mode === player.mode));
   const remaining = Math.ceil(((frame.evadeReady ?? 0) - frame.tick) * rules.tickMs / 1000);
-  $('evadeTime').parentElement.disabled = !active || remaining > 0;
+  $('evadeTime').parentElement.disabled = !active || stunned || remaining > 0;
   label('evadeTime', remaining > 0 ? remaining + '초 후 가능' :
     rules.evadeSeconds + '초 · 쿨 ' + rules.evadeCooldownSeconds + '초');
   const start = pending.get(confirmed);
@@ -408,6 +409,94 @@ function battleText(text,x,y) {
   ctx.fillText(text,x,y);
 }
 
+const hazardName = {rock:'바위',sword:'검',club:'몽둥이'};
+
+function drawHazards(ox,oy,scale,focus) {
+  // Extrapolate at most one broadcast interval. Hits and despawns come from the server.
+  const tick = frame.tick + Math.min(2,(performance.now()-arrived)/rules.tickMs);
+  let warning;
+  for (const h of frame.hazards) {
+    const progress = Math.min(1,(tick-h.start)/(h.due-h.start));
+    const x = ox+h.x*scale, y = oy+h.y*scale;
+    ctx.save();
+    ctx.translate(x,y);
+    let danger;
+    if (h.kind==='rock') {
+      const radius = h.radius*scale;
+      danger = focus && Math.hypot(focus.x-h.x,focus.y-h.y)<=h.radius;
+      ctx.beginPath();
+      ctx.arc(0,0,radius,0,2*Math.PI);
+      ctx.fillStyle = 'rgba(255,35,52,'+(0.22+progress*0.36)+')';
+      ctx.fill();
+      ctx.strokeStyle = '#ff4857';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(0,0,radius*(1-progress),0,2*Math.PI);
+      ctx.strokeStyle = '#ffb0a1';
+      ctx.stroke();
+      // Falling stone and the brief impact share the exact server target.
+      const fall = Math.max(0,(progress-0.66)/0.34);
+      if (fall>0) {
+        ctx.translate(0,-radius*2.5*(1-fall*fall));
+        ctx.rotate(-0.45*(1-fall));
+        ctx.fillStyle = '#514854';
+        ctx.strokeStyle = '#e3c6ab';
+        ctx.beginPath();
+        ctx.scale(radius,radius);
+        ctx.lineWidth = 2/radius;
+        ctx.moveTo(-.6,.14); ctx.lineTo(-.46,-.35); ctx.lineTo(.08,-.62);
+        ctx.lineTo(.5,-.28); ctx.lineTo(.62,.19); ctx.lineTo(.24,.57);
+        ctx.lineTo(-.36,.5); ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#938077';
+        ctx.beginPath();
+        ctx.moveTo(-.5,.04); ctx.lineTo(-.39,-.29); ctx.lineTo(.07,-.52);
+        ctx.lineTo(.27,-.25); ctx.fill();
+      }
+    } else {
+      const dx=h.endX-h.x, dy=h.endY-h.y;
+      const len=Math.hypot(dx,dy);
+      const along = focus && ((focus.x-h.x)*dx+(focus.y-h.y)*dy)/len;
+      danger = focus && along>=0 && along<=len &&
+        Math.abs((focus.x-h.x)*dy-(focus.y-h.y)*dx)<=len*h.radius;
+      ctx.rotate(Math.atan2(dy,dx));
+      const length = len*scale;
+      ctx.fillStyle = '#ffcf451f';
+      ctx.fillRect(0,-h.radius*scale,length,2*h.radius*scale);
+      ctx.strokeStyle = '#ffce4e';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([8,6]);
+      ctx.beginPath(); ctx.moveTo(0,0); ctx.lineTo(length,0); ctx.stroke();
+      ctx.setLineDash([]);
+      for (const tip of [length*.26,length*.74,length]) {
+        ctx.beginPath();
+        ctx.moveTo(tip-9,-5); ctx.lineTo(tip,0); ctx.lineTo(tip-9,5); ctx.stroke();
+      }
+      // Show the selected weapon at the tail before launch.
+      ctx.translate(Math.max(0,Math.min(1,(tick-h.due)/h.travel))*length,0);
+      const size = Math.max(.7,scale);
+      ctx.scale(size,size);
+      ctx.fillStyle = '#432519';
+      ctx.fillRect(-18,-3,16,6);
+      ctx.fillStyle = '#ffd16c';
+      ctx.fillRect(-9,-7,4,14);
+      ctx.fillStyle = h.kind==='club' ? '#dd9350' : '#edfaff';
+      ctx.beginPath();
+      if (h.kind==='club') ctx.roundRect(-5,-6,23,12,5);
+      else {
+        ctx.moveTo(-5,-3); ctx.lineTo(11,-3); ctx.lineTo(20,0);
+        ctx.lineTo(11,3); ctx.lineTo(-5,3);
+      }
+      ctx.fill();
+    }
+    ctx.restore();
+    if (danger && tick<h.due && (!warning || warning.due>h.due)) warning=h;
+  }
+  return warning;
+}
+
 function draw() {
   if (!frame || frame.phase === 'waiting' || frame.phase === 'countdown') return;
   const now = performance.now();
@@ -450,7 +539,10 @@ function draw() {
     ctx.fillRect(ox, y, width, height);
   }
   const positions = new Map([...world].map(([id, p]) => [id, {x:ox + p.x*scale, y:oy + p.y*scale}]));
-  const crowded = frame.players.filter(p => p.hp).length > (wall ? 16 : 6);
+  const living = frame.players.filter(p => p.hp);
+  // In a close fight the two extra lines below each fighter cover other zones.
+  const crowded = living.length > (wall ? 16 : 6) || (frame.hazards.length>0 &&
+    living.some((p,i)=>living.some((q,j)=>i<j && Math.abs(p.x-q.x)*scale<86 && Math.abs(p.y-q.y)*scale<58)));
   const r = crowded ? 10 : wall ? Math.min(20,Math.max(12,scale * 23)) : Math.min(18, Math.max(10, scale * 18));
   for (const p of frame.players) {
     if (!p.hp || (p.aim < 0 && !p.spraying)) continue;
@@ -475,6 +567,7 @@ function draw() {
     ctx.restore();
   }
   const self = focus && frame.players.find(p => p.id === focusId);
+  const warning = drawHazards(ox,oy,scale,self);
   const reach = augments.get(self?.augment)?.reach;
   if (self?.hp && reach && self.aim < 0) {
     ctx.beginPath();
@@ -484,7 +577,7 @@ function draw() {
     ctx.setLineDash([]);
   }
   drawDust(ox, oy, scale, r);
-  const warning = drawSwings(ox, oy, scale, now, crowded);
+  const swingWarning = drawSwings(ox, oy, scale, now, crowded);
   for (const [id,impact] of impacts) if (now >= impact.until) impacts.delete(id);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
@@ -524,6 +617,13 @@ function draw() {
       ctx.beginPath(); ctx.arc(x,y,r,0,2*Math.PI); ctx.fillStyle = impact ? '#fff' : color; ctx.fill();
     }
     ctx.restore();
+    if (p.stunUntil>frame.tick) {
+      ctx.strokeStyle = '#ffda60';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(x,y,r+3,-Math.PI/2,2*Math.PI*(p.stunUntil-frame.tick)*rules.tickMs/1000-Math.PI/2);
+      ctx.stroke();
+    }
     const tag = '#' + p.id;
     const bw = crowded ? 19 : wall ? 50 : r * 2 + 8;
     ctx.fillStyle = '#070f20'; ctx.fillRect(x-bw/2-1,y-r-12,bw+2,6);
@@ -548,7 +648,7 @@ function draw() {
         battleText(String(p.hp), x, labelY+16);
       }
       ctx.fillStyle = color;
-      const status = !p.hp ? '탈락' : names[p.mode] + (p.online ? '' : ' · 자동');
+      const status = !p.hp ? '탈락' : p.stunUntil>frame.tick ? '기절' : names[p.mode] + (p.online ? '' : ' · 자동');
       const caption = !wall && p.hp && p.id !== focusId ? status + ' · ' + p.hp : status;
       const margin = ctx.measureText(caption).width / 2 + 4;
       battleText(caption,Math.max(margin,Math.min(w-margin,x)),y+r+16);
@@ -585,8 +685,32 @@ function draw() {
     }
   }
   ctx.restore();
+  if (wall && living.length<=16 && frame.hazards.length) {
+    const first = frame.hazards.find(h=>frame.tick<h.due);
+    if (first) {
+      const count = frame.hazards.filter(h=>h.batch===first.batch).length;
+      const rocks = first.kind==='rock';
+      ctx.fillStyle = rocks ? '#ff9197' : '#ffda60';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.font = 'bold 15px sans-serif';
+      const secs = ((first.due-frame.tick)*rules.tickMs/1000).toFixed(1);
+      ctx.fillText((rocks ? '바위 낙하 ' + count + '곳' : '무기 발사 ' + count + '개') + '  ·  ' + secs + '초',w/2,top+18);
+    }
+  }
+  if (warning || self?.stunUntil>frame.tick) {
+    const stun = self.stunUntil>frame.tick;
+    const title = stun ? '기절' : warning.kind==='rock' ? '바위 낙하' : hazardName[warning.kind]+' 발사';
+    const seconds = ((stun ? self.stunUntil : warning.due)-frame.tick)*rules.tickMs/1000;
+    ctx.fillStyle = !stun && warning.kind==='rock' ? '#b42238' : '#ffda60';
+    ctx.beginPath(); ctx.roundRect(w/2-74,31,148,24,8); ctx.fill();
+    ctx.fillStyle = !stun && warning.kind==='rock' ? 'white' : '#251d0d';
+    ctx.font = 'bold 13px sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(title + '  ' + seconds.toFixed(1) + '초',w/2,43);
+  }
   const moving = frame.players.some(p => world.get(p.id).x !== p.x || world.get(p.id).y !== p.y);
-  if ((moving || dust.length || warning || slashes.length || impacts.size || shake) && !animation) {
+  const effects = frame.hazards.length && performance.now()-arrived<100;
+  if ((moving || dust.length || swingWarning || effects || slashes.length || impacts.size || shake) && !animation) {
     animation = requestAnimationFrame(() => {
       animation = 0;
       draw();
@@ -788,7 +912,7 @@ function update(state) {
   label('notice', !wall && !state.watching && !state.result ?
     !me ? '아래 목록에서 관전할 현자를 선택하세요' : state.record ? '탈락했습니다' : '' : '');
   const lines = state.hits.filter(h => wall || h.from === id || h.to === id).slice(wall ? -3 : -2);
-  label('hit', lines.reverse().map(h => '#' + h.id + '　' + h.from + ' → ' + h.to +
+  label('hit', lines.reverse().map(h => '#' + h.id + '　' + (hazardName[h.kind] || h.from) + ' → ' + h.to +
     '　−' + h.damage + '　체력 ' + h.hp).join('\n') || (wall ? '최근 타격이 없습니다' : ''));
   showOutcome(state.result);
   if (!wall) {
@@ -882,6 +1006,9 @@ function connect() {
       showAugment(msg.augment);
     } else if (msg.type === 'watchAck' && !msg.accepted) {
       label('watchHint','관전할 수 없습니다. 다른 생존자를 선택하세요.');
+    } else if (msg.type === 'ack' && msg.status === 'stunned') {
+      pending.delete(msg.rejectedSeq);
+      label('current','기절 중');
     } else if (msg.type === 'ack' && msg.status === 'applied' && active) {
       const mine = frame.loadout || frame.players.find(p => p.id === me);
       frame.evadeReady = msg.evadeReady;

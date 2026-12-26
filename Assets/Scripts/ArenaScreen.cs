@@ -29,7 +29,7 @@ namespace Hyunja
     {
         public int id = 0, x = 0, y = 0, hp = 0, walkFrame = 0;
         public string mode = "", augment = "", nickname = "";
-        public int aim = -1;
+        public int aim = -1, stunUntil = 0;
         public bool spraying;
         public bool online = false;
     }
@@ -41,8 +41,16 @@ namespace Hyunja
         public bool thrust;
     }
 
+    [Serializable] internal class Hazard
+    {
+        public int id, batch, start, due;
+        public float x, y, radius, endX, endY, travel;
+        public string kind = "";
+    }
+
     [Serializable] internal class Hit
     {
+        public string kind = "";
         public int id = 0, tick = 0, from = 0, to = 0, damage = 0, hp = 0;
     }
 
@@ -78,6 +86,7 @@ namespace Hyunja
         public Fighter[] players = Array.Empty<Fighter>();
         public Hit[] hits = Array.Empty<Hit>();
         public Swing[] swings = Array.Empty<Swing>();
+        public Hazard[] hazards = Array.Empty<Hazard>();
     }
 
     public sealed class ArenaScreen : MonoBehaviour
@@ -97,6 +106,7 @@ namespace Hyunja
         const float DustSeconds = 0.3f;
         readonly List<(Vector2 center, double start)> dust = new();
         AugmentOption fist;
+        double arrived;
         const float SlashSeconds = 0.3f;
         readonly List<(Vector2 center, float angle, double start)> slashes = new();
         const double HitStopSeconds = 0.05;
@@ -199,6 +209,7 @@ namespace Hyunja
                 UpdateDust(next, now);
                 UpdateEffects(next, now);
                 state = next;
+                arrived = now;
             }
         }
 
@@ -577,6 +588,91 @@ namespace Hyunja
             Label(x, y, width, value, size, color, TextAnchor.MiddleCenter);
         }
 
+        static void Disc(Vector2 center, float radius, Color color, float edge = 0)
+        {
+            var rect = new Rect(center.x - radius, center.y - radius, 2*radius, 2*radius);
+            GUI.DrawTexture(rect, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0, color, edge, radius);
+        }
+
+        void DrawHazards()
+        {
+            if (state.hazards == null || state.hazards.Length == 0) return;
+            float tick = state.tick + Mathf.Clamp((float)(Time.unscaledTimeAsDouble - arrived) * 1000f / room.rules.tickMs, 0, 2);
+            var matrix = GUI.matrix;
+            foreach (var h in state.hazards)
+            {
+                var start = new Vector2(h.x, h.y);
+                if (h.kind == "rock")
+                {
+                    GUI.BeginGroup(new Rect(68, 215, 960, 600));
+                    float progress = Mathf.InverseLerp(h.start, h.due, tick);
+                    Disc(start, h.radius, new Color(1f, .14f, .20f, .22f + progress*.36f));
+                    Disc(start, h.radius, new Color(1f, .28f, .34f), 2);
+                    if (progress < 1) Disc(start, h.radius*(1-progress), new Color(1f, .69f, .63f), 2);
+                    float fall = Mathf.InverseLerp(.66f, 1f, progress);
+                    if (fall > 0)
+                    {
+                        var at = start - Vector2.up * (h.radius*2.5f*(1-fall*fall));
+                        Disc(at, h.radius*.62f, new Color(.32f, .28f, .33f));
+                        Disc(at, h.radius*.62f, new Color(.89f, .78f, .67f), 2);
+                    }
+                    GUI.EndGroup();
+                    GUI.matrix = matrix;
+                    continue;
+                }
+
+                Vector2 path = new Vector2(h.endX,h.endY) - start;
+                float angle = Mathf.Atan2(path.y,path.x) * Mathf.Rad2Deg;
+                float length = path.magnitude;
+                // Rotate in arena coordinates before the window's scale and letterboxing.
+                var origin = new Vector3(68+h.x, 215+h.y, 0);
+                var rotated = matrix * Matrix4x4.TRS(origin, Quaternion.Euler(0,0,angle), Vector3.one);
+                GUI.matrix = rotated;
+                Box(0, -h.radius, length, h.radius*2, new Color(1f,.81f,.27f,.12f));
+                for (float i = 0; i < length; i += 14)
+                    Box(i, -1, Mathf.Min(8, length-i), 2, Gold);
+                for (int i=0; i<3; i++)
+                {
+                    float offset = length*(i==0 ? .26f : i==1 ? .74f : 1f);
+                    var tip = new Vector3(offset, 0, 0);
+                    GUI.matrix = rotated * Matrix4x4.TRS(tip, Quaternion.Euler(0,0,32), Vector3.one);
+                    Box(-11, -1, 11, 2, Gold);
+                    GUI.matrix = rotated * Matrix4x4.TRS(tip, Quaternion.Euler(0,0,-32), Vector3.one);
+                    Box(-11, -1, 11, 2, Gold);
+                }
+                GUI.matrix = rotated;
+
+                float x = length * Mathf.Clamp01((tick-h.due)/h.travel);
+                Box(x-18, -3, 16, 6, new Color(.3f,.16f,.1f));
+                Box(x-9, -7, 4, 14, Gold);
+                if (h.kind == "club")
+                {
+                    Box(x-5, -6, 18, 12, new Color(.87f,.58f,.31f));
+                    Disc(new Vector2(x+13,0), 6, new Color(.87f,.58f,.31f));
+                }
+                else
+                {
+                    Box(x-5, -3, 20, 6, Color.white);
+                    Box(x+15, -1, 4, 2, Color.white);
+                }
+                GUI.matrix = matrix;
+            }
+        }
+
+        bool CompactLabels()
+        {
+            if (state.alive > 16) return true;
+            if (state.hazards == null || state.hazards.Length == 0) return false;
+            foreach (var p in state.players)
+            {
+                if (p.hp <= 0) continue;
+                foreach (var q in state.players)
+                    if (q.hp > 0 && p.id < q.id && Mathf.Abs(p.x-q.x)<86 && Mathf.Abs(p.y-q.y)<58)
+                        return true;
+            }
+            return false;
+        }
+
         void DrawBattle()
         {
             string count = $"생존  {state.alive} / {state.count}명";
@@ -592,8 +688,23 @@ namespace Hyunja
             GUI.DrawTexture(new Rect(68, 215, 960, 600), background, ScaleMode.ScaleToFit);
             GUI.color = Color.white;
 
-            bool crowded = state.alive > 16;
+            bool crowded = CompactLabels();
+            if (state.alive <= 16 && state.hazards != null)
+            {
+                foreach (var hazard in state.hazards)
+                {
+                    if (hazard.due <= state.tick) continue;
+                    int n = 0;
+                    foreach (var other in state.hazards) if (other.batch == hazard.batch) n++;
+                    float seconds = (hazard.due-state.tick)*room.rules.tickMs/1000f;
+                    bool rocks = hazard.kind == "rock";
+                    string title = rocks ? $"바위 낙하 {n}곳" : $"무기 발사 {n}개";
+                    Label(388, 217, 320, $"{title}  ·  {seconds:0.0}초", 16, rocks ? Red : Gold, TextAnchor.MiddleCenter);
+                    break;
+                }
+            }
             DrawAttackAreas(crowded);
+            DrawHazards();
             DrawDust(crowded ? 10 : 19);
             DrawSwings(crowded);
             occupied.Clear();
@@ -628,6 +739,13 @@ namespace Hyunja
                     new Rect(pose.walkFrame / 6f, 0, 1f / 6f, 1));
                 GUI.color = Color.white;
                 if (p.hp <= 0) continue;
+                if (p.stunUntil > state.tick)
+                {
+                    mode = "기절";
+                    color = Gold;
+                    Disc(new Vector2(x,y), r+3, Gold, 2);
+                    Box(x-r, y+r+2, 2*r*(p.stunUntil-state.tick)*room.rules.tickMs/1000f, 3, Gold);
+                }
                 if (crowded && hasAugment)
                     Box(x+r-4, y-r, 5, 5, p.augment == "hwasan" ? Red : p.augment == "shaolin" ? Gold : Mint);
                 Box(x-r-5, y-r-11, 2*r+10, 7, Navy);
@@ -646,7 +764,10 @@ namespace Hyunja
             for (int i = 0; i < Mathf.Min(3,state.hits.Length); i++)
             {
                 var h = state.hits[state.hits.Length-1-i];
-                string source = h.from.ToString();
+                string source = h.kind switch
+                {
+                    "rock" => "바위", "sword" => "검", "club" => "몽둥이", _ => h.from.ToString()
+                };
                 int row = 708 + i*37;
                 Label(1098, row, 62, $"#{h.id}", 15, Color.white);
                 Label(1160, row, 94, $"{source} → {h.to}", 15, Color.white);
