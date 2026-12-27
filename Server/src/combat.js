@@ -149,7 +149,7 @@ export function expirePoison(p,tick) {
 
 // Return contacts for one executed action. Damage rows alone miss poison stacks
 // and would count a single multi-target attack more than once.
-export function resolveAttack(p,alive,tick,attacks,pushes,threshold) {
+export function resolveAttack(p,alive,tick,attacks,pushes) {
   if(p.cards?.length){
     const q=p.target;
     if(p.augment==='tang')return tick>=p.ready?fx.spray(p,alive,attacks):undefined;
@@ -206,8 +206,8 @@ export function resolveAttack(p,alive,tick,attacks,pushes,threshold) {
       if (q===p || distance2(p,q)>fan.reach**2+epsilon) continue;
       targets.push(q);
       const count = (p.poison.get(q)?.count || 0)+1;
-      if (count===threshold) {
-        attacks.push([p,q,threshold===5 ? 60 : fan.damage]);
+      if (count>=fx.poisonThreshold) {
+        attacks.push([p,q,fan.damage]);
         p.poison.delete(q);
       } else {
         p.poison.set(q,{count,until:tick+expiry});

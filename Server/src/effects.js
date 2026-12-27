@@ -2,6 +2,7 @@ import {constrain} from './arena.js';
 import {cards} from './cards.js';
 import {note,strike as contact} from './feedback.js';
 
+export const poisonThreshold=5;
 export const punchDamage=27;
 const unit=36;
 const stealthTicks=20, stealthCooldown=200;
@@ -91,12 +92,12 @@ function counter(p,list){
 function poison(p,q,n,list,hits,chain){
   if(immune(q)){note(q,'T14');return;}
   const count=(p.poison.get(q)?.count||0)+n;
-  const threshold=has(p,'T04')?5:3;
+  const enhanced=has(p,'T04');
   const until=p.now+(has(p,'T10')?44:30);
-  if(count<threshold){p.poison.set(q,{count,until});note(p,'stack',q,count);return;}
+  if(count<poisonThreshold){p.poison.set(q,{count,until});note(p,'stack',q,count);return;}
   const residual=has(p,'T05');
   if(residual)p.poison.set(q,{count:1,until});else p.poison.delete(q);
-  contact(hits,p,q,residual?26:threshold===5?72:36,residual?'T05':threshold===5?'T04':'poison','poison');
+  contact(hits,p,q,residual?26:enhanced?72:36,residual?'T05':enhanced?'T04':'poison','poison');
   if(residual)note(p,'stack',q,1);
   if(has(p,'T12')){
     p.heals=p.heals.filter(t=>p.now-t<20);

@@ -136,8 +136,8 @@ test('same-tick poison and punch both land before push, even if one dies',()=>{
   for(const reverse of [false,true]) {
     const m=new Match(), a=fighter(m,'shaolin'), b=fighter(m,'tang',480);
     if(reverse) m.players.reverse();
-    a.ready=18;
-    step(m,24);
+    a.ready=42;
+    step(m,48);
     if(reverse) b.hp=27;
     step(m);
     assert.equal(a.hp,reverse ? a.maxHp : 264);
@@ -145,7 +145,7 @@ test('same-tick poison and punch both land before push, even if one dies',()=>{
     assert.equal(b.hp,reverse ? 0 : 273);
     assert.equal(b.x,reverse ? 480 : 516);
     assert.equal(b.poison.size,0);
-    assert.deepEqual(m.hits.map(h=>h.tick),[25,25]);
+    assert.deepEqual(m.hits.map(h=>h.tick),[49,49]);
   }
 });
 
@@ -168,10 +168,10 @@ test('two fists add their vectors with a single cap and can cancel one another',
 test('poison is per pair, not per victim. Expiry happens before an equal-time pulse',()=>{
   const m=new Match(), a=fighter(m,'tang'), b=fighter(m,'tang',420);
   const c=fighter(m,'hwasan',460,300,'guard');
-  b.ready=13;
-  step(m,13);
-  assert.deepEqual([a.poison.get(c).count,b.poison.get(c).count,c.hp],[2,1,300]);
-  b.ready=43;
+  b.ready=37;
+  step(m,37);
+  assert.deepEqual([a.poison.get(c).count,b.poison.get(c).count,c.hp],[4,1,300]);
+  b.ready=67;
   step(m,12);
   assert.deepEqual([a.poison.has(c),b.poison.get(c).count,c.hp],[false,1,286]);
   choose(m,a,'evade');
@@ -203,25 +203,23 @@ test('poison guard interval, range and changing strategy keep the previous deadl
   assert.equal(b.environment,6);
   assert.equal(b.hp,294);
   assert.equal(a.dealt,0);
-  step(m);
+  step(m,25);
   assert.equal(b.hp,280);
   assert.equal(a.dealt,14);
   assert.equal(a.poison.size,0);
 });
 
-test('five-stack comparison is separate; 3/36 and 5/60 keep equal sustained damage',()=>{
-  for (const [poisonThreshold,damage] of [[3,36],[5,60]]) {
-    const m=new Match({poisonThreshold});
-    fighter(m,'tang');
-    const b=fighter(m,'hwasan',460);
-    b.ready=1000;
-    step(m,12*(poisonThreshold-1));
-    assert.equal(b.hp,300);
-    step(m);
-    assert.equal(b.hp,300-damage);
-    step(m,12*poisonThreshold);
-    assert.equal(b.hp,300-damage*2);
-  }
+test('cardless poison deals 36 every five sprays',()=>{
+  const m=new Match();
+  fighter(m,'tang');
+  const b=fighter(m,'hwasan',460);
+  b.ready=1000;
+  step(m,48);
+  assert.equal(b.hp,300);
+  step(m);
+  assert.equal(b.hp,264);
+  step(m,60);
+  assert.equal(b.hp,228);
 });
 
 test('guard carries fractional damage, no automatic counter on the fifth hit',()=>{
@@ -236,7 +234,7 @@ test('guard carries fractional damage, no automatic counter on the fifth hit',()
 test('150-player spray is not truncated by the phone visibility limit',()=>{
   const m=new Match({fullRoster:true}), a=fighter(m,'tang');
   while (m.canJoin) fighter(m,'shaolin',450,300,'guard');
-  step(m,13);
+  step(m,37);
   assert.equal(a.poison.size,RULES.capacity-1);
   step(m,12);
   assert.equal(a.poison.size,0);
@@ -260,7 +258,7 @@ test('a missed punch costs the full period even when its target disappears',()=>
 test('dense poison ticks count all damage while bounding the display history',()=>{
   const m=new Match({fullRoster:true});
   while (m.canJoin) fighter(m,'tang',450);
-  step(m,25);
+  step(m,49);
   assert.equal(m.tickHits.length,RULES.capacity*Math.ceil(RULES.maxHp/36));
   assert.equal(m.event,m.tickHits.length);
   assert.equal(m.snapshot().hits.length,RULES.capacity*2);

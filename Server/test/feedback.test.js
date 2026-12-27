@@ -130,7 +130,7 @@ test('wall collision and retaliatory poison preserve separate origins in one tic
   const {m,p,q}=duel('S02 S05 S07 S11 S13 SU1',40,'guard');
   Object.assign(p,{x:400,y:300,counter:18,ready:100});
   Object.assign(q,{x:440,y:300,mode:'guard',augment:'tang',cards:'T02 T06 T08 T12 T13 TU1'.split(' '),retort:40});
-  q.poison.set(p,{count:2,until:40});
+  q.poison.set(p,{count:4,until:40});
   m.tick=20;
   m.walls=[{x:p.x,y:p.y,owner:p.id,until:100}];
   m.step();
