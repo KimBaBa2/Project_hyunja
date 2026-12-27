@@ -10,9 +10,10 @@
 
 공용 화면 오른쪽 위 **음량**에서 배경음(55%), 효과음(85%), 승리 음성(85%)을 따로 조절한다. 브라우저가 허용하면 같은 주소에서 설정을 기억한다. **소리 끔**은 세 가지를 모두 멈춘다. 한 공간에 공용 화면이 여러 대라면 스피커에 연결한 한 대에서만 소리를 켠다.
 
-- 대기와 카드 선택에는 Lotus Pond, 전투에는 Dragon Dance를 반복한다. 구역 선택 때 대기곡을 줄이고, 필살기와 위험 신호가 나오면 음악을 잠시 낮춘다. 경기 종료 후 음악이 멈추고 승리음 또는 무승부음이 나온다.
-- **음량 → 최후의 8인 결승곡 선택**에서 사용 권한이 있는 로컬 음원을 지정할 수 있다. 이 탭의 메모리에서만 사용하며 새로고침하면 기본곡으로 돌아온다. 선택하지 않으면 8인부터 Dragon Dance를 조금 키우고 결투 진입 때 짧게 줄인다.
-- 두 곡은 [BiteMe Games의 Chinese Game Music v1.0](https://bitemegames.itch.io/chinese-game-music)에서 [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)으로 공개한 루프 WAV를 48kHz 스테레오 MP3 160kbps로 변환했다. 배포처의 단독 재판매 금지 안내를 따른다. 원본 ZIP의 SHA-256은 `95b4bc12ca27761f8787b8f5570ed2f0f9a74b90554642d6843e67c3bff8c779`이다.
+- 대기와 카드 선택에는 Lotus Pond, 전투에는 Epic Boss Battle을 반복한다. 구역 선택 때 대기곡을 줄이고, 필살기와 위험 신호가 나오면 음악을 잠시 낮춘다. 경기 종료 후 음악이 멈추고 승리음 또는 무승부음이 나온다.
+- **음량 → 최후의 8인 결승곡 선택**에서 사용 권한이 있는 로컬 음원을 지정할 수 있다. 이 탭의 메모리에서만 사용하며 새로고침하면 기본곡으로 돌아온다. 선택하지 않으면 8인부터 전투곡을 조금 키우고 결투 진입 때 짧게 줄인다.
+- 대기곡은 [BiteMe Games의 Chinese Game Music v1.0](https://bitemegames.itch.io/chinese-game-music)에서 [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)으로 공개한 루프 WAV를 48kHz 스테레오 MP3 160kbps로 변환했다. 배포처의 단독 재판매 금지 안내를 따른다. 원본 ZIP의 SHA-256은 `95b4bc12ca27761f8787b8f5570ed2f0f9a74b90554642d6843e67c3bff8c779`이다.
+- 전투곡은 Rafael Krux의 [Epic Boss Battle](https://freepd.cn/music/track/epic-boss-battle)이다. [FreePD 보관본](https://github.com/0lhi/FreePD/blob/cf011c7016595833b550a88ff127f089188b25f8/Epic/Epic%20Boss%20Battle.mp3)에서 [CC0 1.0](https://github.com/0lhi/FreePD/blob/cf011c7016595833b550a88ff127f089188b25f8/LICENSE)으로 공개한 녹음의 후반 32마디를 144 BPM에 맞춰 편집했다. [전투곡 듣기](public/epic-boss-battle.mp3) · [150봇 전투 녹음](audio/전투-배경음-예시.mp3) · [편집 및 검수 기록](audio/검수.md)
 - [49종 미리듣기](audio/미리듣기.html)를 로컬 브라우저로 열면 서버 없이 개별 WAV를 들을 수 있다. [기존 공용 전투 녹음](audio/전투-예시.mp3)은 배경음 추가 및 음량 조정 이전 자료다.
 - [재생 조건과 카드 목록](audio/목록.md) · [원음 출처와 재편집 방법](audio/믹스.md) · [검수와 전송량](audio/검수.md)
 - `Server`에서 `node --test`로 사건과 파일 연결을 검사하고 `node tools/sfx-check.js`로 Chrome 재생, 음소거, 캐시와 150봇 경기를 검사한다.

@@ -24,7 +24,7 @@ const pages = new Map([
   ...soundBanks.map(({file}) => [file,[file.slice(1),'audio/mpeg']]),
   ['/music.js', ['music.js', 'text/javascript']],
   ['/lotus-pond.mp3', ['lotus-pond.mp3', 'audio/mpeg']],
-  ['/dragon-dance.mp3', ['dragon-dance.mp3', 'audio/mpeg']],
+  ['/epic-boss-battle.mp3', ['epic-boss-battle.mp3', 'audio/mpeg']],
   ['/sfx.json', ['sfx.json', 'application/json']],
   ['/sfx.js', ['sfx.js', 'text/javascript']],
   ['/sfx-events.js', ['sfx-events.js', 'text/javascript']],
