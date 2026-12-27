@@ -278,3 +278,25 @@ test('two guards can hold without a timeout and resume combat on attack',()=>{
   step(m);
   assert.equal(b.hp,298);
 });
+
+test('poison crest uses the maximum, distinguishes expiry, and restores the latest stack after a burst',()=>{
+  const m=new Match(), a=fighter(m,'tang'), b=fighter(m,'tang',1100), q=fighter(m,'shaolin',460);
+  b.ready=q.ready=999;
+  const stage=()=>m.snapshot().players.find(p=>p.id===q.id).poisonStage;
+  a.poison.set(q,{count:4,until:1});
+  b.poison.set(q,{count:2,until:50});
+  assert.equal(stage(),4);
+  step(m);
+  assert.equal(stage(),2);
+  a.poison.set(q,{count:4,until:50});
+  a.ready=2;
+  step(m);
+  assert.equal(stage(),5);
+  b.poison.set(q,{count:3,until:9});
+  step(m,5);
+  assert.equal(stage(),5);
+  step(m);
+  assert.equal(stage(),3);
+  step(m);
+  assert.equal(stage(),undefined);
+});
