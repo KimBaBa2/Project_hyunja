@@ -43,7 +43,7 @@ try {
     assert.equal(await page.locator('h1').innerText(),'천하제일 현자대전');
     const sprites=await page.locator('.sects .sprite').evaluateAll(async items=>{
       const sheet=new Image();
-      sheet.src='/characters.png?v=16';
+      sheet.src='/characters.png?v=23';
       await sheet.decode();
       const lastRow=sheet.naturalHeight/34-1;
       return items.map(item=>{

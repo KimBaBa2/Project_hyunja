@@ -30,8 +30,8 @@ em{font-style:normal;color:var(--red)}
 .sects [data-sect=hwasan]{transform:translateY(12%) scale(1.09);--color:#9b2c3b}
 .sects [data-sect=tang]{--color:#1b5f60}
 .sects button:before{content:"";position:absolute;background:radial-gradient(ellipse,#16213570 5%,transparent 69%);inset:auto 0 31px;height:24px}
-/* characters.png is a 6 × 16 atlas of square cells. Rows are zero-based. */
-.sprite{background:url('/characters.png?v=16') no-repeat 0 calc(var(--row) * 100% / 15) / 600% auto;width:min(18vh,16vw,190px);aspect-ratio:1;align-self:center;image-rendering:pixelated;position:relative}
+/* characters.png is a 6 × 23 atlas of square cells. Rows are zero-based. */
+.sprite{background:url('/characters.png?v=23') no-repeat 0 calc(var(--row) * 100% / 22) / 600% auto;width:min(18vh,16vw,190px);aspect-ratio:1;align-self:center;image-rendering:pixelated;position:relative}
 [data-sect=shaolin] .sprite{--row:2;transform:scaleX(-1)}
 [data-sect=hwasan] .sprite{--row:6}
 [data-sect=tang] .sprite{--row:9}
