@@ -137,12 +137,12 @@ class ArenaLighting {
     }
   }
 
-  ground(ctx, players, positions, r) {
+  ground(ctx, players, positions, baseRadius) {
     ctx.save();
     ctx.imageSmoothingEnabled = false;
-    const size = Math.round(2*r), pixel = size/bodyPixels;
     for (const p of players) {
-      const {x,y} = positions.get(p.id);
+      const {x,y,radius:r=baseRadius} = positions.get(p.id);
+      const size = Math.round(2*r), pixel = size/bodyPixels;
       ctx.globalAlpha = (p.hidden ?? (p.mode === 'evade')) ? 0.45 : 1;
       // Use the same rounded origin as the body. The feet sit at row 30.
       ctx.drawImage(this.shadow, Math.round(x-r), Math.round(y-r) + 24*pixel, size, this.shadow.height*pixel);

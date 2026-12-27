@@ -34,6 +34,46 @@ test('two impulse ticks coexist with sects, action bits, health and hair at 16 b
   assert.throws(()=>pack(true),RangeError);
 });
 
+test('large phone views use one extra byte only for compact references to rows 15 and up',()=>{
+  for (const count of [16,17,150]) {
+    const players=Array.from({length:count},(_,i)=>({id:65535-i,mode:'guard',augment:'shaolin'}));
+    const cues=players.map(p=>({kind:'S07',owner:p.id,start:6}));
+    const input={tick:8,alive:count,players,hits:[],swings:[],cues};
+    const bytes=encodeFrame(input,players[0],RULES);
+    assert.equal(bytes.byteLength,19+count*(16+2)+(count>16 ? count-15 : 0));
+    const copy=decodeFrame(bytes,RULES,{},{});
+    assert.deepEqual(copy.cues,cues);
+    assert.deepEqual(copy.feedback,[]);
+    assert.equal(copy.kills,0);
+    assert.equal(copy.stealthLeft,0);
+  }
+});
+
+test('150-player frames preserve scent, compact effects, blink targets, walls, camera and feedback together',()=>{
+  const players=Array.from({length:150},(_,i)=>({id:500+i,x:400,y:350,hp:250,mode:'attack',augment:'tang'}));
+  Object.assign(players[0],{scentTarget:649,scentAge:18,scentMoving:true,fivePoisons:true});
+  Object.assign(players[149],{scentTarget:515,scentAge:4,scentMoving:false,mountainMark:25});
+  const cues=[
+    {kind:'S09Eye',owner:515,start:89},{kind:'S12',owner:516,start:98,guards:4},
+    {kind:'rebound',owner:630,start:99,x:400,y:350},{kind:'rebound',owner:631,start:89,x:800,y:305},
+    {kind:'H07',owner:632,start:99,guards:1},{kind:'H07Parry',owner:633,start:92,guards:0,angle:25},
+    {kind:'H12',owner:634,start:86,guards:6},{kind:'H12Hit',owner:635,start:92,guards:2,angle:135},
+    {kind:'HU3',owner:636,start:95,x:444,y:333,cuts:[{id:0,x:500,y:222,target:649}]},
+    {kind:'H14',owner:637,start:90},{kind:'S07Hit',owner:649,start:90}
+  ];
+  const walls=[{x:510,y:310,until:159,owner:645},{x:520,y:311,until:158}];
+  const feedback=[{kind:'hit',tick:99,owner:649,target:644,value:4,x:450,y:360}];
+  const gauge={power:4,timer:18,flags:2,target:635};
+  const camera={target:644,manual:true,board:{counts:{hwasan:0,shaolin:0,tang:150},leaders:[[649,1,'tang']]}};
+  const input={tick:100,alive:150,players,hits:[],swings:[],cues,walls,feedback,gauge,camera};
+  const bytes=encodeFrame(input,{id:0,kills:3,stealthReady:112},RULES);
+  const copy=decodeFrame(bytes,RULES,{spectating:true},{});
+  for (const i of [0,149]) for (const key of ['scentTarget','scentAge','scentMoving','fivePoisons','mountainMark'])
+    assert.equal(copy.players[i][key],players[i][key],key);
+  assert.deepEqual([copy.cues,copy.walls,copy.feedback,copy.gauge],[cues,walls,feedback,gauge]);
+  assert.deepEqual([copy.watching,copy.manual,copy.board,copy.kills,copy.stealthLeft],[644,true,camera.board,3,12]);
+});
+
 test('wall landing identifies only a visible caster on the new protocol without extra bytes',()=>{
   const players=Array.from({length:16},(_,i)=>({id:300+i,mode:'attack',augment:'shaolin'}));
   const coords={x:1440,y:900,until:159};

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { mkdir } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
 import { Match, nearby } from '../src/match.js';
 import { sites } from '../src/zones.js';
@@ -9,6 +10,7 @@ import { serve } from '../src/server.js';
 const game = await serve({port:0, screenPort:0});
 let browser;
 try {
+  await mkdir('../Logs',{recursive:true});
   browser = await chromium.launch({channel:process.env.BROWSER || 'chrome'});
   const wall = await browser.newPage();
   const phone = await browser.newPage({isMobile:true,hasTouch:true});
@@ -24,11 +26,11 @@ try {
     p.augment = id%2 ? 'hwasan' : 'shaolin';
     p.mode = 'guard';
   }
-  async function check(page,state,expected,name,details=0) {
-    const result = await page.evaluate(state=>{
+  async function check(page,state,expected,name,details=0,compact=false) {
+    const {shadows,...result} = await page.evaluate(state=>{
       frame = null;
       update({...state,spectators:0});
-      const boxes = [], sizes = new Set();
+      const boxes = [], sizes = new Set(), shadows=[];
       let tags=0, bars=0;
       const originals = {};
       for (const op of ['drawImage','fillText','fillRect']) {
@@ -37,6 +39,8 @@ try {
           if (op==='drawImage' && lighting.frames.has(args[0])) {
             boxes.push(args.slice(-4));
             sizes.add([args[3],args[4],args[7],args[8]].join(','));
+          } else if (op==='drawImage' && args[0]===lighting.shadow) {
+            shadows.push(args[3]);
           } else if (op==='fillText' && /^(#|현자)/.test(args[0])) {
             tags++;
             const [text,x,y,max]=args;
@@ -57,9 +61,21 @@ try {
         for(const [a,b,c,d] of boxes.slice(0,i))
           if (x<a+c && a<x+w && y<b+d && b<y+h) collisions++;
       }
-      return {sprites:boxes.length-tags-bars,collisions,outside,sizes:[...sizes],tags,bars};
+      return {sprites:boxes.length-tags-bars,collisions,outside,sizes:[...sizes],tags,bars,shadows};
     },state);
     if (name) await page.screenshot({path:'../Logs/'+name+'.png'});
+    if (compact || (page===phone && shadows.some(size=>size<32))) {
+      // The focus keeps its 32px body and arrow. Every other body and its
+      // shadow shrink together, including on a phone with only 230px of arena.
+      const small=shadows.find(size=>size<32);
+      assert.ok(small>0);
+      assert.equal(shadows.filter(size=>size===small).length,expected-1);
+      assert.equal(shadows.filter(size=>size===32).length,1);
+      const painted=small*34/32;
+      assert.deepEqual(result,{sprites:expected,collisions:0,outside:0,
+        sizes:['34,34,'+painted+','+painted,'34,34,34,34'],tags:0,bars:0});
+      return;
+    }
     const scale = details && await page.evaluate(()=>studio.lastLens.scale);
     const size = details ? Math.round(Math.max(24,Math.min(80,32*scale))) : 32;
     const painted = size*34/32;
@@ -80,10 +96,14 @@ try {
     await phone.setViewportSize({width,height});
     for (const [zone,points] of sites) {
       match.players.forEach((p,i)=>Object.assign(p,points[i]));
-      const state=nearby(match.snapshot(),match.players[0]);
-      await check(phone,{...state,selfId:1},13,width===390 && zone==='C'?'crowd-phone':null);
+      const full=match.snapshot();
+      await phone.evaluate(state=>update({...state,selfId:1}),full);
+      const viewport=await phone.evaluate(()=>({width:canvas.clientWidth,height:canvas.clientHeight}));
+      const state=nearby(full,match.players[0],false,false,viewport);
+      assert.ok(state.players.length>13);
+      await check(phone,{...state,selfId:1},state.players.length,width===390 && zone==='C'?'crowd-phone':null);
     }
-    console.log('PASS phone',width,height,'A-F, focus and 12 neighbours');
+    console.log('PASS phone',width,height,'A-F, all fighters in the viewport');
   }
   await wall.setViewportSize({width:1366,height:768});
   for (let step=1; step<=20; step++) {
@@ -98,7 +118,11 @@ try {
   for (const p of match.players) Object.assign(p,{x:480,y:300});
   await check(wall,match.snapshot(),150);
   await check(phone,{...nearby(match.snapshot(),match.players[0]),selfId:1},13);
-  console.log('PASS coincident fighters');
+  for (const [width,height] of [[390,844],[320,568],[844,390]]) {
+    await phone.setViewportSize({width,height});
+    await check(phone,{...match.snapshot(),selfId:1},150,null,0,true);
+  }
+  console.log('PASS coincident fighters, including all 150 on narrow phones');
 
   // One walker crosses a neighbour with a fixed camera. Sample all bodies,
   // including bystanders displaced by the grid, at 60 Hz between snapshots.
@@ -172,6 +196,19 @@ try {
       try { draw(); } finally { lighting.sprite=original; }
       return size;
     },nearby(match.snapshot(),match.players[0]));
+  }
+  for (const count of [2,6]) {
+    assert.equal(await phoneSize(0,count),32);
+    const centres=await phone.evaluate(()=>{
+      const seen=new Set(), original=lighting.sprite;
+      lighting.sprite=function(...args) {
+        seen.add(args.slice(4,6).join(','));
+        return original.apply(this,args);
+      };
+      try { draw(); } finally { lighting.sprite=original; }
+      return seen.size;
+    });
+    assert.equal(centres,count);
   }
   assert.equal(await phoneSize(90,7),32);
   const distant = await phoneSize(240,2);

@@ -310,7 +310,7 @@ export class Room {
     return {...state, entering, spectators};
   }
 
-  view(state, member, shot) {
+  view(state, member, shot, viewport) {
     const {roster, selecting, picked, ...shared} = state;
     if (roster) return {...shared, editable:!!member.id && (!!member.nickname || roster.length < RULES.capacity),
       selfId:member.id, loadout:member.nickname ? member.loadout : null,
@@ -331,7 +331,7 @@ export class Room {
     }
     const round = member.player && state.phase === 'selection'
       ? Math.min(self.cards.length + 1, RULES.selectionRounds) : undefined;
-    return {...nearby(shared, self, wide, !!shot), round, cards:self.cards,...privateState(self),
+    return {...nearby(shared, self, wide, !!shot, viewport), round, cards:self.cards,...privateState(self),
       options:round && self.cards.length < round ? choices(self, round) : undefined, selfId:member.player?.id || 0};
   }
 }
