@@ -100,6 +100,52 @@ try {
   await check(phone,{...nearby(match.snapshot(),match.players[0]),selfId:1},13);
   console.log('PASS coincident fighters');
 
+  // One walker crosses a neighbour with a fixed camera. Sample all bodies,
+  // including bystanders displaced by the grid, at 60 Hz between snapshots.
+  match.players.forEach((p,i)=>Object.assign(p,{x:100+(i%15)*80,y:100+Math.floor(i/15)*60}));
+  for (const width of [1366,761]) {
+    await wall.setViewportSize({width,height:width===1366?768:560});
+    const peak=await wall.evaluate(state=>{
+      frame=null;
+      let time=performance.now(), last=[], current=[], peak=0;
+      const sprite=lighting.sprite;
+      performance.now=()=>time;
+      lighting.sprite=function(...args) {
+        current.push(args.slice(4,6));
+        return sprite.apply(this,args);
+      };
+      try {
+        for(let i=0;i<=60;i++) {
+          current=[];
+          if(i%6===0) {
+            state.players[76].x=180+i*2;
+            update({...structuredClone(state),tick:i/3,spectators:0});
+          } else draw();
+          if(current.length!==150) throw Error('missing fighters');
+          current.forEach(([x,y],j)=>{
+            if(last[j]) peak=Math.max(peak,Math.hypot(x-last[j][0],y-last[j][1]));
+          });
+          last=current;
+          time+=1000/60;
+        }
+        for(let i=0;i<40;i++) {
+          time+=50;
+          draw();
+          if(!layoutMoving) break;
+        }
+        if(layoutMoving) throw Error('layout did not settle');
+        return peak;
+      } finally {
+        delete performance.now;
+        lighting.sprite=sprite;
+        frame=null;
+      }
+    },match.snapshot());
+    console.log('Peak movement per frame',width,peak);
+    assert.ok(peak<=10,'crowd movement jumped '+peak+' pixels');
+  }
+
+  await wall.setViewportSize({width:1366,height:768});
   // Sample a spread-out final group so every label and bar is countable.
   match.players.forEach((p,i)=>Object.assign(p,{x:300+(i%4)*285,y:180+Math.floor(i/4)*180,hp:i<16?300:0}));
   const far = await check(wall,match.snapshot(),16,'final-16',16);
