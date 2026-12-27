@@ -63,8 +63,8 @@ const pages = new Map([
   const body = readFileSync(new URL('../public/' + file, import.meta.url));
   return [route, [body, mime, '"' + createHash('sha256').update(body).digest('base64url') + '"']];
 }));
-// Bypass the previous seven-row sheet cached by returning clients.
-pages.set('/characters.png?v=12', pages.get('/characters.png'));
+// Bypass the previous twelve-row sheet cached by returning clients.
+pages.set('/characters.png?v=16', pages.get('/characters.png'));
 
 // Keep the private HTML, admission and sockets on the PC. Distribute public
 // assets via the fixed Site, pinning scripts and styles to this server build.

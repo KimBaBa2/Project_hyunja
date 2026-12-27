@@ -316,6 +316,7 @@ export class Match {
         width:p.punch?36*fx.width(p):p.punchSize?.w||36,shield:p.shield,hidden:fx.hidden(p)}:{}),
       spraying:p.sprayUntil>this.tick,
       stunUntil:p.hp && !this.result && this.tick<p.stunUntil ? p.stunUntil : 0,
+      ...(p.hp && !this.result && p.cut && this.tick-p.cut.tick<2 && {cut:p.cut}),
       walkFrame:this.walkFrame(p),
       bot:p.bot
     }));

@@ -9,6 +9,24 @@ import { peer, ticket } from '../tools/peer.js';
 
 const {encodeFrame, decodeFrame} = globalThis.battleFrame;
 
+test('Hwasan cuts share the nine aim bits without growing any of 150 player rows',()=>{
+  const players=Array.from({length:150},(_,i)=>({
+    id:i+1, mode:'attack', augment:'hwasan', aim:-1, walkFrame:i%6, hair:i%4, stunUntil:163,
+    cut:{tick:100-i%2,ticks:1+(i>>2)%8,right:!!(i&2)}
+  }));
+  Object.assign(players[149],{augment:'shaolin',aim:359,cut:undefined});
+  const pack=()=>encodeFrame({tick:100,alive:150,players,hits:[],swings:[]},players[0],RULES);
+  const data=pack();
+  assert.equal(data.byteLength,19+150*16);
+  const view=decodeFrame(data,RULES,{},{}).players;
+  for(const [i,p] of players.entries())
+    for(const key of Object.keys(p))assert.deepEqual(view[i][key],p[key]);
+  for(const cut of [{tick:98,ticks:4},{tick:101,ticks:4},{tick:99,ticks:9},{tick:99,ticks:0}]){
+    players[0].cut=cut;
+    assert.throws(pack,RangeError);
+  }
+});
+
 test('quick fists and pulls fits the original 13 bytes even for 150 fighters',()=>{
   const self={id:1,seq:0};
   const state={tick:42,alive:150,players:[],hits:[],swings:[]};

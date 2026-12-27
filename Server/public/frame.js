@@ -1,5 +1,8 @@
 // Binary battle frame for phones. Node imports this file and the page loads it as a plain script,
 // so both ends always share one layout. Names travel as positions in these lists.
+// Shaolin aim uses 0 (none) or 1..360. Hwasan never aims a punch, so
+// codes 361..392 carry duration (1..8 ticks), facing and age (0..1).
+const cutBase = 361;
 const frameModes = ['attack', 'guard', 'evade'];
 
 // Source zero is reserved for environmental hits. Only those rows use
@@ -66,7 +69,14 @@ function encodeFrame({tick, alive, players, hits, swings, cues = [], walls = [],
       rules.augments.findIndex(option => option.id === p.augment) + 1 << 8 | p.force << 14);
     // Aim fits in 9 bits, followed by poison and up to 63 remaining stun ticks.
     const stun = p.stunUntil > tick ? p.stunUntil-tick : 0;
-    view.setUint16(at + 10, (p.aim+1) | p.spraying << 9 | stun << 10);
+    let aim = (p.aim ?? -1) + 1;
+    if (p.cut) {
+      const age = tick - p.cut.tick, duration = p.cut.ticks;
+      if (p.augment !== 'hwasan' || aim || !Number.isInteger(age) || age < 0 || age > 1 ||
+          !Number.isInteger(duration) || duration < 1 || duration > 8) throw new RangeError('Invalid sword pose');
+      aim = cutBase + (duration-1)*4 + (p.cut.right ? 2 : 0) + age;
+    }
+    view.setUint16(at + 10, aim | p.spraying << 9 | stun << 10);
     // The bits above reach and width carry the hidden flag and a shield of up to 31.
     // Bits 12..15 hold two ticks of feedback (0 none, 1 shield, 2 damage).
     view.setUint16(at + 12, tenths(p.reach) | (p.hidden ? 1 : 0) << 11 | (p.impact & 15) << 12);
@@ -237,6 +247,11 @@ function decodeFrame(data, rules, info, names) {
     const player = {stunUntil:cue>>10 ? tick+(cue>>10) : 0, aim:(cue & 511)-1, spraying:Boolean(cue & 512), id, nickname:names[id], x:view.getUint16(at + 2), y:view.getUint16(at + 4),
       hp:view.getUint16(at + 6), mode:frameModes[bits & 3], online:Boolean(bits & 4), hair:(bits >> 2 & 2) | (bits >> 7 & 1),
       walkFrame:bits >> 4 & 7, augment:rules.augments[(bits >> 8 & 63) - 1]?.id ?? ''};
+    const cut = (cue & 511) - cutBase;
+    if (cut >= 0) {
+      player.aim = -1;
+      player.cut = {tick:tick-(cut & 1), ticks:1+(cut >> 2), right:!!(cut & 2)};
+    }
     if (bits >> 14) player.force = bits >> 14;
     // Only the owner needs a confirmed request number.
     if (id === self) player.seq = view.getUint32(7);

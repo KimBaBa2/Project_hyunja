@@ -98,6 +98,7 @@ test('H14 only cuts enemies inside the starting radius, even while its petals fo
     m.choose(p,{type:'choose',mode:'evade',seq:1});
     m.step();
     assert.ok(p.x<400);
+    assert.equal(m.snapshot().players[0].cut.tick,m.tick);
     assert.ok(Math.abs(p.x-out.x)<radius);
     assert.equal(edge.hp,edge.maxHp-6);
     assert.equal(out.hp,out.maxHp);
@@ -363,6 +364,7 @@ test('H02 shortens the attack interval from six ticks to five at five stacks',()
     Object.assign(p,{ready:0,targetId:q.id,speedStacks:stacks,speedEnd:m.tick+40});
     m.step();
     assert.equal(p.ready,m.tick+(stacks===4?6:5));
+    assert.equal(m.snapshot().players[0].cut.ticks,p.ready-m.tick);
   }
 });
 test('H03 deals 5 contact damage while the sword is on cooldown',()=>{
@@ -371,13 +373,57 @@ test('H03 deals 5 contact damage while the sword is on cooldown',()=>{
   q.x=p.x+10;
   m.step();
   assert.equal(q.hp,q.maxHp-5);
+  assert.equal(m.snapshot().players[0].cut,undefined);
 });
+
+test('H13 cuts only on return, H01 faces through the target even if a normal slash follows',()=>{
+  const [m,p,q]=setup('hwasan','shaolin');
+  p.cards[4]='H13';
+  m.choose(p,{type:'choose',mode:'evade',seq:1});
+  m.step();
+  assert.equal(p.cut,undefined);
+  m.choose(p,{type:'choose',mode:'attack',seq:2});
+  m.step();
+  assert.equal(p.cut.tick,m.tick);
+  assert.equal(p.cut.right,true);
+  p.cards[0]='H01';
+  p.pendingSkills.push('H01');
+  Object.assign(q,{x:p.x-42,y:p.y});
+  p.ready=0;
+  m.step();
+  assert.deepEqual(p.cut,{tick:m.tick,ticks:8,right:false});
+  assert.equal(m.snapshot().swings.length,1);
+});
+
+test('ultimates animate at HU1 breakthrough, each valid HU2 cut and HU3 landing',()=>{
+  for(const [id,delay,ticks] of [['HU1',8,8],['HU2',4,4],['HU3',12,8]]){
+    const [m,p,q]=setup('hwasan','shaolin');
+    p.cards[5]=id;
+    p.root=q.root=100;
+    assert.equal(fx.ultimate(p,m.tick,m.players),'applied');
+    advance(m,delay);
+    assert.equal(m.snapshot().players[0].cut,undefined);
+    m.step();
+    assert.deepEqual(m.snapshot().players[0].cut,{tick:m.tick,ticks,right:id!=='HU3'});
+    if(id==='HU2'){
+      advance(m,4);
+      assert.equal(p.cut.tick,m.tick);
+      q.x+=250;
+      advance(m,4);
+      assert.equal(m.snapshot().players[0].cut,undefined);
+    }
+  }
+});
+
 test('02 three attacks, three repeats and three charges stop at nine',()=>{
   const [m,p,q]=setup('hwasan','shaolin');
   Object.assign(p,{stored:3,charged:60,echo:60,first:true});
   const hits=[];
   fx.slash(p,m.players,hits,q);
-  for(let i=0;i<5;i++){m.tick++;fx.prepare(m,m.players,hits);}
+  for(let i=0;i<5;i++){
+    m.tick++;fx.prepare(m,m.players,hits);
+    assert.deepEqual(m.snapshot().players[0].cut,{tick:m.tick-(m.tick%2),ticks:2,right:true});
+  }
   assert.equal(hits.length,9);assert.equal(p.speedStacks,3);
   assert.deepEqual(m.snapshot().swings.map(s=>[s.tick,!!s.strong]),[[20,false],[22,false],[24,false]]);
 });

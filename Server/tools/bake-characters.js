@@ -4,17 +4,18 @@ import { PNG } from 'pngjs';
 const size = 32, cell = size + 2, frames = 6;
 const outline = [0x21, 0x1b, 0x2b, 255];
 
-function read(name) {
+function read(name, count = frames) {
   const image = PNG.sync.read(readFileSync(new URL('../public/' + name + '.png', import.meta.url)));
-  if (image.width !== frames * size || image.height !== size)
-    throw new Error(name + ' must contain six 32x32 frames');
-  return image.data;
+  if (image.width !== count * size || image.height !== size)
+    throw new Error(name + ' must contain ' + count + ' 32x32 frames');
+  return image;
 }
 
 const sorim = read('Abata_run_sorim_1');
 const hwasan = read('Abata_run_hwassan_2');
 const tang = read('Abata_run_dang_2');
 // Atlas rows from the top. Layers within a row are ordered back to front.
+const attack = read('Abata_attack_hwassan_2', 4);
 const rows = [
   [read('sage')],
   [sorim],
@@ -27,7 +28,11 @@ const rows = [
   [read('Hair_run_dang_1_1'), tang],
   [read('Hair_run_dang_2_1'), tang],
   [tang, read('Hair_run_dang_3_3')],
-  [sorim, read('Hair_run_sorim_1_2')]
+  [sorim, read('Hair_run_sorim_1_2')],
+  [attack],
+  [read('Hair_attack_hwassan_1_1', 4), attack],
+  [attack, read('Hair_attack_hwassan_2_3', 4)],
+  [read('Hair_attack_hwassan_3_1', 4), attack]
 ];
 
 const atlas = new PNG({width: frames * cell, height: rows.length * cell});
@@ -35,10 +40,10 @@ atlas.data.fill(0);
 function bake(layers, row, frame) {
   // Composite the opaque pixel art first. Keep the mask local to this frame.
   const pixels = Buffer.alloc(cell * cell * 4);
-  for (const layer of layers) {
+  for (const {data:layer, width} of layers) {
     for (let y = 0; y < size; y++) {
       for (let x = 0; x < size; x++) {
-        const src = 4 * (y * frames * size + frame * size + x);
+        const src = 4 * (y * width + frame * size + x);
         if (!layer[src + 3]) continue;
         if (layer[src + 3] !== 255) throw new Error('Expected binary alpha in character art');
         layer.copy(pixels, 4 * ((y + 1) * cell + x + 1), src, src + 4);
@@ -60,7 +65,7 @@ function bake(layers, row, frame) {
 }
 
 rows.forEach((layers, row) => {
-  for (let frame = 0; frame < frames; frame++) bake(layers, row, frame);
+  for (let frame = 0; frame < layers[0].width / size; frame++) bake(layers, row, frame);
 });
 const png = PNG.sync.write(atlas, {filterType: 0, deflateStrategy: 0});
 writeFileSync(new URL('../public/characters.png', import.meta.url), png);

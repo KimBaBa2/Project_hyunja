@@ -163,7 +163,7 @@ namespace Hyunja
         }
 
         public void Body(Fighter p, Fighter pose, Vector2 center, int radius, int flash, Vector2 scale,
-                         Vector2 offset, float lean, bool facingRight)
+                         Vector2 offset, float lean, bool facingRight, int cutFrame)
         {
             if (bodyCount == bodies.Count)
             {
@@ -183,11 +183,11 @@ namespace Hyunja
             int row = p.augment switch
             {
                 "shaolin" => hair switch { 1 => 11, 2 => 2, _ => 1 },
-                "hwasan" => 3 + hair,
+                "hwasan" => (cutFrame >= 0 ? 12 : 3) + hair,
                 "tang" => 7 + hair,
                 _ => 0
             };
-            var frame = frames[row, pose.walkFrame];
+            var frame = frames[row, cutFrame >= 0 ? cutFrame : pose.walkFrame];
             var mat = materials[flash];
             // Rotate and scale around the feet. Shadows and labels stay on their original anchors.
             float pivot = .875f * radius;
