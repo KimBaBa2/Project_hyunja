@@ -9,6 +9,8 @@ const colors = {attack:'#ff9776', guard:'#59e3ba', evade:'#95c7ff'};
 const canvas = $('map');
 const ctx = canvas.getContext('2d');
 const feedback = createBattleFeedback(ctx,wall);
+const healthBars = createHealthBars();
+const track = document.querySelector('.track');
 // The hosted phone bundle lives with its images. The local wall uses the root.
 const assetBase = new URL('.',document.currentScript?.src || location.origin + '/');
 function loadImage(file, onload = draw) {
@@ -725,6 +727,7 @@ function resetEffects() {
   canvas.classList.remove('inspectable');
   clearSkillTitle();
   feedback.reset();
+  healthBars.reset();
   inkSlashes.clear();
   fanTails.clear();
   plumBlinks.clear();
@@ -781,6 +784,7 @@ function updateEffects(state, now) {
     const key=h.to*2+(h.tick===state.tick?1:0);
     losses.set(key,(losses.get(key)||0)+h.damage);
   }
+  healthBars.collect(state,frame,before,losses,now,rules.maxHp,rules.tickMs);
   const players = new Map(state.players.map(p=>[p.id,p]));
   for (const p of frame.players) {
     if (!players.has(p.id)) {
@@ -1664,7 +1668,7 @@ function drawMountainMark(p,x,y,r,now) {
   return true;
 }
 
-function drawMarker(p, mark, color, r) {
+function drawMarker(p, mark, color, r, now) {
   const {x,name,half}=mark;
   const y=mark.y-effectGap(p);
   if (wall) {
@@ -1678,8 +1682,7 @@ function drawMarker(p, mark, color, r) {
     ctx.font='bold 13px sans-serif';
     ctx.fillStyle='#f1f7ff';
     ctx.fillText(title,x,y-30-lift,width-6);
-    ctx.fillStyle=color;
-    ctx.fillRect(x-width/2+2,y-22-lift,(width-4)*p.hp/rules.maxHp,3);
+    healthBars.marker(ctx,p,x-width/2+2,y-22-lift,width-4,3,color,rules.maxHp,now);
     return;
   }
   const primary=!!name;
@@ -1695,10 +1698,11 @@ function drawMarker(p, mark, color, r) {
   ctx.beginPath();
   ctx.roundRect(x-radius,labelY-(primary?10:6),radius*2,primary?20:12,3);
   ctx.fill();
-  ctx.fillStyle='#081324';
-  ctx.fillRect(x-bar/2-1,barY,bar+2,3);
-  ctx.fillStyle=color;
-  ctx.fillRect(x-bar/2,barY+1,bar*p.hp/rules.maxHp,2);
+  if (p.hp) {
+    ctx.fillStyle='#081324';
+    ctx.fillRect(x-bar/2-1,barY,bar+2,3);
+    healthBars.marker(ctx,p,x-bar/2,barY+1,bar,2,color,rules.maxHp,now);
+  }
   ctx.font=primary ? 'bold 14px sans-serif' : 'bold 10px sans-serif';
   ctx.fillStyle=mark.color || '#f1f7ff';
   ctx.fillText(name || '#'+p.id,x,labelY,radius*2-2);
@@ -1710,12 +1714,33 @@ function focusArrow(x,y,color) {
   ctx.moveTo(x-5,y-7); ctx.lineTo(x+5,y-7); ctx.lineTo(x,y-1); ctx.fill();
 }
 
+let healthAnimating=false;
+function drawHealth(id,now) {
+  const bar=healthBars.get(id);
+  if (!bar && !healthAnimating) return;
+  healthAnimating=!!bar;
+  const fill=$('health').style;
+  const age=bar ? now-bar.start : 0;
+  const flash=bar?.hit ? healthBars.flash(bar,now) : 0;
+  const tail=bar && bar.from>bar.hp ? healthBars.trail(bar,now) : 0;
+  $('healthTrail').style.width=100*tail/rules.maxHp+'%';
+  track.style.transform=bar?.heavy && flash ? 'translateX('+Math.sin(age*.16)*4*flash+'px)' : '';
+  fill.setProperty('--strength',flash);
+  fill.setProperty('--flash',bar?.heavy ? '#ff334d' : '#fff');
+  if (bar?.healed) {
+    const edge=Math.min(130,age/340*150);
+    fill.backgroundImage='linear-gradient(105deg,transparent '+(edge-30)+'%,#d4ff98 '+edge+'%,transparent '+(edge+20)+'%)';
+  } else fill.backgroundImage='';
+}
+
 function draw() {
   if (!frame || frame.phase === 'waiting' || frame.phase === 'countdown' || frame.phase === 'zone') return;
   const now = performance.now();
   if (shake && now - shake.start >= shakeMs) shake = null;
   const w = canvas.clientWidth, h = canvas.clientHeight;
   const focusId = frame.watching || me;
+  const animatingBars=healthBars.advance(now);
+  if (!wall) drawHealth(focusId,now);
   const world = new Map(frame.players.map(p => [p.id, position(p)]));
   const focus = wall ? null : world.get(focusId);
   if (!wall && !focus) {
@@ -2000,14 +2025,16 @@ function draw() {
       continue;
     }
     if (mark) {
-      drawMarker(p,mark,color,r);
+      drawMarker(p,mark,color,r,now);
       if (mark.name) focusArrow(x,head,focusColor);
       continue;
     }
     const tag = '#' + p.id;
     const bw = crowded ? 19 : wall ? 50 : r * 2 + 8;
-    ctx.fillStyle = '#070f20'; ctx.fillRect(x-bw/2-1,head-12,bw+2,6);
-    ctx.fillStyle = color; ctx.fillRect(x-bw/2,head-11,bw*p.hp/rules.maxHp,4);
+    if (p.hp) {
+      ctx.fillStyle = '#070f20'; ctx.fillRect(x-bw/2-1,head-12,bw+2,6);
+      healthBars.marker(ctx,p,x-bw/2,head-11,bw,4,color,rules.maxHp,now);
+    }
     if (crowded && p.augment) {
       ctx.fillStyle = p.augment==='hwasan' ? '#ff9776' : p.augment==='shaolin' ? '#ffd380' : '#59e3ba';
       ctx.fillRect(x+r-3, y-r, 4, 4);
@@ -2096,7 +2123,7 @@ function draw() {
   const moving = frame.players.some(p => world.get(p.id).x !== p.x || world.get(p.id).y !== p.y);
   const effects = (fanTails.size || inkSlashes.size || plumBlinks.size || frame.hazards.length || frame.cues?.length || frame.walls?.length) &&
     now-tickArrived < (frame.phase==='finished' ? 2000 : 150);
-  if ((studio?.tracking || layoutMoving || moving || posing || feedback.active || dust.length || swingWarning || effects || plumActive || forceCombos.size || slashes.length || impacts.size || shake || lighting.lights.length) && !animation) {
+  if ((animatingBars || studio?.tracking || layoutMoving || moving || posing || feedback.active || dust.length || swingWarning || effects || plumActive || forceCombos.size || slashes.length || impacts.size || shake || lighting.lights.length) && !animation) {
     animation = requestAnimationFrame(() => {
       animation = 0;
       draw();
@@ -2510,7 +2537,21 @@ function update(state) {
     $('focusAugment').hidden = !observing || !selected;
     label('focusAugment', selected?.name || '');
     label('hp', focus ? focus.hp + ' / ' + rules.maxHp : '');
-    document.querySelector('.track').hidden = !focus;
+    // Automatic spectating immediately replaces our HP. Fade the old bar
+    // just below the track so its trail never covers the new fighter's HP.
+    if (previous?.selfId===me && !previous.record && state.record && state.watching) {
+      const old=previous.players.find(p=>p.id===me);
+      if (old?.hp) {
+        const line=document.createElement('span');
+        line.className='deathTrail';
+        line.style.width=100*old.hp/rules.maxHp+'%';
+        track.append(line);
+        const fade=line.animate([{opacity:1},{opacity:0,transform:'scaleX(0)'}],140);
+        fade.onfinish=fade.oncancel=()=>line.remove();
+      }
+    }
+    track.hidden = !focus;
+    track.classList.toggle('critical',!!focus?.hp && focus.hp*5<=rules.maxHp);
     $('health').style.width = (100 * (focus?.hp || 0) / rules.maxHp) + '%';
     document.querySelector('.controls').hidden = observing;
     document.querySelector('.records').hidden = !observing;

@@ -43,6 +43,7 @@ function resolveDamage(hit, alive, cues) {
 
 function applyDamage(source, target, amount, killers, skill) {
   target.hp -= amount;
+  target.tickLoss += amount;
   if (!target.hp && source && source !== target) killers.push({source,target,skill});
   // Health damage wins over a shield block in the same tick, even if healed later.
   if (amount > 0) target.impact = (target.impact & 12) | 2;
@@ -50,6 +51,17 @@ function applyDamage(source, target, amount, killers, skill) {
 
 export class Match {
   players = [];
+  // The phone hit list can be clipped to three entries. Summarize before filtering.
+  healthEvents = new Map();
+  finishTickFeedback() {
+    for (const p of this.players) {
+      const heavy = p.tickLoss * 5 >= p.maxHp;
+      const healed = p.hp + p.tickLoss > p.startHp;
+      const previous = this.healthEvents.get(p.id) & 3;
+      this.healthEvents.set(p.id, previous << 2 | healed << 1 | Number(heavy));
+      finishFeedback(p);
+    }
+  }
   cues = [];
   walls = [];
   images = [];
@@ -162,6 +174,8 @@ export class Match {
     for (const p of this.players) {
       p.actionMask = (p.actionMask & 1) << 1; // Tang spray or Shaolin counter, previous tick.
       p.impact = (p.impact & 3) << 2;
+      p.startHp = p.hp;
+      p.tickLoss = 0;
       // Retain eight ticks of distinct breaks across delayed broadcasts.
       p.mountainBreaks = (p.mountainBreaks << 1) & 255;
       // Keep every blade through its 300 ms lifetime, including overlapping triple strikes.
@@ -242,7 +256,7 @@ export class Match {
     }
     if (!attacks.length && !alive.some(p=>p.counter>=18)) {
       fx.finish(alive);
-      for(const p of this.players)finishFeedback(p);
+      this.finishTickFeedback();
       this.hazards.warn(this.tick,RULES,alive);
       return;
     }
@@ -288,7 +302,7 @@ export class Match {
       credit.to=killer.hp;
       if (restored) note(killer,'heal',killer,restored);
     }
-    for(const p of this.players)finishFeedback(p);
+    this.finishTickFeedback();
     applyPushes(pushes);
     applyHazardPushes(attacks,RULES);
     this.hazards.prune(this.tick);

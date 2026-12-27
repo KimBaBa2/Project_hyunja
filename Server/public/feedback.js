@@ -1,5 +1,72 @@
 'use strict';
 
+// Damage tiers belong to one simulation tick. Only the yellow trail spans hits.
+globalThis.createHealthBars = function createHealthBars() {
+  const bars = new Map();
+  function trail(bar,now) {
+    const elapsed = Math.max(0,now-bar.start-(bar.hp ? 120 : 0));
+    const progress = Math.min(1,elapsed/(bar.hp ? 460 : 140));
+    return bar.hp+(bar.from-bar.hp)*(1-progress)**2;
+  }
+  function collect(state,previous,before,losses,now,maxHp,tickMs) {
+    const both = state.tick-previous.tick > 1;
+    for (const p of state.players) {
+      const prev = before.get(p.id);
+      if (!prev) { bars.delete(p.id); continue; }
+      const a = both ? losses.get(p.id*2)||0 : 0;
+      const b = losses.get(p.id*2+1)||0;
+      const flags = p.healthEvents & (both ? 15 : 3);
+      const loss = prev.hp-p.hp;
+      // The wall uses its full JSON hit log. Phones carry authoritative flags
+      // even if a heal masks damage or the personal hit list has been clipped.
+      const afterHeal = (flags&8) && !(flags&2) && (p.impact&2);
+      const healed = p.hp>0 && !afterHeal && (p.healthEvents == null ? a+b>loss : !!(flags&10) || loss<0);
+      const heavy = p.healthEvents == null ? Math.max(a,b, !a&&!b ? loss : 0)*5>=maxHp : !!(flags&5);
+      const hit = heavy || a || b || loss>0 || (p.impact & (both ? 10 : 2));
+      if (!hit && !healed) continue;
+      const prior = !afterHeal && bars.get(p.id);
+      const from = healed ? p.hp : Math.max(prev.hp,prior ? trail(prior,now) : 0);
+      const repeated = both && (p.healthEvents == null ? Math.min(a,b)*5>=maxHp : (flags&5)===5);
+      bars.set(p.id,{hp:p.hp,from,start:now,heavy,healed,hit:!!hit,
+        repeat:repeated ? tickMs : 0, end:now+(p.hp ? healed ? 340 : 580 : 140)});
+    }
+  }
+  function advance(now) {
+    for (const [id,bar] of bars) if (now>=bar.end) bars.delete(id);
+    return bars.size>0;
+  }
+  function flash(bar,now) {
+    let age=now-bar.start;
+    if (bar.repeat && age>=bar.repeat) age-=bar.repeat;
+    return Math.max(0,1-age/(bar.heavy ? 160 : 100));
+  }
+  function marker(ctx,p,x,y,width,height,color,maxHp,now) {
+    if (!p.hp) return;
+    const bar=bars.get(p.id);
+    if (bar && bar.from>p.hp) {
+      ctx.fillStyle='#ffda55';
+      ctx.fillRect(x,y,width*trail(bar,now)/maxHp,height);
+    }
+    const fill=width*p.hp/maxHp;
+    ctx.fillStyle=p.hp*5<=maxHp ? '#ff4658' : color;
+    ctx.fillRect(x,y,fill,height);
+    if (!bar) return;
+    const alpha=ctx.globalAlpha;
+    if (bar.healed) {
+      ctx.globalAlpha=alpha*Math.max(0,1-(now-bar.start)/340);
+      ctx.fillStyle='#baff76';
+      ctx.fillRect(x,y-1,fill,height+2);
+    }
+    if (bar.heavy) {
+      ctx.globalAlpha=alpha*flash(bar,now);
+      ctx.fillStyle='#fff';
+      ctx.fillRect(x,y,fill,height);
+    }
+    ctx.globalAlpha=alpha;
+  }
+  return {collect,advance,marker,trail,flash,reset:()=>bars.clear(),get:id=>bars.get(id)};
+};
+
 // The canvas and the combat strip consume the same confirmed events. Never
 // infer a contact from a button, a telegraph, a swing or a missing player.
 globalThis.createBattleFeedback = function createBattleFeedback(ctx,wall) {

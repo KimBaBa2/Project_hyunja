@@ -9,6 +9,47 @@ import { peer, ticket } from '../tools/peer.js';
 
 const {encodeFrame, decodeFrame} = globalThis.battleFrame;
 
+test('health flags share the HP word without affecting poison, legacy phones or frame size',()=>{
+  const players=Array.from({length:150},(_,i)=>({id:i+1,hp:i ? 300 : 511,mode:'attack',
+    impact:10,poisonStrong:true,poisonStage:5,poisonAge:5}));
+  const healthEvents=new Map(players.map(p=>[p.id,p.id%16]));
+  const pack=flags=>encodeFrame({tick:3,alive:150,players,hits:[],swings:[],healthEvents:flags},players[0],RULES);
+  const data=pack(healthEvents),legacy=pack();
+  assert.equal(data.byteLength,legacy.byteLength);
+  assert.equal(decodeFrame(legacy,RULES,{},{}).players[0].healthEvents,undefined);
+  for(const p of decodeFrame(data,RULES,{},{}).players){
+    assert.equal(p.hp,players[p.id-1].hp);
+    assert.equal(p.healthEvents,p.id%16);
+    assert.equal(p.poisonAge,5);
+    assert.equal(p.impact,10);
+  }
+  healthEvents.set(1,16);
+  assert.throws(()=>pack(healthEvents),RangeError);
+  healthEvents.clear();
+  players[0].hp=512;
+  assert.throws(()=>pack(healthEvents),RangeError);
+});
+
+test('the server counts actual losses by tick before phone history clipping',()=>{
+  const m=new Match(), victim=m.join(), foe=m.join();
+  Object.assign(victim,{x:400,y:300,mode:'attack',ready:100,augment:'shaolin'});
+  Object.assign(foe,{x:800,y:300,mode:'attack',ready:100,augment:'shaolin'});
+  const strike=(...values)=>{
+    for(const value of values) foe.extra.push([foe,victim,value]);
+    m.step();
+    return m.healthEvents.get(victim.id);
+  };
+  assert.equal(strike(59),0);
+  assert.equal(strike(30),0);
+  assert.equal(strike(15,15,15,15),1);
+  assert.equal(strike(),4);
+  assert.equal(strike(),0);
+  victim.cards=['S10'];
+  victim.recover=10;
+  assert.equal(strike(60),3);
+  assert.equal(strike(),12);
+});
+
 test('rebound follows only the focus, then carries a fixed 11/10-bit impact point',()=>{
   const m=new Match();
   const monk=Object.assign(m.join(),{x:560,y:440,augment:'shaolin',mode:'guard',ready:999,

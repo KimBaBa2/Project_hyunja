@@ -40,7 +40,7 @@ const frameFeedbackCodes = new Map(frameFeedbackKinds.map((kind,i) => [kind,i]))
 // Zero means the fighter has no cards and the page falls back to the sect defaults.
 const tenths = value => Math.round((value ?? 0) * 10);
 
-function encodeFrame({tick, alive, players, hits, swings, cues = [], walls = [], images = [], feedback = [], gauge, skillCasts = [], ranking}, self, rules, withPoison = true, withScent = withPoison, withStrong = withScent, withPalette = withStrong) {
+function encodeFrame({tick, alive, players, healthEvents, hits, swings, cues = [], walls = [], images = [], feedback = [], gauge, skillCasts = [], ranking}, self, rules, withPoison = true, withScent = withPoison, withStrong = withScent, withPalette = withStrong) {
   const stealthLeft = Math.max(0, (self.stealthReady ?? 0) - tick);
   // H07, H12, H14 and S07 follow a visible fighter. Reuse that row instead of retransmitting ID and position.
   let cueSize = 0;
@@ -56,7 +56,7 @@ function encodeFrame({tick, alive, players, hits, swings, cues = [], walls = [],
   // The swing count's high bit marks an optional list after images. Tick identifies
   // the batch. Each byte holds up to four activations in execution order.
   // The next bit marks the live ranking, sent only to observers when it changes.
-  if (swings.length > 0x3fff || skillCasts.length > 255) throw new RangeError('Phone frame count overflow');
+  if (swings.length > 0x1fff || skillCasts.length > 255) throw new RangeError('Phone frame count overflow');
   const castBytes = skillCasts.length ? 1 + Math.ceil(skillCasts.length / 4) : 0;
   // Row counts share one byte, then this phone's two places and up to five rows each.
   const rankingBytes = ranking ? 3 + ranking.damage.length * 4 + ranking.kills.length * 3 : 0;
@@ -79,7 +79,7 @@ function encodeFrame({tick, alive, players, hits, swings, cues = [], walls = [],
   view.setUint32(7, self.seq);
   view.setUint8(11, players.length);
   view.setUint16(12, hits.length | (modeLeft << 10) | (mountainRows ? mountainFlag : 0));
-  view.setUint16(14, swings.length | (castBytes ? 0x8000 : 0) | (ranking ? 0x4000 : 0));
+  view.setUint16(14, swings.length | (healthEvents ? 0x2000 : 0) | (castBytes ? 0x8000 : 0) | (ranking ? 0x4000 : 0));
   view.setUint8(16, Math.min(255,cues.length));
   view.setUint8(17, walls.length);
   view.setUint8(18, Math.min(255,images.length));
@@ -101,7 +101,11 @@ function encodeFrame({tick, alive, players, hits, swings, cues = [], walls = [],
     if (p.hp < 0 || p.hp > 8191 || !Number.isInteger(age) || age < 0 || age > 5)
       throw new RangeError('Invalid player HP or poison phase');
     view.setUint16(at + 4, p.y);
-    view.setUint16(at + 6, p.hp | phase << 13);
+    // Health protocol: HP 0..511 (currently 300), then two pairs of heavy/heal flags.
+    const events = healthEvents?.get(p.id) ?? 0;
+    if (healthEvents && (p.hp > 511 || !Number.isInteger(events) || events < 0 || events > 15))
+      throw new RangeError('Invalid health event or HP');
+    view.setUint16(at + 6, p.hp | events << 9 | phase << 13);
     // bits: 0-1 strategy, 2 online, 3 hair high bit, 4-6 walk frame, 7 hair low bit, 8-11 augment (0 = none), 12-13 current/previous spray or counter, 14-15 held H09 stacks
     if (rules.augments.length > 15 || (p.actionMask ?? 0) >>> 2) throw new RangeError('Player action overflow');
     view.setUint16(at + 8, frameModes.indexOf(p.mode) | p.online << 2 | (p.hair & 2) << 2 | (p.hair & 1) << 7 | p.walkFrame << 4 |
@@ -361,6 +365,8 @@ function decodeFrame(data, rules, info, names) {
   let imageCount = view.getUint8(18);
   if (imageCount === 255) { imageCount = view.getUint16(at); at += 2; }
   if(cueCount===255){cueCount=view.getUint16(at);at+=2;}
+  const swingFlags = view.getUint16(14);
+  const withHealth = swingFlags & 0x2000;
   const rows = at;
   for (let i = view.getUint8(11); i > 0; i--, at += playerBytes) {
     const id = view.getUint16(at), bits = view.getUint16(at + 8);
@@ -372,7 +378,8 @@ function decodeFrame(data, rules, info, names) {
       ...(phase && {poisonStrong:true}),
       ...(phase && stage === 5 && {poisonAge:phase-1}),
       stunUntil:cue>>10 ? tick+(cue>>10) : 0, aim:(cue & 511)-1, spraying:Boolean(cue & 512), id, nickname:names[id], x:packedX & 8191, y:view.getUint16(at + 4),
-      hp:packedHp & 8191, mode:frameModes[bits & 3], online:Boolean(bits & 4), hair:(bits >> 2 & 2) | (bits >> 7 & 1),
+      ...(withHealth && {healthEvents:packedHp >> 9 & 15}),
+      hp:packedHp & (withHealth ? 511 : 8191), mode:frameModes[bits & 3], online:Boolean(bits & 4), hair:(bits >> 2 & 2) | (bits >> 7 & 1),
       walkFrame:bits >> 4 & 7, augment:rules.augments[(bits >> 8 & 15) - 1]?.id ?? ''};
     let aimCode = cue & 511;
     if (aimCode >= fivePoisonsBase) {
@@ -420,8 +427,7 @@ function decodeFrame(data, rules, info, names) {
       to:view.getUint16(at + 7), damage:kind ? raw & 0x3fff : raw, hp:view.getUint16(at + 11),
       ...(kind && {kind})});
   }
-  const swingFlags = view.getUint16(14);
-  for (let i = swingFlags & 0x3fff; i > 0; i--, at += swingBytes) {
+  for (let i = swingFlags & 0x1fff; i > 0; i--, at += swingBytes) {
     const x = view.getUint16(at + 3), y = view.getUint16(at + 5), packed = view.getUint16(at + 9);
     const reach = packed & 2047, pull = (packed >> 11) * 5;
     const width = view.getUint16(at + 11);
@@ -558,4 +564,4 @@ function decodeFrame(data, rules, info, names) {
     tick, alive:view.getUint8(4), players, hits, swings, cues, walls, images};
 }
 
-globalThis.battleFrame = {encodeFrame, decodeFrame, protocol:'arena-ranking-v2'};
+globalThis.battleFrame = {encodeFrame, decodeFrame, protocol:'arena-health-v1'};
