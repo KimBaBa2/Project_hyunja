@@ -78,6 +78,63 @@ function view(states, id, watching = 0) {
   });
 }
 
+async function checkHealth(page,state) {
+  const samples=await page.evaluate(state=>{
+    frame=null;
+    let now=0;
+    performance.now=()=>now;
+    const id=state.selfId||1;
+    const actor=state.players.find(p=>p.id===id);
+    actor.hp=rules.maxHp;
+    update(structuredClone(state));
+    const paints=[];
+    const rect=ctx.fillRect;
+    ctx.fillRect=function(x,y,w,h){
+      if(h<=6) paints.push(this.fillStyle);
+      rect.call(this,x,y,w,h);
+    };
+    function step(hp,damage,impact,events) {
+      now+=50;
+      state.tick++;
+      Object.assign(actor,{hp,impact});
+      if(!wall) actor.healthEvents=events;
+      state.hits=damage.map((amount,i)=>({id:i+1,tick:state.tick,from:2,to:id,damage:amount,hp}));
+      paints.length=0;
+      update(structuredClone(state));
+      const bar=healthBars.get(id);
+      return {from:bar?.from,heavy:bar?.heavy,healed:bar?.healed,
+        yellow:paints.includes('#ffda55'),red:paints.includes('#ff4658'),green:paints.includes('#baff76'),
+        width:wall?null:parseFloat($('health').style.width),low:track?.classList.contains('critical'),
+        tail:wall?null:parseFloat($('healthTrail').style.width)};
+    }
+    const shield=step(300,[],1,0);
+    const first=step(264,[36],2,0),second=step(228,[36],2,0);
+    const heal=step(258,[],0,2);
+    const big=step(198,[30,30],2,1);
+    now+=25;
+    draw();
+    const shake=track?.style.transform;
+    const low=step(60,[138],2,1);
+    const above=step(61,[],0,2);
+    const dead=step(0,[61],2,1);
+    now+=150;
+    draw();
+    ctx.fillRect=rect;
+    return {shield,first,second,heal,big,shake,low,above,dead,expired:!healthBars.get(id)};
+  },state);
+  const {shield,first,second,heal,big,shake,low,above,dead,expired}=samples;
+  assert.equal(shield.from,undefined);
+  assert.ok(first.yellow && second.yellow && !second.heavy && second.from===300);
+  assert.ok(heal.healed && heal.green && !heal.yellow);
+  assert.ok(big.heavy && low.red && !above.red && !dead.yellow && expired);
+  if(state.selfId) {
+    assert.equal(second.width,76);
+    assert.equal(second.tail,100);
+    assert.equal(heal.tail,0);
+    assert.ok(shake && low.low && !above.low && dead.width===0);
+  }
+}
+
 async function inspect(page, states, capture = false) {
   await page.evaluate(([before,after]) => {
     frame = null;
@@ -522,6 +579,8 @@ try {
       skills.forceCombo.image.naturalWidth && skills.forceStack.image.naturalWidth);
     await page.evaluate(()=>{ ws.onmessage = null; });
   }
+  await checkHealth(wall,fan[0]);
+  await checkHealth(phone,view(fan,1)[0]);
   await checkSectFrames(wall,false);
   await checkSectFrames(phone,true);
   await checkSwordFrames(wall,false);

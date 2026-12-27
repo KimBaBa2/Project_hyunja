@@ -546,7 +546,8 @@ async function createArena({display, origin, openTunnel, portal, adminCode, stan
     // A skipped broadcast leaves the owner's activations queued until the next writable frame.
     const skillCasts = player?.hp && !state.result ? player.skillCasts?.splice(0,255) : undefined;
     // Pages opened before an update keep the format that they can read.
-    const withPalette = ws.protocol === globalThis.battleFrame.protocol;
+    const withHealth = ws.protocol === globalThis.battleFrame.protocol;
+    const withPalette = withHealth || ws.protocol === 'arena-ranking-v2';
     const withRanking = withPalette || ws.protocol === 'arena-ranking-v1';
     const withStrong = withRanking || ws.protocol === 'arena-scent-v2';
     const withScent = withStrong || ws.protocol === 'arena-scent-v1';
@@ -558,6 +559,7 @@ async function createArena({display, origin, openTunnel, portal, adminCode, stan
       gauge = power || gauge.flags ? {power,flags:gauge.flags,timer:0,target:0} : undefined;
     }
     ws.send(globalThis.battleFrame.encodeFrame({tick, alive, players, hits, swings, cues, walls, images,
+      healthEvents:withHealth ? match.healthEvents : undefined,
       feedback:withPoison ? feedback?.filter(e=>e.kind!=='stack') : feedback, gauge, skillCasts, ranking}, self, RULES, withPoison, withScent, withStrong, withPalette));
   }
 
