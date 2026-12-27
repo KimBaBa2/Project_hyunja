@@ -770,3 +770,76 @@ test('poison crest shares X without adding bytes for 150 players, including lega
   Object.assign(players[0],{x:8192,poisonStage:0});
   assert.throws(()=>pack(true),RangeError);
 });
+
+test('T03 follows personal stacks, restarts on transfer and stops on defensive modes',()=>{
+  const m=new Match();
+  const fighter=(x,augment='shaolin')=>Object.assign(m.join(),{x,y:450,augment,mode:'guard',ready:999});
+  const p=Object.assign(fighter(600,'tang'),{cards:['T03'],mode:'attack'});
+  const a=fighter(736), b=fighter(480), other=fighter(900,'tang');
+  p.poison.set(a,{count:3,until:99});
+  p.poison.set(b,{count:2,until:99});
+  other.poison.set(b,{count:4,until:99});
+  function chase(){
+    m.step();
+    const state=m.snapshot(), owner=state.players[0];
+    const phone=nearby(state,p);
+    const packet=encodeFrame(phone,p,RULES);
+    const legacy=encodeFrame(phone,p,RULES,true,false);
+    assert.equal(packet.byteLength,legacy.byteLength);
+    const decoded=decodeFrame(packet,RULES,{},{}).players[0];
+    assert.equal(decodeFrame(legacy,RULES,{},{}).players[0].scentTarget,undefined);
+    for(const key of ['scentTarget','scentAge','scentMoving','y','aim','poisonStage'])
+      assert.equal(decoded[key],owner[key],key);
+    return [owner.scentTarget,owner.scentAge,owner.scentMoving];
+  }
+  assert.deepEqual(chase(),[a.id,0,true]);
+  assert.deepEqual(chase(),[a.id,1,true]);
+  p.poison.get(b).count=4;
+  assert.deepEqual(chase(),[b.id,0,true]);
+  b.x=p.x-60;
+  assert.deepEqual(chase(),[b.id,1,false]);
+  b.x=p.x-120;
+  p.mode='evade';
+  assert.equal(chase()[0],undefined);
+  p.mode='guard';
+  assert.equal(chase()[0],undefined);
+  p.mode='attack';
+  assert.deepEqual(chase(),[b.id,0,true]);
+  p.poison.clear();
+  assert.equal(chase()[0],undefined);
+});
+
+test('a crowded phone keeps the watched hunter’s prey within its twelve neighbours',()=>{
+  const m=new Match({fullRoster:true});
+  while(m.canJoin) Object.assign(m.join(),{x:500,y:440,augment:'tang'});
+  const state=m.snapshot(), [owner,other]=state.players;
+  const prey=state.players.at(-1), outside=state.players.at(-2);
+  prey.x=630;
+  outside.x=610;
+  Object.assign(owner,{scentTarget:prey.id,scentMoving:true,scentAge:3});
+  Object.assign(other,{scentTarget:outside.id,scentMoving:true,scentAge:2});
+  for(const self of [owner,{watching:owner.id}]){
+    const view=nearby(state,self);
+    assert.equal(view.players.length,13);
+    assert.ok(view.players.includes(prey));
+    assert.equal(view.players.find(p=>p.id===other.id).scentTarget,undefined);
+    assert.equal(other.scentTarget,outside.id);
+    assert.equal(decodeFrame(encodeFrame(view,owner,RULES),RULES,{},{}).players.at(-1).scentTarget,prey.id);
+  }
+});
+
+test('scent uses view slots even for large IDs, omitting targets outside the camera',()=>{
+  const m=new Match();
+  for(let i=0;i<16;i++) Object.assign(m.join(),{id:300+i,augment:'tang',x:400,y:500});
+  const s=m.snapshot(), owner=s.players[15];
+  Object.assign(owner,{scentTarget:300,scentAge:18,scentMoving:true});
+  Object.assign(s.players[0],{scentTarget:315,scentAge:17,scentMoving:false});
+  const read=()=>decodeFrame(encodeFrame(s,owner,RULES),RULES,{},{}).players;
+  const decoded=read();
+  assert.equal(decoded[15].scentTarget,300);
+  assert.equal(decoded[15].scentAge,18);
+  assert.equal(decoded[0].scentTarget,315);
+  assert.equal(decoded[0].scentMoving,false);
+  s.players.shift();
+  assert.equal(read().at(-1).scentTarget,undefined);
+});

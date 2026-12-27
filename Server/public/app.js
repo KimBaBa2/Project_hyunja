@@ -938,6 +938,7 @@ const skills = {
   parry:skillSheet('Parry',96,96,6),
   fist:skillSheet('Fist',160,100,12),
   quickFist:skillSheet('QuickFist',168,144,5),
+  scent:{image:loadImage('SkillSoulScent.png'),width:192,height:192,columns:9},
   poison:{image:loadImage('SkillPoisonStack.png'),width:64,height:64,columns:16},
   mountainMark:skillSheet('MountainBreakFistMark',112,112,12),
   hundredStep:skillSheet('HundredStepFist',200,112,5),
@@ -1005,6 +1006,29 @@ function drawForceCombos(markers,ox,oy,scale,r,now,crowded) {
     const right = Math.abs(s.angle) <= 90;
     skillFrame(skills.forceCombo,(s.force-1)*forceFrames+i,at?.x ?? ox+s.x*scale,at?.y ?? oy+s.y*scale,
       7.2*r,.5,.5,right ? s.angle : s.angle+180,crowded ? .82 : 1,right);
+  }
+}
+
+// The supplied graph projects the floor at 0.595. Pick the nearest baked
+// elevation, then rotate the remaining angle so the coil lands on the target.
+function drawScent(players, points, r, front) {
+  for (const p of players) {
+    if (!p.scentTarget || (front ? p.scentAge>=18 : !p.scentMoving)) continue;
+    const a=points.get(p.id), b=points.get(p.scentTarget);
+    if (!a || !b) continue;
+    const dx=b.x-a.x, dy=b.y-a.y, length=Math.hypot(dx,dy);
+    if (length<1) continue;
+    const angle=Math.atan2(dy,dx)*180/Math.PI;
+    if (!front) {
+      skillFrame(skills.scent,90+4+frame.tick%10,a.x,a.y+r*.8,r*6,.5,.5,angle,1);
+      continue;
+    }
+    const elevation=Math.round(Math.atan2(-dy,.595*Math.abs(dx))*4/Math.PI);
+    const rad=elevation*Math.PI/4;
+    const vx=Math.cos(rad)*(dx<0?-1:1), vy=-Math.sin(rad)*.595;
+    const width=length*48/(14*Math.hypot(vx,vy));
+    skillFrame(skills.scent,(2+elevation)*18+p.scentAge,a.x,a.y+r*.8,width,.5,.5,
+      angle-Math.atan2(vy,vx)*180/Math.PI,1,dx<0);
   }
 }
 
@@ -1713,6 +1737,7 @@ function draw() {
   const markers = dense || (compactFinal && !studio?.duel) ? crowdMarkers(players,positions,focusId,w,h,top,focusColor,hideDetails,r) : null;
   const tick = frame.tick + (now-tickArrived)/rules.tickMs;
   lighting.ground(ctx,players.filter(p=>p.hp && (!markers || markers.has(p.id))),markers || positions,r);
+  drawScent(players,markers || positions,r,false);
   drawPlumBlinks(tick,ox,oy,scale,crowded,false);
   lighting.prepare(frame,world,tick);
   drawSkills(positions,ox,oy,scale,r,crowded,now);
@@ -1944,6 +1969,7 @@ function draw() {
       }
     }
   }
+  drawScent(players,markers || positions,r,true);
   drawPlumBlinks(tick,ox,oy,scale,crowded,true,markers);
   feedback.world(now,positions,markers,ox,oy,scale,r,self,dense);
   for (const {text,font,color,half,cx,cy,primary,x,y} of labels.reverse()) {

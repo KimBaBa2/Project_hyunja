@@ -198,6 +198,21 @@ for(const [base,mode,cards] of [
     samples.set(base+age,structuredClone({...m.snapshot(),spectators:0}));
   }
 }
+// Follow one target, turn to a higher stack on the left, then disengage.
+{
+  const battle=new Match();
+  const add=x=>Object.assign(battle.join(),{x,y:450,mode:'guard',ready:999,augment:'shaolin'});
+  const owner=Object.assign(add(720),{mode:'attack',augment:'tang',cards:['T03']});
+  const a=add(864), b=add(614);
+  owner.poison.set(a,{count:3,until:99});
+  owner.poison.set(b,{count:2,until:99});
+  for(let i=0;i<=8;i++){
+    if(i===6) owner.poison.get(b).count=4;
+    if(i===8) owner.mode='evade';
+    battle.step();
+    samples.set(8000+i,{...battle.snapshot(),spectators:0});
+  }
+}
 for(const [age,s] of samples) await writeFile(dir+'/'+age+'.json',JSON.stringify(s));
 await writeFile(dir+'/rules.json',JSON.stringify({rules:RULES,url:'local'}));
 const game=await serve({port:0,screenPort:0});
@@ -230,7 +245,12 @@ try{
           const skill=Object.entries(skills).find(([,s])=>s.image===image);
           if(image===thrust)throw new Error("Overlapping base thrust during flurry");
           if(skill?.[0]==='afterimage' && ctx.getTransform().a>=0)throw new Error('Lost H15 facing');
-          if(skill?.[0]==='blink'){
+          if(skill?.[0]==='scent'){
+            const index=y/h*skill[1].columns+x/w;
+            draws.push([index>=90?'trail':'coil',index]);
+          } else if(skill?.[0]==='poison'){
+            draws.push(['poison'+draws.length,y/h*skill[1].columns+x/w]);
+          } else if(skill?.[0]==='blink'){
             draws.push(['blink'+draws.length,y/h*skill[1].columns+x/w]);
           } else if(skill?.[0]==='parry'||skill?.[0]==='qiGuardHit'){
             const {a,b}=ctx.getTransform();
@@ -249,6 +269,15 @@ try{
       },view);
     };
     const screen = mobile?'phone':'wall';
+    const scent=await show(8005);
+    assert.equal(scent.coil,41);
+    assert.equal(scent.trail,100);
+    await page.screenshot({path:dir+'/scent-'+screen+'.png'});
+    assert.equal((await show(8006)).coil,36);
+    assert.equal((await show(8006)).coil,36);
+    const stopped=await show(8008);
+    assert.ok(!('trail' in stopped || 'coil' in stopped));
+    await page.evaluate(()=>{frame=null;});
     const first=await show(8);
     assert.equal(first.fist,12);
     if(!mobile){
@@ -513,6 +542,8 @@ try{
     assert.deepEqual(centers,[[53,20],[714,450],[714,450]]);
     await page.close();
   }
+  assert.deepEqual(await readFile('public/SkillSoulScent.png'),
+    await readFile('../Assets/Resources/SkillSoulScent.png.bytes'));
   // The web sheets are lossless WebP. Read stored pixels through WebGL, because a 2D canvas
   // premultiplies alpha and rounds the two formats differently.
   const compare=await browser.newPage();
@@ -543,7 +574,7 @@ try{
     assert.ok(same,'Skill'+name+' differs from the Unity sheet');
   }
   assert.deepEqual(errors,[]);
-  console.log('Verified all 29 sheets including five Shaolin effects, Rebound, Mountain Break Fist, Diamond Body, Quick Fist, Hundred Step Fist, Plum Afterimage, Whirlwind Sword, Qi Guard, Sword Veil and three parries, burst/finisher frames, expiry, camera cut, repeated snapshot and Unity pixel parity');
+  console.log('Verified Soul Scent and 29 WebP sheets including five Shaolin effects, Rebound, Mountain Break Fist, Diamond Body, Quick Fist, Hundred Step Fist, Plum Afterimage, Whirlwind Sword, Qi Guard, Sword Veil and three parries, burst/finisher frames, expiry, camera cut, repeated snapshot and Unity pixel parity');
 }finally{
   await browser?.close();
   game.close();
