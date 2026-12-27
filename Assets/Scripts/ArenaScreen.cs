@@ -41,6 +41,7 @@ namespace Hyunja
         public int from = 0, tick = 0, x = 0, y = 0;
         public float angle = 0;
         public bool thrust, strong, followUp;
+        public int pull;
         public int force;
         public float reach, width;
     }
@@ -139,13 +140,14 @@ namespace Hyunja
         Welcome room;
         BattleState state;
         Texture2D qr, characters, attack, attackStrong, dustSheet, thrust, background;
-        Texture2D skillFist, skillGold, skillMint, skillWall, skillFan, skillRain, skillInk, skillPlum, skillPlumBlink;
+        Texture2D skillFist, hundredStep, skillGold, skillMint, skillWall, skillFan, skillRain, skillInk, skillPlum, skillPlumBlink;
         Texture2D qiGuard, qiGuardHit;
         readonly HashSet<int> qiLabels = new();
         Texture2D veilBack, veilFront, parry, forceStack, forceCombo, whirlBack, whirlFront;
         const int ForceFrames = 33;
         readonly Dictionary<int, double[]> forceMarks = new();
         readonly List<(Swing blade, double start)> forceCombos = new();
+        readonly List<(Swing swing, double start)> pulls = new();
         Texture2D plumAfterimage;
         readonly List<PlumImage> afterimages = new();
         // HU1 leaves the snapshot after eight ticks. Keep its original line through the petal tail.
@@ -322,6 +324,7 @@ namespace Hyunja
             dustSheet = LoadSheet("FootDust.png");
             thrust = LoadSheet("Thrust.png");
             skillFist = LoadSheet("SkillFist.png");
+            hundredStep = LoadSheet("SkillHundredStepFist.png");
             skillGold = LoadSheet("SkillGold.png");
             skillMint = LoadSheet("SkillMint.png");
             skillWall = LoadSheet("SkillWall.png");
@@ -358,6 +361,7 @@ namespace Hyunja
             dust.Clear();
             if (thrust) Destroy(thrust);
             if (skillFist) Destroy(skillFist);
+            if (hundredStep) Destroy(hundredStep);
             if (skillGold) Destroy(skillGold);
             if (skillMint) Destroy(skillMint);
             if (skillWall) Destroy(skillWall);
@@ -393,6 +397,9 @@ namespace Hyunja
         {
             // A hidden Game view can stop repainting while snapshots keep arriving.
             double now = Time.unscaledTimeAsDouble;
+            for (int i = pulls.Count - 1; i >= 0; i--)
+                if (now - pulls[i].start >= .5) pulls.RemoveAt(i);
+
             for (int i = forceCombos.Count - 1; i >= 0; i--)
                 if ((now - forceCombos[i].start) * 30 >= ForceFrames) forceCombos.RemoveAt(i);
 
@@ -522,6 +529,7 @@ namespace Hyunja
             flurries.Clear();
             slashes.Clear();
             forceCombos.Clear();
+            pulls.Clear();
             forceMarks.Clear();
             impacts.Clear();
             contacts.Clear();
@@ -601,6 +609,14 @@ namespace Hyunja
             flurries.Clear();
             foreach (var cue in next.cues)
                 if (cue.kind is "SU1" or "SU1Finish") flurries[cue.owner] = cue;
+            // A pull lasts 500 ms, 100 ms longer than the swing record.
+            foreach (var s in next.swings)
+            {
+                if (!s.thrust || s.tick > next.tick || s.tick <= lastTick) continue;
+                for (int i = pulls.Count - 1; i >= 0; i--)
+                    if (pulls[i].swing.from == s.from) pulls.RemoveAt(i);
+                if (s.pull > 0) pulls.Add((s, now - (next.tick - s.tick) * room.rules.tickMs / 1000.0));
+            }
             if (transition || state.phase != "battle") return;
 
             // A swing can hit any number of players, including zero. Only animate new releases.
@@ -773,7 +789,7 @@ namespace Hyunja
                 "heal" or "S10" or "SU2" or "T12" => Accent.Heal,
                 "stack" => Accent.Stack,
                 "T08" or "mark" => Accent.Mark,
-                "H08" or "H15" or "S01" or "S02" or "S03" or "S14" or "T13" or "T06" => Accent.Step,
+                "H08" or "H15" or "S01" or "S02" or "S14" or "T13" or "T06" => Accent.Step,
                 "hit" when cue.value >= 16 || next.alive <= DetailLimit => Accent.Contact,
                 _ => Accent.None
             };
@@ -1057,6 +1073,13 @@ namespace Hyunja
             GUI.EndGroup();
         }
 
+        bool Pulling(int id)
+        {
+            foreach (var pull in pulls)
+                if (pull.swing.from == id) return true;
+            return false;
+        }
+
         void DrawSkills(bool crowded)
         {
             float elapsed = (float)(Time.unscaledTimeAsDouble - receivedAt);
@@ -1085,7 +1108,7 @@ namespace Hyunja
                             SkillFrame(skillPlum, 6, 6, (int)(t * 30), Position(target), 128 * ArenaScale, .5f, .5f, 0, opacity);
                         break;
                     case "SU1":
-                        if (t >= 2.5f && t < 3)
+                        if (t >= 2.5f && t < 3 && !Pulling(cue.owner))
                             SkillFrame(skillFist, 12, 10, Mathf.Min(89, (int)(t * 30)), center, 240 * ArenaScale, .25f, .5f, cue.angle, opacity);
                         break;
                     case "SU1Finish":
@@ -1157,8 +1180,19 @@ namespace Hyunja
             Rect Blade(Vector2 center) => new Rect(center.x - size / 2, center.y - size / 2, size, size);
             GUI.BeginGroup(new Rect(68, 215, 960, 600));
             var matrix = GUI.matrix;
+            foreach (var (s, start) in pulls)
+            {
+                if (flurries.TryGetValue(s.from, out var finish) && finish.kind == "SU1Finish" && s.tick < finish.start) continue;
+                int index = (int)((now - start) * 30);
+                // Left-facing palm, shoulder at x=184, contact 144 pixels from the shoulder.
+                var origin = state.alive > DetailLimit && state.phase == "battle" && markers.TryGetValue(s.from, out var mark)
+                    ? (mark - new Vector2(68, 215) - crowdOffset) / crowdZoom : Origin(s);
+                SkillFrame(hundredStep, 5, 3, index, origin, s.pull * ArenaScale * 200 / 144,
+                    184f/200, .5f, s.angle + 180, crowded ? .75f : 1);
+            }
             foreach (var swing in state.swings)
             {
+                if (swing.pull > 0) continue;
                 if (swing.thrust)
                 {
                     float age = state.tick - swing.tick + (float)((now - receivedAt) * 1000 / room.rules.tickMs);

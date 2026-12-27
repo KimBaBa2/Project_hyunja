@@ -90,7 +90,11 @@ function encodeFrame({tick, alive, players, hits, swings, cues = [], walls = [],
     // Y uses 14 bits (0..16383). The top two bits select the blade and suppress repeated body motion.
     view.setUint16(at + 5, s.y | (s.strong ? 0x8000 : 0) | (s.followUp ? 0x4000 : 0));
     view.setInt16(at + 7, Math.round(s.angle * 100));
-    view.setUint16(at + 9, tenths(s.reach));
+    // A punch reaches at most 151.2. Store the pull endpoint in five-unit steps (0 = no pull).
+    const reach = tenths(s.reach), pull = (s.pull ?? 0) / 5;
+    if (reach > 2047 || !Number.isInteger(pull) || pull < 0 || pull > 31)
+      throw new RangeError('Swing reach or pull overflow');
+    view.setUint16(at + 9, reach | pull << 11);
     // The top two width bits belong to this release, independent of the owner's current stacks.
     view.setUint16(at + 11, tenths(s.width) | s.force << 14);
     at += swingBytes;
@@ -248,12 +252,13 @@ function decodeFrame(data, rules, info, names) {
   }
   const swingFlags = view.getUint16(14);
   for (let i = swingFlags & 0x7fff; i > 0; i--, at += swingBytes) {
-    const x = view.getUint16(at + 3), y = view.getUint16(at + 5), reach = view.getUint16(at + 9);
+    const x = view.getUint16(at + 3), y = view.getUint16(at + 5), packed = view.getUint16(at + 9);
+    const reach = packed & 2047, pull = (packed >> 11) * 5;
     const width = view.getUint16(at + 11);
     swings.push({...(width >> 14 && {force:width >> 14}), ...(x & 0x8000 ? {thrust:true} : {}), from:view.getUint16(at), tick:tick + view.getInt8(at + 2),
       ...(y & 0x8000 ? {strong:true} : {}), ...(y & 0x4000 ? {followUp:true} : {}),
       x:x & 0x7fff, y:y & 0x3fff, angle:view.getInt16(at + 7) / 100,
-      ...(reach && {reach:reach / 10, width:(width & 0x3fff) / 10})});
+      ...(pull && {pull}), ...(reach && {reach:reach / 10, width:(width & 0x3fff) / 10})});
   }
   const cues = [], walls = [], images = [];
   for (let i = view.getUint8(16); i > 0; i--) {

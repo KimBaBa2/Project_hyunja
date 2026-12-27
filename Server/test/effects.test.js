@@ -23,6 +23,34 @@ function setup(...sects){
 }
 const advance=(m,n)=>{while(n-->0)m.step();};
 
+test('S03 marks a single punch only after actual displacement, including later punches',()=>{
+  for(const [first,range,anchor,expected] of [
+    [true,151,0,150],[false,108,0,110],[false,90,0,90],[true,80,0,0],
+    [true,125,99,0],[false,145,0,0],[true,160,0,0]
+  ]){
+    const [m,p,q]=setup('shaolin','shaolin');
+    p.cards[0]='S03';
+    Object.assign(p,{first,punch:{x:1,y:0}});
+    Object.assign(q,{x:p.x+range,anchor});
+    const hits=[];
+    fx.punch(p,m.players,hits);
+    assert.equal(p.swing.pull,undefined);
+    assert.equal(p.punchSize.r,first?4.2*36:108);
+    if(hits.length)assert.equal(hits[0][2],fx.punchDamage);
+    fx.finish(m.players);
+    assert.equal(p.swing.pull??0,expected);
+    assert.equal(q.x,p.x+range+(expected?-36:range===80?36:0));
+  }
+  const [m,p,q,r,s]=setup('shaolin','shaolin','shaolin','shaolin');
+  p.cards[0]='S03';
+  Object.assign(p,{first:true,punch:{x:1,y:0}});
+  q.x=p.x+130;r.x=p.x+95;s.x=p.x+150;s.anchor=99;
+  fx.punch(p,m.players,[]);
+  fx.finish(m.players);
+  assert.equal(m.snapshot().swings[0].pull,130);
+  assert.equal(p.feedback.filter(e=>e.kind==='S03').length,2);
+});
+
 test('opening and chained H01 dashes each count once, hits and cooldown inputs do not',()=>{
   const [m,p,q,r]=setup('hwasan','shaolin','shaolin');
   m.tick=0;

@@ -425,8 +425,15 @@ export function finish(list){
     for(const {q,a,amount} of p.shoves)if(q.hp){
       const origin={x:q.x,y:q.y};
       shift(q,a,amount,true);
-      if((origin.x!==q.x||origin.y!==q.y)&&(amount<0||amount>1))
+      if((origin.x!==q.x||origin.y!==q.y)&&(amount<0||amount>1)){
+        if(amount<0){
+          // One fist per release, reaching the farthest successful pull along its axis.
+          const s=p.swing;
+          const along=(origin.x-s.x)*Math.cos(a)+(origin.y-s.y)*Math.sin(a);
+          s.pull=Math.max(s.pull||5,Math.round(Math.min(along,p.punchSize.r)/5)*5);
+        }
         note(p,amount<0?'S03':'S02',q,0,origin);
+      }
     }
     p.shoves.length=0;
   }

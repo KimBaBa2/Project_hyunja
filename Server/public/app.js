@@ -57,6 +57,7 @@ const thrust = loadImage('thrust.png');
 const slashMs = 300;
 const slashes = [];
 const forceMarks = new Map(), forceCombos = new Map();
+const pulls = new Map();
 const forceFrames = 33; // 30 fps, independent of the 300 ms swing history.
 let animation = 0;
 const pending = new Map();
@@ -546,6 +547,7 @@ function resetEffects() {
   slashes.length = 0;
   forceMarks.clear();
   forceCombos.clear();
+  pulls.clear();
   afterimages.length = 0;
   impacts.clear();
   attacks.clear();
@@ -563,6 +565,12 @@ function updateEffects(state, now) {
   if (playing) {
     const continuing = !cut && (frame.phase === 'battle' || frame.phase === 'finished');
     rememberAfterimages(state,continuing ? frame.tick : -1);
+    // Keep the last 100 ms of the return after the swing leaves the snapshot.
+    for (const s of state.swings) {
+      if (!s.thrust || s.tick > state.tick || (continuing && s.tick <= frame.tick)) continue;
+      if (s.pull) pulls.set(s.from,{s,start:now-(state.tick-s.tick)*rules.tickMs});
+      else pulls.delete(s.from);
+    }
   }
   if (cut || state.tick === frame.tick || frame.phase !== 'battle') return;
   feedback.collect(state,frame,now,rules.tickMs);
@@ -723,6 +731,7 @@ const skills = {
   forceCombo:skillSheet('ForceCombo',180,180,11),
   parry:skillSheet('Parry',96,96,6),
   fist:skillSheet('Fist',160,100,12),
+  hundredStep:skillSheet('HundredStepFist',200,112,5),
   gold:skillSheet('Gold',64,60,12),
   mint:skillSheet('Mint',64,60,12),
   wall:skillSheet('Wall',160,134,10),
@@ -881,7 +890,7 @@ function drawSkills(positions,ox,oy,scale,r,crowded,now) {
       }
       case 'SU1':
         flurries.set(c.owner,c);
-        if (t >= 2.5 && t < 3)
+        if (t >= 2.5 && t < 3 && !pulls.has(c.owner))
           skillFrame(skills.fist,Math.min(89,Math.floor(t*30)),cx,cy,240*scale,.25,.5,c.angle,alpha);
         break;
       case 'SU1Finish':
@@ -946,11 +955,24 @@ function drawThrust(s, ox, oy, scale, now, crowded) {
   return true;
 }
 
-function drawSwings(ox, oy, scale, now, crowded) {
+function drawSwings(ox, oy, scale, now, crowded, markers, focusId, span) {
   const radius = rules.reach * scale;
   const half = rules.halfArc * Math.PI / 180;
   let warning = false;
+  for (const [id,{s,start}] of pulls) {
+    const index = Math.floor((now-start)*.03);
+    const cue = flurries.get(id);
+    if (index >= 15 || (cue?.kind==='SU1Finish' && s.tick < cue.start)) { pulls.delete(id); continue; }
+    // Left-facing palm, shoulder at x=184, contact 144 pixels from the shoulder.
+    const at = markers?.get(id);
+    // A nearer opponent can zoom the farthest palm out of the phone viewport.
+    const reach = !wall && id===focusId ? Math.min(s.pull*scale,span/2) : s.pull*scale;
+    skillFrame(skills.hundredStep,index,at?.x ?? ox+s.x*scale,at?.y ?? oy+s.y*scale,
+      reach*200/144,184/200,.5,s.angle+180,crowded ? .75 : 1);
+    warning = true;
+  }
   for (const s of frame.swings) {
+    if (s.pull && skills.hundredStep.image.naturalWidth) continue;
     if (s.thrust) {
       if (drawThrust(s, ox, oy, scale, now, crowded)) warning = true;
       continue;
@@ -1464,7 +1486,7 @@ function draw() {
     ctx.setLineDash([]);
   }
   drawDust(ox, oy, scale, r);
-  const swingWarning = drawSwings(ox, oy, scale, now, crowded);
+  const swingWarning = drawSwings(ox, oy, scale, now, crowded, markers, focusId, span);
   drawForceCombos(markers,ox,oy,scale,r,now,crowded);
   for (const [id,impact] of impacts) if (now - impact.last >= impactMs) impacts.delete(id);
   let posing = false;

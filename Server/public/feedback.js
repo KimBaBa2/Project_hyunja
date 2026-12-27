@@ -91,7 +91,7 @@ globalThis.createBattleFeedback = function createBattleFeedback(ctx,wall) {
         }
         else if(labels[kind]&&kind!=='H14')announce(labels[kind],color,now,2);
       }
-      active.push({...e,color,start});
+      if(kind!=='S03')active.push({...e,color,start});
     }
     // The hit log overlaps feedback, but also contains hazards and basic attacks.
     // Each stream can be truncated separately. Never add the two totals together.
@@ -194,7 +194,7 @@ globalThis.createBattleFeedback = function createBattleFeedback(ctx,wall) {
         if(owner===focus?.id)text('처치',x,y-14*t,gold,14);
       }else if(kind==='stack'||kind==='mark'){
         if(!dense||owner===focus?.id)ring(x,y,r*(.9+.5*t),color,2);
-      }else if(kind==='T06'||kind==='T08'||kind==='S01'||kind==='S02'||kind==='S03'){
+      }else if(kind==='T06'||kind==='T08'||kind==='S01'||kind==='S02'){
         if(to)line(kind==='T08'&&from?from:fixed,to,color,2.5);
       }else if(kind==='S13'||kind==='counter'){
         const range=kind==='S13'?64.8:86.4;

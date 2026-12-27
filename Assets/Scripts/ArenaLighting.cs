@@ -280,7 +280,7 @@ namespace Hyunja
             foreach (var s in state.swings)
             {
                 float age = tick - s.tick;
-                if (!s.thrust || fist == null || age < 0 || age >= fist.travel + fist.fade) continue;
+                if (!s.thrust || s.pull > 0 || fist == null || age < 0 || age >= fist.travel + fist.fade) continue;
                 bool flurry = flurries.TryGetValue(s.from, out var cue) &&
                               (cue.kind == "SU1" ? s.tick >= cue.start : s.tick < cue.start);
                 float progress = s.reach > 0 && !flurry ? 1 : Mathf.Min(1, age / fist.travel);
