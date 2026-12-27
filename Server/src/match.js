@@ -1,6 +1,6 @@
 import { arenaWidth, arenaHeight, spawn } from './arena.js';
 import {
-  augments, sword, fist, advanceThrust, tickMs, distance2, assignSects, planMove, expirePoison,
+  augments, sword, fist, advanceThrust, tickMs, distance2, assignSects, acquire, planMove, expirePoison,
   resolveAttack, guardedDamage, applyPushes
 } from './combat.js';
 
@@ -118,6 +118,10 @@ export class Match {
     if (inBattle && previous !== message.mode) {
       if (this.tick < player.modeReady) return 'cooldown';
       player.modeReady = this.tick + second;
+      if (message.mode === 'attack') {
+        player.target = null;
+        acquire(player, this.players.filter(p => p.hp > 0));
+      }
     }
     player.mode = message.mode;
     if (player.mode !== 'attack') {
