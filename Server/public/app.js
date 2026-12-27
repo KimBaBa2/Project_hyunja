@@ -1893,8 +1893,8 @@ function showLobby(state) {
     if (state.notice) hint = state.notice;
     if (counting) hint = state.registered ? '0초에 문파와 외형이 확정됩니다.' :
       '0초까지 닉네임이 없으면 관전으로 전환됩니다.';
-    if (!state.editable) hint = counting ? '참가가 마감됐습니다. 곧 관전할 생존자를 선택할 수 있어요.' :
-      '정원이 찼습니다. 전투가 시작되면 생존자를 선택할 수 있어요.';
+    if (!state.editable) hint = counting ? '참가가 마감됐습니다. 전투가 시작되면 자동으로 관전합니다.' :
+      '정원이 찼습니다. 전투가 시작되면 자동으로 관전합니다.';
     label('lobbyHint', hint);
   }
 }
@@ -1930,7 +1930,7 @@ function showWall(state) {
   label('note', '다음 경기를 열면 참가자가 새 대기실로 이동합니다.');
 }
 
-function showRecord(state, previous) {
+function showRecord(state) {
   const record = state.record;
   $('stats').hidden = !record;
   if (record) {
@@ -1953,10 +1953,8 @@ function showRecord(state, previous) {
   }
   list.disabled = !state.targets.length;
   if (list.value !== String(state.watching)) list.value = String(state.watching);
-  if (state.watching) label('watchHint','관전 중 · 다른 생존자로 전환할 수 있습니다');
-  else if (previous?.watching) label('watchHint','관전 대상 탈락 · 다른 생존자를 선택하세요');
-  else if (!previous || previous.phase !== 'battle' || (record && !previous.record))
-    label('watchHint','관전할 현자를 선택하세요');
+  label('watchHint', state.watching ? '관전 중 · 다른 생존자로 전환할 수 있습니다' :
+    '전투 시작 시 자동 관전 · 미리 선택할 수도 있습니다');
 }
 
 const zonePanel = document.createElement('section');
@@ -2089,8 +2087,7 @@ function update(state) {
   label('tick', selecting ? state.round+'/6회 · 확정 '+state.picked+'명 · ' + state.remaining + '초' : '진행 ' + Math.floor(state.tick * rules.tickMs / 1000) + '초' +
     (count ? ' · 문파 ' + count + '명' : ''));
   label('count', '생존 ' + state.alive + ' / ' + state.count + '명');
-  label('notice', !wall && !state.watching && !state.result ?
-    !me ? '아래 목록에서 관전할 현자를 선택하세요' : state.record ? '탈락했습니다' : '' : '');
+  label('notice', !wall && selecting && !me && !state.watching ? '전투가 시작되면 자동으로 관전합니다' : '');
   const lines = state.hits.filter(h => wall || h.from === id || h.to === id).slice(wall ? -3 : -2);
   label('hit', lines.reverse().map(h => '#' + h.id + '　' + (hazardName[h.kind] || h.from) + ' → ' + h.to +
     '　−' + h.damage + '　체력 ' + h.hp).join('\n') || (wall ? '최근 타격이 없습니다' : ''));
@@ -2109,7 +2106,7 @@ function update(state) {
     document.querySelector('.records').hidden = !observing || (!me && !!state.result);
     if (observing) {
       if (active || canAugment) enable(false);
-      showRecord(state, previous);
+      showRecord(state);
     } else {
       if(selecting){
         enable(false,state.cards.length<state.round);
@@ -2238,7 +2235,7 @@ function connect() {
     } else if (msg.type === 'watchAck') {
       if (msg.accepted) sound?.reset();
       sound?.play(msg.accepted ? 'watch' : 'error');
-      if (!msg.accepted) label('watchHint','관전할 수 없습니다. 다른 생존자를 선택하세요.');
+      if (!msg.accepted) label('watchHint','선택한 현자를 관전할 수 없습니다.');
     } else if (msg.type === 'ack' && msg.status !== 'applied') {
       if (msg.status !== 'stale') sound?.play('error');
       if (msg.status === 'stunned') {

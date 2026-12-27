@@ -56,6 +56,58 @@ test('20 in lobby, late QR, one last-second name and one blank leave 19 fighters
   assert.equal(room.start(36000),false);
 });
 
+test('first view prefers recent visible combat, otherwise the closest pair, and preserves a manual choice', () => {
+  const room = readyRoom(5);
+  room.start(0);
+  room.step(5000);
+  room.step(75000);
+  const match = room.match;
+  match.tick = 100;
+  match.players.forEach((p,i)=>Object.assign(p,{x:[150,450,600,970,980][i],y:300}));
+  match.hits = [
+    {tick:39,from:2,to:1}, // expired
+    {tick:40,from:1,to:2}, // exactly three seconds ago
+    {tick:95,from:3,to:2},
+    {tick:96,from:4,to:1}, // out of sight
+    {tick:97,from:0,to:2}  // environment
+  ];
+  const observe = token => room.view(room.snapshot(75000),room.enter(token));
+  const first = observe('late');
+  assert.equal(first.watching,3);
+  assert.ok(first.players.some(p=>p.id===3));
+  assert.equal(first.selfId,0);
+  assert.equal(first.record,null);
+  assert.equal(match.watch(room.enter('late'),{type:'watch',target:2}),true);
+  room.leave(room.members.get('late'));
+  match.players[2].hp=0;
+  assert.equal(observe('second').watching,1);
+  match.tick++;
+  assert.equal(observe('third').watching,4);
+  assert.equal(observe('late').watching,2);
+  assert.equal(observe('phone1').watching,0);
+});
+
+test('simultaneous losses skip dead neighbors and the next switch uses the latest death position', () => {
+  const room = readyRoom(6);
+  room.start(0);
+  room.step(5000);
+  room.step(75000);
+  const [a,b,c,d,e,f] = room.match.players;
+  room.match.players.forEach((p,i)=>Object.assign(p,{x:[150,160,250,400,800,900][i],y:300}));
+  const observer = room.enter('late');
+  const view = () => room.view(room.snapshot(75000),observer);
+  assert.equal(view().watching,a.id);
+  a.hp = b.hp = 0;
+  assert.equal(view().watching,c.id);
+  c.x = 880;
+  assert.equal(view().watching,c.id);
+  c.hp = 0;
+  assert.equal(view().watching,f.id);
+  assert.equal(room.match.watch(observer,{type:'watch',target:d.id}),true);
+  assert.equal(view().watching,d.id);
+  assert.equal(e.watching,0);
+});
+
 test('a confirmed phone keeps its fighter offline and can reclaim it only with its original session', () => {
   const room = readyRoom();
   const original = room.enter('phone1');
