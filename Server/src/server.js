@@ -22,6 +22,9 @@ const previews = cards.map(c=>'previews/'+c.id+'.webp')
 const pages = new Map([
   ...previews.map(file=>['/'+file,[file,'image/webp']]),
   ...soundBanks.map(({file}) => [file,[file.slice(1),'audio/mpeg']]),
+  ['/music.js', ['music.js', 'text/javascript']],
+  ['/lotus-pond.mp3', ['lotus-pond.mp3', 'audio/mpeg']],
+  ['/dragon-dance.mp3', ['dragon-dance.mp3', 'audio/mpeg']],
   ['/sfx.json', ['sfx.json', 'application/json']],
   ['/sfx.js', ['sfx.js', 'text/javascript']],
   ['/sfx-events.js', ['sfx-events.js', 'text/javascript']],
@@ -335,7 +338,7 @@ async function createArena({display, origin, openTunnel, portal, adminCode, stan
       // Every round reloads all phones at once. Images are reused without asking,
       // code is revalidated so an updated server never runs with an old client.
       // Only the versioned MP3 URLs are immutable. Revalidate the index on every round.
-      res.setHeader('Cache-Control', asset[1] === 'audio/mpeg' ? 'public, max-age=31536000, immutable' :
+      res.setHeader('Cache-Control', asset[1] === 'audio/mpeg' && req.url.startsWith('/sfx-') ? 'public, max-age=31536000, immutable' :
         asset[1].startsWith('image/') ? 'public, max-age=3600' : 'no-cache');
       res.setHeader('ETag', asset[2]);
       // A proxy that recompresses the body marks the same tag as weak.

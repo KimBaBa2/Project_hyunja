@@ -27,11 +27,12 @@ globalThis.createVictoryVoice = function createVictoryVoice() {
     catch { return null; }
   }
 
-  function speak(frame) {
+  function speak(frame, volume=1) {
     try {
       const voice = localVoice();
       if (!voice) return;
       const line = new SpeechSynthesisUtterance(announcement(frame));
+      line.volume = volume;
       line.voice = voice;
       line.lang = voice.lang;
       line.onend = line.onerror = () => {

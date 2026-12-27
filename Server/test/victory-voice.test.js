@@ -46,7 +46,8 @@ test('the spoken name is filtered without changing the result or reading the quo
     assert.equal(line.voice,local);
     line.onend();
   }
-  voice.speak(finish('봇 42',42));
+  voice.speak(finish('봇 42',42),.35);
+  assert.equal(lines.at(-1).volume,.35);
   assert.equal(lines.at(-1).text,'이런! 인공지능이 승리했습니다!');
 });
 

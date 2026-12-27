@@ -34,7 +34,7 @@ test('CC0 mix inventory covers every card, WAV master and shipping clip', () => 
   }
   assert.deepEqual(readdirSync(path('audio/wav')).sort(),keys.map(k=>k+'.wav').sort());
   assert.deepEqual(readdirSync(path('public')).filter(k=>k.endsWith('.mp3')).sort(),
-    Object.values(banks).map(b=>b.file.slice(1)).sort());
+    ['lotus-pond.mp3','dragon-dance.mp3',...Object.values(banks).map(b=>b.file.slice(1))].sort());
   const layers = read('audio/layers.txt').toString().split(/\r?\n/).filter(x=>x && !x.startsWith('#'));
   assert.deepEqual(layers.map(x=>x.split(' ')[0]).sort(), keys.sort());
 });
@@ -48,6 +48,13 @@ test('serve only the web mixes, cache by content and revalidate the cue index', 
     assert.match(page.headers.get('content-security-policy'),/connect-src 'self' ws:\/\//);
     const html = await page.text();
     assert.equal(html.includes('/victory-voice.js'),base !== game.url);
+    assert.equal(html.includes('/music.js'),base !== game.url);
+    if (base !== game.url) for (const route of ['/lotus-pond.mp3','/dragon-dance.mp3']) {
+      const response = await request(route);
+      assert.equal(response.headers.get('content-type'),'audio/mpeg');
+      assert.equal(response.headers.get('cache-control'),'no-cache');
+      assert.deepEqual(Buffer.from(await response.arrayBuffer()),read('public'+route));
+    }
     const index = await request('/sfx.json');
     assert.equal(index.headers.get('cache-control'),'no-cache');
     assert.deepEqual(await index.json(),banks);
@@ -79,7 +86,7 @@ test('mute during decode discards old playback, high priority wins and a failed 
     createBufferSource() {
       return {
         playbackRate:{}, connect(target) { this.output = target; return target; }, disconnect(){},
-        start(_, offset) { this.offset=offset; started.add(this); },
+        start(when, offset) { this.when=when; this.offset=offset; started.add(this); },
         stop() { started.delete(this); this.onended(); }
       };
     }
@@ -163,8 +170,9 @@ test('mute during decode discards old playback, high priority wins and a failed 
   wall.mute();
   assert.equal(spoken,0);
   assert.equal(await wall.enable(),true);
-  wall.play('victory',announce);
+  wall.play('victory',announce,2.4);
   const [victory] = started;
+  assert.equal(victory.when,time+2.4);
   assert.equal(victory.offset,banks.wall.clips.victory[0]/1000);
   assert.equal(spoken,0);
   victory.onended();
