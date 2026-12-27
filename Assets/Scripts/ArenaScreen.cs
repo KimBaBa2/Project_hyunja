@@ -146,6 +146,11 @@ namespace Hyunja
         static readonly Color Blue = new Color32(149, 199, 255, 255);
         static readonly Color Dim = new Color32(164, 184, 207, 255);
 
+        static readonly Color Ink = new Color32(46, 37, 28, 255);
+        static readonly Color Jade = new Color32(18, 84, 68, 255);
+        static readonly Color Vermilion = new Color32(146, 49, 19, 255);
+        Texture2D landscape, lobbyPaper, invitePaper, resultPaper;
+
         ArenaFeed feed;
         ArenaLighting lighting;
         bool compact;
@@ -333,6 +338,12 @@ namespace Hyunja
         {
             previousRunInBackground = Application.runInBackground;
             Application.runInBackground = true;
+            landscape = LoadSheet("UI_C01_Landscape_Source_1x.png");
+            lobbyPaper = LoadSheet("UI_W01_Lobby_Default_1x.png");
+            invitePaper = LoadSheet("UI_W03_Invite_Default_1x.png");
+            resultPaper = LoadSheet("UI_R03_Result_Landscape_1x.png");
+            foreach (var sheet in new[] { landscape, lobbyPaper, invitePaper, resultPaper })
+                sheet.filterMode = FilterMode.Bilinear;
             background = LoadSheet("BG.png");
             background.filterMode = FilterMode.Bilinear;
             characters = LoadSheet("Characters.png");
@@ -386,6 +397,10 @@ namespace Hyunja
             feed = null;
             lighting?.Dispose();
             lighting = null;
+            if (landscape) Destroy(landscape);
+            if (lobbyPaper) Destroy(lobbyPaper);
+            if (invitePaper) Destroy(invitePaper);
+            if (resultPaper) Destroy(resultPaper);
             if (background) Destroy(background);
             if (characters) Destroy(characters);
             if (attack) Destroy(attack);
@@ -1495,12 +1510,14 @@ namespace Hyunja
             GUI.matrix = Matrix4x4.TRS(new Vector3((Screen.width - 1440*s)/2, (Screen.height - 900*s)/2, 0),
                 Quaternion.identity, new Vector3(s,s,1));
             Box(-1440, -900, 4320, 2700, Navy);
-            Label(46, 26, 300, "공용 전장", 17, Mint);
-            Label(44, 57, 800, "천하제일 현자대전", 43, Color.white);
+            GUI.DrawTexture(new Rect(0, 0, 1440, 900), landscape, ScaleMode.ScaleAndCrop);
+            Box(0, 0, 1440, 900, new Color32(255, 238, 201, 164));
+            Label(46, 26, 300, "공용 전장", 17, Jade);
+            Label(44, 57, 800, "천하제일 현자대회", 43, Ink);
             if (!connected || state == null || room == null)
             {
-                Label(0, 390, 1440, "서버에 연결하는 중", 32, Gold, TextAnchor.MiddleCenter);
-                Label(0, 450, 1440, "개발 PC에서 전투 서버를 실행하세요.", 21, Dim, TextAnchor.MiddleCenter);
+                Label(0, 390, 1440, "서버에 연결하는 중", 32, Vermilion, TextAnchor.MiddleCenter);
+                Label(0, 450, 1440, "개발 PC에서 전투 서버를 실행하세요.", 21, Ink, TextAnchor.MiddleCenter);
             }
             else if (state.phase == "waiting" || state.phase == "countdown") DrawLobby();
             else if (state.phase == "zone") DrawZones();
@@ -1514,58 +1531,58 @@ namespace Hyunja
             bool counting = state.phase == "countdown";
             string total = state.required > 2 ? $"{state.count} / {state.required}" : state.count.ToString();
             Label(810, 63, 586, $"참가 확정  {total}명    ·    입력 중  {state.entering}명",
-                24, Mint, TextAnchor.MiddleRight);
-            Box(44, 150, 1008, 700, Panel);
+                24, Jade, TextAnchor.MiddleRight);
+            GUI.DrawTexture(new Rect(44, 150, 1008, 700), lobbyPaper);
             Label(80, 178, 930, counting ? $"선택 마감까지 {state.remaining}초" : "참가자 명단",
-                36, counting ? Gold : Color.white);
+                36, counting ? Vermilion : Ink);
             string hint = counting ? "신규 참가 마감  ·  닉네임과 승리 대사 입력을 마쳐 주세요." :
                 !string.IsNullOrEmpty(state.notice) ? state.notice :
                 state.count < state.required ? $"참가자가 {state.required}명 이상 모이면 진행자가 시작할 수 있습니다." :
                 "모두 모이면 진행자가 PC 브라우저에서 게임 시작을 누릅니다.";
-            Label(82, 240, 920, hint, 19, Dim);
+            Label(82, 240, 920, hint, 19, Ink);
             const int pageSize = 27;
             int pages = Mathf.Max(1, (state.roster.Length + pageSize - 1) / pageSize);
             int page = Mathf.FloorToInt(Time.unscaledTime / 4) % pages;
-            if (pages > 1) Label(850, 190, 160, $"{page + 1} / {pages}", 18, Dim, TextAnchor.MiddleRight);
+            if (pages > 1) Label(850, 190, 160, $"{page + 1} / {pages}", 18, Ink, TextAnchor.MiddleRight);
             if (state.roster.Length == 0)
-                Label(68, 475, 960, state.bots > 0 ? $"봇 {state.bots}명 준비 완료" : "아직 참가자가 없습니다", 23, Dim, TextAnchor.MiddleCenter);
+                Label(68, 475, 960, state.bots > 0 ? $"봇 {state.bots}명 준비 완료" : "아직 참가자가 없습니다", 23, Ink, TextAnchor.MiddleCenter);
             for (int i = 0; i < pageSize && page * pageSize + i < state.roster.Length; i++)
             {
                 var member = state.roster[page * pageSize + i];
                 int x = 80 + (i % 3) * 316;
                 int y = 302 + (i / 3) * 58;
-                Box(x, y, 302, 48, Navy);
-                Label(x + 12, y + 9, 60, "#" + member.id, 15, Mint);
+                Box(x, y, 302, 48, new Color32(255, 250, 234, 190));
+                Label(x + 12, y + 9, 60, "#" + member.id, 15, Jade);
                 Label(x + 60, y + 8, 235, member.nickname + (member.online ? "" : " · 자동"),
-                    16, member.online ? Color.white : Gold);
+                    16, member.online ? Ink : Vermilion);
             }
             DrawInvite();
-            Box(1076, 652, 320, 198, Panel);
-            Label(1076, 700, 320, $"관전 {state.spectators}명", 22, Mint, TextAnchor.MiddleCenter);
+            GUI.DrawTexture(new Rect(1076, 652, 320, 198), lobbyPaper);
+            Label(1076, 700, 320, $"관전 {state.spectators}명", 22, Jade, TextAnchor.MiddleCenter);
             Label(1076, 756, 320,
                 state.bots > 0 ? $"봇 {state.bots}명 포함" : counting ? "문파와 외형을 확인하세요" : "휴대폰에서 문파와 외형을 선택하세요",
-                17, Dim, TextAnchor.MiddleCenter);
+                17, Ink, TextAnchor.MiddleCenter);
         }
 
         void DrawInvite()
         {
-            Box(1076, 150, 320, 480, Panel);
+            GUI.DrawTexture(new Rect(1076, 150, 320, 480), invitePaper);
             if (state.phase == "finished")
             {
-                Label(1076, 302, 320, "경기 종료", 18, Mint, TextAnchor.MiddleCenter);
-                Label(1076, 350, 320, $"{state.count}명 참가", 28, Gold, TextAnchor.MiddleCenter);
-                Label(1076, 422, 320, "서버 창에서 N 입력 후 Enter", 16, Dim, TextAnchor.MiddleCenter);
+                Label(1076, 302, 320, "경기 종료", 18, Jade, TextAnchor.MiddleCenter);
+                Label(1076, 350, 320, $"{state.count}명 참가", 28, Vermilion, TextAnchor.MiddleCenter);
+                Label(1076, 422, 320, "서버 창에서 N 입력 후 Enter", 16, Ink, TextAnchor.MiddleCenter);
                 return;
             }
             GUI.DrawTexture(new Rect(1102, 195, 268, 268), qr, ScaleMode.ScaleToFit);
             bool internet = room.url.StartsWith("https://", StringComparison.Ordinal);
             string action = state.canJoin ? "참가하기" : "관전하기";
             Label(1076, 490, 320, (internet ? "QR로 " : "이 PC에서 ") + action,
-                21, Gold, TextAnchor.MiddleCenter);
+                21, Vermilion, TextAnchor.MiddleCenter);
             Label(1076, 536, 320, state.canJoin ? "닉네임을 입력하면 자동 참가" : "휴대폰에서 생존자를 선택하세요",
-                16, Dim, TextAnchor.MiddleCenter);
+                16, Ink, TextAnchor.MiddleCenter);
             if (state.phase == "battle")
-                Label(1076, 575, 320, $"관전 {state.spectators}명", 16, Mint, TextAnchor.MiddleCenter);
+                Label(1076, 575, 320, $"관전 {state.spectators}명", 16, Jade, TextAnchor.MiddleCenter);
         }
 
         void DrawLeader(float x, float y, string category, RoundLeader leader, string unit)
@@ -1588,18 +1605,20 @@ namespace Hyunja
             bool hasFinalists = result.finalists.Length > 0;
             float reasonY = hasLine ? 590 : 507;
             float leadersY = reasonY + (hasFinalists ? 104 : 52);
-            Box(108, 312, 880, hasKills || hasDamage ? leadersY + 80 - 312 : 396, Navy);
-            Label(108, 342, 880, "경기 종료", 19, Mint, TextAnchor.MiddleCenter);
-            Label(108, 396, 880, title, 39, Gold, TextAnchor.MiddleCenter);
+            var panel = new Rect(108, 312, 880, hasKills || hasDamage ? leadersY + 80 - 312 : 396);
+            GUI.DrawTexture(panel, resultPaper, ScaleMode.ScaleAndCrop);
+            Box(panel.x, panel.y, panel.width, panel.height, new Color32(255, 238, 201, 138));
+            Label(108, 342, 880, "경기 종료", 19, Jade, TextAnchor.MiddleCenter);
+            Label(108, 396, 880, title, 39, Vermilion, TextAnchor.MiddleCenter);
             if (hasLine)
             {
                 text.fontSize = 24;
-                text.normal.textColor = Color.white;
+                text.normal.textColor = Ink;
                 text.wordWrap = true;
                 GUI.Label(new Rect(142, 460, 812, 122), "“" + result.victoryLine + "”", text);
                 text.wordWrap = false;
             }
-            Label(108, reasonY, 880, reason, 22, Color.white, TextAnchor.MiddleCenter);
+            Label(108, reasonY, 880, reason, 22, Ink, TextAnchor.MiddleCenter);
             if (hasKills)
                 DrawLeader(hasDamage ? 134 : 348, leadersY, "최다 킬", result.topKills, "킬");
             if (hasDamage)
@@ -1612,7 +1631,7 @@ namespace Hyunja
                 values += $"     #{fighter.id}  {fighter.hp}";
             }
             if (result.finalists.Length > 3) values += $"  외 {result.finalists.Length - 3}명";
-            Label(180, hasLine ? 642 : 568, 736, values, 20, Dim, TextAnchor.MiddleCenter);
+            Label(180, hasLine ? 642 : 568, 736, values, 20, Ink, TextAnchor.MiddleCenter);
         }
 
         // During a close fight, keep nameplates off the fighters and their impact flashes.
@@ -1869,7 +1888,7 @@ namespace Hyunja
 
         void DrawZones()
         {
-            Label(875, 63, 520, $"구역 선택  ·  {state.remaining}초", 29, Gold, TextAnchor.MiddleRight);
+            Label(875, 63, 520, $"구역 선택  ·  {state.remaining}초", 29, Vermilion, TextAnchor.MiddleRight);
             Box(44, 150, 1008, 700, Panel);
             Label(68, 162, 960, "휴대폰에서 시작 구역을 선택하세요", 22, Mint);
             GUI.color = new Color(.65f, .65f, .65f);
@@ -2049,7 +2068,7 @@ namespace Hyunja
         {
             string count = $"생존  {state.alive} / {state.count}명";
             string detail = state.bots > 0 ? $"봇 {state.bots}명 포함" : "연결됨";
-            Label(875, 63, 520, $"{count}    ·    {detail}", 24, Mint, TextAnchor.MiddleRight);
+            Label(875, 63, 520, $"{count}    ·    {detail}", 24, Jade, TextAnchor.MiddleRight);
             Box(44, 150, 1008, 700, Panel);
             Label(67, 162, 440, state.phase == "selection" ? $"카드 선택 · {state.remaining}초" : $"진행 {state.tick * room.rules.tickMs / 1000}초", 17, Dim);
             Label(824, 162, 70, "공격", 17, Red);

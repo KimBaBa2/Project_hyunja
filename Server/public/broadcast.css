@@ -166,3 +166,67 @@
 @media(prefers-reduced-motion:reduce) {
   .wall * {animation:none!important;transition:none!important}
 }
+
+/* 16:9 projection */
+main.wall:not(.live):not(.preview):not(.final) {
+  width:min(100vw,177.77778dvh); height:min(100dvh,56.25vw);
+  min-height:0; margin:auto; padding:2.1vh 3vw 3vh; gap:1.6vh 1.6vw;
+  grid-template-columns:minmax(0,1fr) 24%; grid-template-rows:auto minmax(0,1fr);
+  background:linear-gradient(#092c2e22,#0e303955),var(--land) center/cover no-repeat;
+}
+.wall:not(.live,.preview,.final) header { background:none; border:0; padding:0; color:#ffedc9; text-shadow:0 2px 5px #1a1a10 }
+.wall header .brand h1,.wall .brand small { display:none }
+.wall:has(#lobby:not([hidden])) .brand { width:clamp(125px,13vw,260px); height:11vh; background:var(--logo) center/contain no-repeat }
+.wall:has(#lobby:not([hidden])) header .row { margin-left:auto; background:#123632df; padding:8px 20px; border-radius:4px }
+.wall:has(#lobby:not([hidden])) #connection { color:#97f4c3 }
+.wall:has(#lobby:not([hidden])) #soundToggle { color:#fff1bf; background:none; border-color:#caa267 }
+.wall:has(#lobby:not([hidden])) .arena { background:none; border:none; overflow:visible; height:auto; min-height:0 }
+.wall #lobby { border-width:clamp(22px,2.4vw,46px); padding:1.6vh 3.6vw; gap:1.6vh }
+.wall #lobby .lobby-title { display:grid; grid-template-columns:auto 1fr; align-items:center; gap:18px }
+.wall #lobby .lobby-title .row { display:none }
+.wall #lobby #countdown { margin:0; font-size:clamp(24px,2.45vw,48px); color:#712813 }
+.wall #lobbyHint { font-size:clamp(14px,1.18vw,24px); text-align:right }
+.wall #roster { align-content:start; gap:9px; grid-template-columns:repeat(auto-fill,minmax(clamp(126px,12vw,230px),1fr)) }
+.wall #roster li { border:1px solid #ac7838; border-block:0; border-inline:6px double #783223; border-radius:2px; text-align:center; background:#fff0c6c9; padding:9px; font-size:clamp(15px,1.2vw,24px) }
+.wall #roster li small { color:#7b4220 }
+.wall:not(.live,.preview,.final) aside { min-height:0; gap:8px; padding-block:1vh }
+.wall:not(.live,.preview,.final) #invite { min-height:0; gap:1vh; padding:2vh 1.4vw; background:var(--panel); border:4px double #995c2c; color:#452a15; border-radius:6px; justify-content:center }
+#invite .camera { width:28px; height:22px; margin:auto auto 0; flex:none; color:#8c301a }
+#invite:not(.scan) .camera,.wall:is(.live,.preview) .camera { display:none }
+.wall:not(.live,.preview,.final) #invite #join { color:#762813; font-size:clamp(16px,1.42vw,28px); margin:0; text-align:center; line-height:1.3; text-wrap:balance }
+.wall:not(.live,.preview,.final) #qr { order:-1; width:min(94%,29vh); border:2px solid #9e7434; border-radius:4px; padding:4px; background:white; margin-top:auto }
+.wall:not(.live,.preview,.final) #link { display:block; width:100%; padding-bottom:1.5vh; margin-bottom:1vh; border-bottom:1px solid #b69259; overflow-wrap:anywhere; font-size:clamp(12px,.87vw,17px) }
+.wall #fill { display:flex; align-items:center; justify-content:center; gap:10px; padding:9px; min-height:42px; background:linear-gradient(#226954,#154636); color:#fff2c7; border:3px double #edc47c; border-radius:6px; box-shadow:0 3px #482e19; font-size:clamp(15px,1.1vw,22px) }
+#fill span { background:#f7d492; border-radius:50%; color:#184d3e; width:1.35em; line-height:1.35 }
+.wall #invite #start,.wall #invite #startWithBots { margin:0; min-height:42px; font-size:clamp(16px,1.4vw,26px) }
+.wall #invite #start:disabled { color:#402917 }
+.wall #lobby.counting .lobby-title { position:absolute; inset:0; z-index:3; background:#2e190c8a; display:flex; flex-direction:column; justify-content:center }
+.wall #lobby.counting #countdown { background:var(--panel); padding:4vh 5vw; border-block:5px double #965128; font-size:clamp(40px,5vw,94px); box-shadow:0 6px 30px #21120b80 }
+.wall #lobby.counting #lobbyHint { background:#271d16d9; color:#fff0bd; padding:8px 24px }
+.wall #lobby.counting #roster { opacity:.32 }
+.wall.final #verdict { order:-10; position:relative; inset:auto; margin:0 auto; color:#8e2517; background:none; font-size:clamp(20px,2vw,36px) }
+.wall.final #outcome::before { order:-5 }
+.wall.final #reason:empty,.wall.final .brand { display:none }
+.wall #next { color:#ffefcd; background:#872719; border:3px double #f4cb80 }
+.wall:is(.preview,.live) #stage { font-size:clamp(24px,2.2vw,42px) }
+.wall[data-phase=selection] #stage { display:block; position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); z-index:5; color:#6c2718; background:var(--panel); font-size:5vw; padding:18px 6vw; border-block:5px double #b58441; pointer-events:none }
+
+.wall .draftBanner { position:absolute; inset:50% auto auto 50%; transform:translate(-50%,-50%); z-index:6; font-size:clamp(40px,5vw,96px); color:#732312; padding:.3em 1.2em; border-block:5px double #92652d; background:var(--panel); white-space:nowrap; pointer-events:none; box-shadow:0 10px 50px #23180670 }
+.wall.live header,.wall.preview header,.wall.final header { background:#112b39; color:#fff0ca; border-radius:4px }
+.wall:is(.live,.preview,.final) :is(#connection,#join,#link) { color:#ffe4a8 }
+.wall.live :is(.duelist,.ladder) b,.wall.preview .ladder b { color:#fff3d9 }
+.wall:not(.live,.preview,.final) #invite #qr { margin:auto auto 0 }
+.wall:not(.live,.preview,.final) #invite #spectators { color:#174f46 }
+.wall #invite button:enabled:hover { filter:brightness(1.1); cursor:pointer }
+.wall #invite:has(#fill:not([hidden])) #qr { width:min(78%,23vh) }
+.wall #invite #botSetup { font-size:15px; color:#4b2f18; background:transparent; border:1px solid #a97238; border-radius:4px; padding:6px }
+.wall #lobby.counting .lobby-title { inset:0; justify-content:center }
+.wall #lobby.counting .lobby-title #countdown { white-space:nowrap; text-align:center }
+.wall:not(.live,.preview,.final) #lobby { background:none }
+.wall:not(.live,.preview,.final) #lobby .lobby-total { border:none }
+.wall.live .schools small,.wall.live .ladder b { display:inline-flex; align-items:center }
+.wall #roomCode { font-family:var(--writing) }
+.wall #roomCodePanel { color:#fff2cd }
+.wall.final #verdict { color:#ffdb94; text-shadow:0 2px 4px #421b11 }
+.wall.final #winner { color:#ffe7a5 }
+.wall #closed #next { font-size:21px }

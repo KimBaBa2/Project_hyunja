@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#0b1527">
-  <title>나의 현자 · 천하제일 현자대전</title>
+  <meta name="theme-color" content="#143f40">
+  <title>나의 현자 · 천하제일 현자대회</title>
   <link rel="stylesheet" href="/style.css">
   <script defer src="/frame.js"></script>
   <script defer src="/lighting.js"></script>
@@ -16,7 +16,6 @@
 <body>
   <main class="phone">
     <header>
-      <h1>천하제일 현자대전</h1>
       <div class="row">
         <span id="connection" role="status">연결 중</span>
         <button type="button" id="soundToggle" aria-label="효과음" aria-pressed="false" hidden>효과음 끔</button>
@@ -27,8 +26,9 @@
       <div class="lobby-title">
         <div class="row">
           <span class="eyebrow" id="stage">참가 대기실</span>
-          <button id="openCredits" aria-haspopup="dialog" aria-controls="credits">크레딧</button>
+          <button id="plan" aria-expanded="false" aria-controls="strategyPanel">전략 고르기</button>
         </div>
+        <p id="planHint">시작 전에 전투 전략을 미리 골라 보세요.</p>
         <h2 id="countdown" role="status"></h2>
         <p id="lobbyHint"></p>
       </div>
@@ -53,6 +53,7 @@
         <small id="appearanceHint"></small>
       </section>
       <div class="row lobby-total"><span id="joined"></span><span id="editing"></span></div>
+      <button id="openCredits" aria-haspopup="dialog" aria-controls="credits">크레딧</button>
     </section>
     <section class="vitals" hidden>
       <div class="row"><h2 id="name">현자 배정 중</h2><span id="focusAugment" hidden></span><b id="hp"></b></div>
@@ -62,7 +63,7 @@
       <canvas id="map"></canvas>
       <div class="row overlay"><span id="count"></span><span id="tick"></span></div>
       <div id="outcome" hidden role="status">
-        <small>경기 종료</small>
+        <small>최종 판정</small>
         <strong id="winner"></strong>
         <span id="quote" hidden></span>
         <span id="reason"></span>
@@ -76,13 +77,14 @@
       <div id="hit"></div>
     </section>
 
-    <section class="controls" hidden>
+    <section id="strategyPanel" class="controls" hidden>
       <div class="row"><h2>전투 전략</h2><small id="killBonus"></small><b id="current" aria-live="polite"></b></div>
       <div class="actions">
         <button data-mode="attack" disabled>공격<span class="mode-time"></span><small>접근 · 타격</small></button>
         <button data-mode="guard" disabled>수비<span class="mode-time"></span><small>피해 감소</small></button>
         <button data-mode="evade" disabled>회피<span class="mode-time"></span><small>거리 확보</small></button>
       </div>
+      <button id="planDone" type="button">선택 완료</button>
       <div class="skills">
         <button id="augment" aria-haspopup="dialog" disabled><span id="augmentName">문파 선택</span><small id="augmentEffect">첫 증강</small></button>
         <button id="ultimate" disabled>필살기<small>선택 대기</small></button>
@@ -98,6 +100,7 @@
         <div id="inspectCards"></div>
         <div id="inspectEffect" role="status"></div>
       </section>
+      <strong id="watchOnly" hidden>관전 전용</strong>
       <div id="stats">
         <div class="row"><h2 id="personal"></h2><b id="rank"></b></div>
         <dl>
@@ -111,12 +114,12 @@
         <section><h3 id="killTitle">킬 순위</h3><ol id="killRanking" aria-labelledby="killTitle"></ol></section>
       </div>
       <div id="watch">
-        <label for="target" id="watchHint">관전 대상</label>
-        <div class="row"><select id="target" aria-label="관전 대상" disabled></select>
+        <label for="target" id="watchHint">관전대상 변경</label>
+        <div class="row"><select id="target" aria-label="관전대상 변경" disabled></select>
           <button type="button" id="cheer" hidden>응원</button></div>
         <div id="reactions" role="group" aria-label="공용 화면에 반응 보내기" hidden></div>
       </div>
-      <button type="button" id="returnLobby" hidden>되돌아가기</button>
+      <button type="button" id="returnLobby" hidden>다음 경기로</button>
     </section>
   </main>
   <dialog id="picker" aria-labelledby="pickerTitle" aria-describedby="pickerHint">

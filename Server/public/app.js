@@ -302,7 +302,9 @@ function cardPicker(state,previous) {
   if(previous?.round!==round){
     choosing=false;
     $('picker').close();
-    label('pickerTitle',category+' 선택');
+    $('picker').classList.toggle('final-choice', round === 6);
+    $('picker').dataset.sect=state.players.find(p=>p.id===state.selfId)?.augment || document.body.dataset.sect || '';
+    label('pickerTitle',[augments.get($('picker').dataset.sect)?.name,title,category].filter(Boolean).join(' · '));
     label('pickerCondition',condition);
     $('picker').querySelector('.eyebrow').textContent=round+' / '+cardCategories.length;
     $('choices').replaceChildren(...(done ? [] : state.options).map((c,index)=>{
@@ -414,24 +416,45 @@ function setMode(player) {
   });
 }
 
+let plannedMode = null;
+
+function requestMode(mode, start) {
+  if (!active || ws.readyState !== WebSocket.OPEN) return;
+  seq++;
+  pending.set(seq, start);
+  sent++;
+  label('latency', '전략 전송 중');
+  report();
+  ws.send(JSON.stringify({type:'choose',mode,seq}));
+}
+
+function applyPlan(player) {
+  const choice = plannedMode;
+  plannedMode = null;
+  if (choice !== player.mode) requestMode(choice,performance.now());
+}
+
 for (const button of buttons) {
   button.addEventListener('pointerdown', () => { lastInput = performance.now(); });
   button.addEventListener('pointercancel', () => { lastInput = 0; });
   button.addEventListener('click', event => {
+    if (!active && frame?.editable && !$('lobby').hidden) {
+      plannedMode = button.dataset.mode;
+      for (const option of buttons)
+        option.setAttribute('aria-pressed',String(option===button));
+      label('current', names[plannedMode]+' 예약');
+      return;
+    }
     if (!active || ws.readyState !== WebSocket.OPEN) return;
     const start = event.detail && lastInput ? lastInput : performance.now();
     lastInput = 0;
-    seq++;
-    pending.set(seq, start);
-    sent++;
-    label('latency', '전략 전송 중');
-    report();
-    ws.send(JSON.stringify({type:'choose', mode:button.dataset.mode, seq}));
+    requestMode(button.dataset.mode,start);
   });
 }
 
-const credits = $('credits');
-credits.innerHTML = `
+if (!wall) {
+  const credits = $('credits');
+  credits.innerHTML = `
   <h2 lang="en">CREDIT</h2>
   <h3>기획</h3>
   <p>김효장 이수성 진승현</p>
@@ -441,10 +464,23 @@ credits.innerHTML = `
   <p><span>오지현 백하은</span> <span>박진우 신수현</span></p>
   <form method="dialog"><button>닫기</button></form>`;
 $('openCredits').addEventListener('click', () => {
-  // Keep the host's QR code and start button available beside the roster.
-  if (wall) credits.show();
-  else credits.showModal();
+  credits.showModal();
 });
+
+$('planDone').onclick = () => {
+  $('plan').click();
+  $('plan').focus();
+};
+$('plan').onclick = () => {
+  const open = $('strategyPanel').hidden;
+  $('strategyPanel').hidden = !open;
+  $('plan').setAttribute('aria-expanded', String(open));
+  if (open) {
+    $('planHint').after($('strategyPanel'));
+    $('strategyPanel').scrollIntoView({block:'nearest'});
+  }
+};
+}
 
 function setupBotForm(catalogue) {
   const groups = $('botGroups');
@@ -592,7 +628,7 @@ if (!wall) {
     }
     if (!nearest) return closeInspection();
     inspected = nearest.id;
-    label('inspectName',nearest.nickname+' #'+inspected+' · 증강');
+    label('inspectName',nearest.nickname+' · 증강');
     $('inspectCards').replaceChildren();
     label('inspectEffect','증강 불러오는 중…');
     $('inspection').hidden = false;
@@ -1363,7 +1399,7 @@ function phoneLabels(players, positions, focusId, r, w, h, top, focusColor) {
     if (x < -r || x > w+r || y < top-r || y > h-46+r) continue;
     const primary = p.id === focusId;
     const color = primary ? focusColor : '#f1f7ff';
-    const font = primary ? 'bold 15px sans-serif' : 'bold 12px sans-serif';
+    const font = primary ? 'bold 15px Gungsuh, 궁서, serif' : 'bold 12px Gungsuh, 궁서, serif';
     ctx.font = font;
     const number = '#' + p.id;
     let text = p.nickname || number;
@@ -1410,6 +1446,64 @@ function phoneLabels(players, positions, focusId, r, w, h, top, focusColor) {
 function battleText(text,x,y) {
   ctx.strokeText(text,x,y);
   ctx.fillText(text,x,y);
+}
+
+const clanIcons = {
+  hwasan:loadImage('UI_S03_Emblem_Hwasan_2x.png'),
+  shaolin:loadImage('UI_S03_Emblem_Shaolin_2x.png'),
+  tang:loadImage('UI_S03_Emblem_Tang_2x.png')
+};
+
+// Charge from twelve o'clock. The server owns both endpoints of the warning.
+function chargeIcon(hazard, x, y, sect, now) {
+  const tick = frame.tick + Math.min(2, (now-tickArrived)/rules.tickMs);
+  const amount = Math.max(0, Math.min(1, (tick-hazard.start)/(hazard.due-hazard.start)));
+  const icon = clanIcons[sect];
+  const weapon = {rock:'石',sword:'劍',club:'棍',stun:'暈'}[hazard.kind] || '';
+  const angle = -Math.PI/2;
+  ctx.save();
+  ctx.translate(x,y);
+  ctx.beginPath();
+  ctx.arc(0,0,19,0,2*Math.PI);
+  ctx.fillStyle='#24180f';
+  ctx.fill();
+  ctx.strokeStyle='#f7d794';
+  ctx.lineWidth=1;
+  ctx.stroke();
+  function stamp() {
+    if (icon?.naturalWidth) {
+      ctx.drawImage(icon,-13,-13,26,26);
+    } else {
+      ctx.fillStyle='#442312';
+      ctx.font='bold 20px Gungsuh, 궁서, serif';
+      ctx.textAlign='center';
+      ctx.textBaseline='middle';
+      ctx.fillText(weapon,0,1);
+    }
+  }
+  ctx.fillStyle='#827259';
+  ctx.beginPath(); ctx.arc(0,0,16,0,2*Math.PI); ctx.fill();
+  stamp();
+  ctx.save();
+  ctx.beginPath(); ctx.moveTo(0,0);
+  ctx.arc(0,0,17,angle,angle+amount*2*Math.PI);
+  ctx.clip();
+  ctx.fillStyle='#ffedbf'; ctx.fillRect(-17,-17,34,34);
+  stamp();
+  ctx.restore();
+  ctx.strokeStyle=hazard.kind==='rock'?'#ff604b':'#ffce50';
+  ctx.lineWidth=3;
+  ctx.beginPath(); ctx.arc(0,0,18,angle,angle+amount*2*Math.PI); ctx.stroke();
+  if (icon && weapon) {
+    ctx.fillStyle='#8c2419';
+    ctx.fillRect(9,6,16,16);
+    ctx.fillStyle='#fff2cd';
+    ctx.font='bold 12px Gungsuh, 궁서, serif';
+    ctx.textAlign='center';
+    ctx.textBaseline='middle';
+    ctx.fillText(weapon,17,14);
+  }
+  ctx.restore();
 }
 
 const hazardName = {rock:'바위',sword:'검',club:'몽둥이'};
@@ -1573,7 +1667,7 @@ function crowdMarkers(players, positions, focusId, w, h, top, focusColor, hideDe
   if (primary) {
     const {x,y} = positions.get(primary.id);
     const name = hideDetails ? '' : primary.nickname || '#'+primary.id;
-    ctx.font = 'bold 14px sans-serif';
+    ctx.font = 'bold 14px Gungsuh, 궁서, serif';
     const half = Math.min(w/2-4,ctx.measureText(name).width/2+6);
     markers.set(primary.id,{x,y,name,half,color:focusColor});
     // Reserve space for the arrow even when all labels are hidden.
@@ -1674,12 +1768,12 @@ function drawMarker(p, mark, color, r, now) {
   if (wall) {
     const lift = mark.extra;
     const width = mark.box.half*2-4;
-    const title = p.nickname && width>=60 ? p.nickname+' #'+p.id : '#'+p.id;
+    const title = p.nickname && width>=60 ? p.nickname : '#'+p.id;
     ctx.fillStyle='#081324ed';
     ctx.beginPath();
     ctx.roundRect(x-width/2,y-39-lift,width,22,4);
     ctx.fill();
-    ctx.font='bold 13px sans-serif';
+    ctx.font='bold 13px Gungsuh, 궁서, serif';
     ctx.fillStyle='#f1f7ff';
     ctx.fillText(title,x,y-30-lift,width-6);
     healthBars.marker(ctx,p,x-width/2+2,y-22-lift,width-4,3,color,rules.maxHp,now);
@@ -1703,7 +1797,7 @@ function drawMarker(p, mark, color, r, now) {
     ctx.fillRect(x-bar/2-1,barY,bar+2,3);
     healthBars.marker(ctx,p,x-bar/2,barY+1,bar,2,color,rules.maxHp,now);
   }
-  ctx.font=primary ? 'bold 14px sans-serif' : 'bold 10px sans-serif';
+  ctx.font=primary ? 'bold 14px Gungsuh, 궁서, serif' : 'bold 10px Gungsuh, 궁서, serif';
   ctx.fillStyle=mark.color || '#f1f7ff';
   ctx.fillText(name || '#'+p.id,x,labelY,radius*2-2);
 }
@@ -1960,8 +2054,10 @@ function draw() {
       const row = cut ? attackRows[p.augment] + (p.hair ?? 0) : styles?.[p.hair] ?? styles?.[0] ?? 0;
       const index = cut ? Math.floor(4*(now-cut.start)/(cut.repeat ? 150 : cut.duration))%4 : impact?.pose ?? p.walkFrame ?? 0;
       ctx.imageSmoothingEnabled = false;
-      const size = Math.round(r * 2);
-      const left = Math.round(x-r), top = Math.round(y-r);
+      // Snap the atlas body to a whole number of device pixels per source texel.
+      const ratio = canvas.width / w;
+      const size = wall ? Math.round(r*2) : Math.max(1, Math.round(r*2*ratio/spriteSize))*spriteSize/ratio;
+      const left = Math.round((x-size/2)*ratio)/ratio, top = Math.round((y-size/2)*ratio)/ratio;
       lighting.sprite(ctx, row, index, world.get(p.id),left,top,size,impact?.flash,flip);
       const cell=(p.hair ?? 0)*6+(impact?.pose ?? p.walkFrame ?? 0);
       if(gathering.has(p.id))
@@ -2029,7 +2125,7 @@ function draw() {
       if (mark.name) focusArrow(x,head,focusColor);
       continue;
     }
-    const tag = '#' + p.id;
+    const tag = p.nickname || '#' + p.id;
     const bw = crowded ? 19 : wall ? 50 : r * 2 + 8;
     if (p.hp) {
       ctx.fillStyle = '#070f20'; ctx.fillRect(x-bw/2-1,head-12,bw+2,6);
@@ -2041,13 +2137,13 @@ function draw() {
     }
     if (crowded && wall) {
       ctx.fillStyle = '#f1f7ff';
-      ctx.font = 'bold 9px sans-serif';
+      ctx.font = 'bold 9px Gungsuh, 궁서, serif';
       battleText(tag, x, head-18);
     } else if (!crowded) {
-      ctx.font = 'bold ' + (wall ? 14 : 12) + 'px sans-serif';
+      ctx.font = 'bold ' + (wall ? 14 : 12) + 'px Gungsuh, 궁서, serif';
       ctx.fillStyle = '#f1f7ff';
       if (wall) {
-        const title = p.nickname ? p.nickname + ' ' + tag : tag;
+        const title = tag;
         const half = ctx.measureText(title).width/2 + 3;
         const labelY = Math.max(top+8,head-38);
         battleText(title, Math.max(half, Math.min(w-half,x)), labelY);
@@ -2096,30 +2192,25 @@ function draw() {
     }
   }
   ctx.restore();
-  if (wall && !hideDetails && frame.hazards.length) {
-    const first = frame.hazards.find(h=>frame.tick<h.due);
-    if (first) {
-      const count = frame.hazards.filter(h=>h.batch===first.batch).length;
-      const rocks = first.kind==='rock';
-      ctx.fillStyle = rocks ? '#ff9197' : '#ffda60';
-      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.font = 'bold 15px sans-serif';
-      const secs = ((first.due-frame.tick)*rules.tickMs/1000).toFixed(1);
-      ctx.fillText((rocks ? '바위 낙하 ' + count + '곳' : '무기 발사 ' + count + '개') + '  ·  ' + secs + '초',w/2,top+18);
+  const threat = wall ? frame.hazards.find(h=>frame.tick<h.due) : warning;
+  const swing = frame.swings.find(s=>s.tick>frame.tick && (wall || s.from===focusId));
+  const y = wall ? top+21 : 24;
+  if (swing) {
+    const source = wall ? frame.players.find(p=>p.id===swing.from) : self;
+    chargeIcon({kind:'sword',start:swing.tick-rules.windup,due:swing.tick},w/2-46,y,source?.augment,now);
+  } else if (self?.hp && self.aim>=0) {
+    const pose = attacks.get(self.id);
+    if (pose?.kind==='aim') {
+      // A fist telegraph is 200ms. Reuse its existing pose clock.
+      const start = frame.tick - (tickArrived-pose.start)/rules.tickMs;
+      chargeIcon({start,due:start+200/rules.tickMs},w/2-46,y,self.augment,now);
     }
   }
-  if (!warning&&!(self?.stunUntil>frame.tick))feedback.status(frame,self,now,w,positions,markers,r);
-  if (warning || self?.stunUntil>frame.tick) {
-    const stun = self.stunUntil>frame.tick;
-    const title = stun ? '기절' : warning.kind==='rock' ? '바위 낙하' : hazardName[warning.kind]+' 발사';
-    const seconds = ((stun ? self.stunUntil : warning.due)-frame.tick)*rules.tickMs/1000;
-    ctx.fillStyle = !stun && warning.kind==='rock' ? '#b42238' : '#ffda60';
-    ctx.beginPath(); ctx.roundRect(w/2-74,31,148,24,8); ctx.fill();
-    ctx.fillStyle = !stun && warning.kind==='rock' ? 'white' : '#251d0d';
-    ctx.font = 'bold 13px sans-serif';
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText(title + '  ' + seconds.toFixed(1) + '초',w/2,43);
-  }
+  if (threat) chargeIcon(threat,w/2,y,self?.augment,now);
+  if (self?.stunUntil>frame.tick) {
+    const due = self.stunUntil;
+    chargeIcon({kind:'stun',start:due-1000/rules.tickMs,due},w/2+46,y,null,now);
+  } else if (!warning) feedback.status(frame,self,now,w,positions,markers,r);
   const moving = frame.players.some(p => world.get(p.id).x !== p.x || world.get(p.id).y !== p.y);
   const effects = (fanTails.size || inkSlashes.size || plumBlinks.size || frame.hazards.length || frame.cues?.length || frame.walls?.length) &&
     now-tickArrived < (frame.phase==='finished' ? 2000 : 150);
@@ -2132,17 +2223,20 @@ function draw() {
 }
 
 new ResizeObserver(() => {
-  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  // Let a 3x phone render at native resolution without allocating a huge wall canvas.
+  const limit = Math.sqrt(4096000 / Math.max(1,canvas.clientWidth * canvas.clientHeight));
+  const dpr = Math.min(limit, window.devicePixelRatio || 1);
   wallOffsets.clear();
-  canvas.width = canvas.clientWidth * dpr;
-  canvas.height = canvas.clientHeight * dpr;
-  ctx.setTransform(dpr,0,0,dpr,0,0);
+  canvas.width = Math.round(canvas.clientWidth * dpr);
+  canvas.height = Math.round(canvas.clientHeight * dpr);
+  ctx.setTransform(canvas.width/(canvas.clientWidth||1),0,0,canvas.height/(canvas.clientHeight||1),0,0);
   draw();
 }).observe(canvas);
 
 function showOutcome(result) {
   $('outcome').hidden = !result;
   if (!result) return;
+  $('outcome').classList.toggle('draw', !result.winner);
   const {topKills, topDamage} = result;
   $('leaders').hidden = !topKills && !topDamage;
   $('topKills').hidden = !topKills;
@@ -2155,14 +2249,10 @@ function showOutcome(result) {
     label('dealer', topDamage.nickname);
     label('damage', topDamage.value.toLocaleString('ko-KR'));
   }
-  label('winner', result.winner ? result.nickname + ' #' + result.winner + ' 우승' : '무승부');
+  label('winner', result.winner ? result.nickname + ' 우승' : '무승부');
   $('quote').hidden = !result.victoryLine;
   label('quote', result.victoryLine ? '“' + result.victoryLine + '”' : '');
-  const hp = result.finalists.slice(0,3).map(p => '#' + p.id + '  ' + p.hp).join('   ·   ');
-  const extra = result.finalists.length > 3 ? ' 외 ' + (result.finalists.length-3) + '명' : '';
-  label('reason', result.reason === 'survivor' ? '마지막까지 살아남은 현자입니다' :
-    (result.reason === 'draw' ? '동시 탈락 · 직전 최고 체력 동률' : '동시 탈락 · 직전 체력으로 결정') +
-    '\n탈락 직전 체력   ' + hp + extra);
+  $('reason').hidden = true;
 }
 
 let revision = 0, lastProfile = '', lobbyId, registered = false;
@@ -2211,7 +2301,9 @@ function showLoadout(state) {
   const editable = appearances[focus.augment];
   for (const button of $('sects').children)
     button.setAttribute('aria-pressed', String(button.dataset.choice === focus.augment));
-  label('appearanceTitle', focus.augment ? '문파 · ' + augments.get(focus.augment).name : '문파 선택');
+  $('appearance').dataset.sect = focus.augment;
+  document.body.dataset.sect = focus.augment;
+  label('appearanceTitle', focus.augment ? augments.get(focus.augment).name : '문파를 선택하세요');
   label('appearanceTime', state.remaining ? '마감 ' + state.remaining + '초' : '');
   label('appearanceHint', !focus.augment ? '선택하지 않으면 인원이 가장 적은 문파로 배정됩니다.' :
     focus.hair == null ? '머리를 고르지 않으면 무작위로 배정됩니다.' : '이 문파의 외형을 저장했습니다.');
@@ -2223,7 +2315,11 @@ function showLoadout(state) {
     for (const option of options.children) {
       const row = editable[option.dataset.hair];
       option.hidden = row === undefined;
-      if (!option.hidden) option.firstElementChild.style.backgroundPositionY = (row / lastAppearanceRow * 100) + '%';
+      if (!option.hidden) {
+        // Six 34px cells per row, including a one-pixel lighting gutter.
+        const portrait = option.firstElementChild;
+        portrait.style.backgroundPositionY = -row * 34 + 'px';
+      }
     }
   }
   for (const option of options.children)
@@ -2232,12 +2328,14 @@ function showLoadout(state) {
 
 function showLobby(state) {
   const counting = state.phase === 'countdown';
+  $('lobby').classList.toggle('spectating', !wall && !state.editable);
   $('lobby').classList.toggle('counting', counting);
-  $('openCredits').hidden = counting;
+  if (!wall) $('openCredits').hidden = counting || !state.editable;
   label('joined', '참가 확정 ' + state.count + '명' + (state.bots ? ' · 봇 ' + state.bots + '명 포함' : ''));
-  label('editing', '입력 중 ' + state.entering + '명');
-  label('countdown', counting ? '선택 마감까지 ' + state.remaining + '초' :
-    wall ? (state.standby ? '경기 개설 대기 중' : '참가자 명단') : !state.editable ? '관전 대기 중' : state.registered ? '참가가 확정됐습니다' : '현자의 이름을 지어 주세요');
+  label('editing', !wall && !state.editable ? '진행시간 0:00' : '입력 중 ' + state.entering + '명');
+  if (!wall && !state.editable) label('joined','생존 ' + state.count + '명');
+  label('countdown', counting ? '문파 선택 마감 ' + state.remaining + '초' :
+    wall ? (state.standby ? '경기 개설 대기 중' : '참가자 명단') : !state.editable ? '관전 대기' : state.registered ? '참가가 확정됐습니다' : '');
   if (wall) {
     label('lobbyHint', counting ? '신규 참가는 마감됐습니다. 문파와 외형을 확인하세요.' :
       state.notice || (state.bots ? '게임 시작 전까지 새 참가자가 봇 자리를 대신합니다.' :
@@ -2248,9 +2346,7 @@ function showLobby(state) {
       list.dataset.roster = key;
       list.replaceChildren(...state.roster.map(p => {
         const item = document.createElement('li');
-        const number = document.createElement('b');
-        number.textContent = '#' + p.id;
-        item.append(number, p.nickname);
+        item.append(p.nickname);
         if (!p.online) {
           const offline = document.createElement('small');
           offline.textContent = '자동';
@@ -2262,16 +2358,30 @@ function showLobby(state) {
   } else {
     showLoadout(state);
     $('profile').hidden = !state.editable;
-    const strategy = state.registered && state.required === rules.capacity;
-    document.querySelector('.controls').hidden = !strategy;
-    enable(strategy, false);
-    if (strategy) setMode(state.loadout);
+    const canSave = state.registered && state.required === rules.capacity;
+    $('plan').hidden = $('planHint').hidden = !state.editable;
+    if (!state.editable) {
+      $('plan').setAttribute('aria-expanded','false');
+      plannedMode = null;
+    }
+    $('strategyPanel').hidden = $('plan').getAttribute('aria-expanded') !== 'true';
+        enable(canSave, false);
+    if (canSave) {
+      setMode(state.loadout);
+      if (plannedMode) applyPlan(state.loadout);
+    } else {
+      // In a small match the server accepts modes only after battle starts.
+      for (const button of buttons) {
+        button.disabled = !state.editable;
+        button.setAttribute('aria-pressed',String(button.dataset.mode === plannedMode));
+      }
+      label('current',plannedMode ? names[plannedMode]+' 예약' : '시작 전략');
+    }
     label('stage', state.editable ? '참가 대기실' : '관전 대기실');
-    let hint = state.registered ? '카운트다운 종료 전까지 문파와 외형을 바꿀 수 있어요.' :
+    let hint = state.registered ? '' :
       '닉네임을 입력하면 참가가 확정됩니다. 승리 대사는 우승할 때만 공개됩니다.';
     if (state.notice) hint = state.notice;
-    if (counting) hint = state.registered ? '0초에 문파와 외형이 확정됩니다.' :
-      '0초까지 닉네임이 없으면 관전으로 전환됩니다.';
+    if (counting) hint = state.registered ? '0초에 문파와 외형이 확정됩니다.' : '0초까지 닉네임이 없으면 관전으로 전환됩니다.';
     if (!state.editable) hint = counting ? '참가가 마감됐습니다. 전투가 시작되면 자동으로 관전합니다.' :
       '정원이 찼습니다. 전투가 시작되면 자동으로 관전합니다.';
     label('lobbyHint', hint);
@@ -2301,7 +2411,8 @@ function showWall(state) {
   label('spectators', state.acceptingNext ? '다음 경기 접수 중' : '관전 ' + (state.spectators ?? 0) + '명');
   $('link').hidden = !!state.standby;
   const action = state.acceptingNext ? '다음 경기 참가' : state.standby ? '개설 대기' : !state.canJoin ? '관전하기' : '참가하기';
-  label('join', state.standby ? '경기 개설 대기 중' : ($('link').href.startsWith('https:') ? 'QR로 ' : '이 PC에서 ') + action);
+  $('invite').classList.toggle('scan', !state.standby && $('link').href.startsWith('https:'));
+  label('join', state.standby ? '경기 개설 대기 중' : ($('link').href.startsWith('https:') ? '휴대폰으로 QR을 스캔하세요' : '이 PC에서 ' + action));
   $('qr').alt = action + ' QR 코드';
   if (!state.result) return;
   label('phase', '경기 종료');
@@ -2346,7 +2457,7 @@ function showRecord(state) {
   const record = state.record;
   $('stats').hidden = !record;
   if (record) {
-    label('personal', '내 현자 #' + me + ' · 전투 기록 · ' + state.kills + '킬');
+    label('personal', '나의 전투 기록 · ' + state.kills + '킬');
     label('rank', (record.tied ? '공동 ' : '') + record.rank + '위');
     label('duration', record.seconds + '초');
     label('dealt', record.dealt);
@@ -2359,18 +2470,17 @@ function showRecord(state) {
   $('cheer').disabled=wait>0;
   label('cheer',wait>0?'응원 '+wait+'초':'♥ 응원');
   const list = $('target');
-  const ids = state.targets.join(',');
+  const ids = JSON.stringify([state.targets,state.targetNames]);
   if (list.dataset.ids !== ids) {
     list.dataset.ids = ids;
     const placeholder = new Option('생존자 선택', '0');
     placeholder.disabled = true;
     list.replaceChildren(placeholder, ...state.targets.map((id,i) =>
-      new Option(state.targetNames[i] + '  #' + id, String(id))));
+      new Option(state.targetNames[i], String(id))));
   }
   list.disabled = !state.targets.length;
   if (list.value !== String(state.watching)) list.value = String(state.watching);
-  label('watchHint', state.watching ? '현자를 눌러 증강 확인 · 아래에서 관전 대상 변경' :
-    '전투 시작 시 자동 관전 · 미리 선택할 수도 있습니다');
+  label('watchHint', '관전대상 변경');
 }
 
 const zonePanel = document.createElement('section');
@@ -2480,8 +2590,17 @@ function update(state) {
   const inspectable = !wall && state.phase === 'battle' && !!state.watching && !state.result;
   canvas.classList.toggle('inspectable',inspectable);
   if (inspected && (!inspectable || !state.targets.includes(inspected))) closeInspection();
+  document.querySelector('main').dataset.phase = state.phase;
   const lobby = state.phase === 'waiting' || state.phase === 'countdown';
-  if (credits.open && state.phase !== 'waiting') credits.close();
+  if (!wall && !lobby && $('lobby').contains($('strategyPanel'))) {
+    document.querySelector('.records').before($('strategyPanel'));
+    $('plan').setAttribute('aria-expanded','false');
+  }
+  if (!wall && (lobby || state.phase==='zone')) {
+    document.querySelector('.phone').classList.remove('waiting-watch');
+    $('watchOnly').hidden = true;
+  }
+  if (!wall && $('credits').open && state.phase !== 'waiting') $('credits').close();
   const zoning = state.phase === 'zone';
   zonePanel.hidden = !zoning;
   $('lobby').hidden = !lobby;
@@ -2494,6 +2613,13 @@ function update(state) {
     me = state.selfId;
     document.querySelector('.arena').hidden = lobby || zoning;
     document.querySelector('.vitals').hidden = lobby || zoning;
+  }
+  if (wall && state.phase === 'selection' && previous?.phase !== 'selection') {
+    const banner = document.createElement('h2');
+    banner.className = 'draftBanner';
+    banner.textContent = '문파 선택';
+    document.querySelector('.wall .arena').append(banner);
+    setTimeout(()=>banner.remove(), 2200);
   }
   if (wall && previous?.phase === 'finished' && state.phase !== 'finished') sound?.reset();
   sound?.update(state);
@@ -2520,22 +2646,41 @@ function update(state) {
   const focus = wall ? null : state.players.find(p => p.id === id);
   const count = wall ? state.players.filter(p => p.hp && p.augment).length : 0;
   const selecting = state.phase === 'selection';
+  if (!wall) {
+    const waiting = !me && !state.watching && !state.result;
+    $('watchOnly').hidden = !!me || waiting || !!state.result;
+    document.querySelector('.phone').classList.toggle('waiting-watch', waiting);
+    if (waiting) {
+      const seconds = Math.floor(state.tick * rules.tickMs / 1000);
+      label('joined','생존 ' + state.alive + '명');
+      label('editing','진행시간 ' + Math.floor(seconds/60) + ':' + String(seconds%60).padStart(2,'0'));
+      label('countdown','관전 대기');
+      label('lobbyHint', '전투가 시작되면 자동으로 관전합니다.');
+      $('lobby').hidden = $('profile').hidden = $('appearance').hidden = false;
+      $('plan').hidden = $('planHint').hidden = $('openCredits').hidden = true;
+      document.querySelector('.arena').hidden = document.querySelector('.vitals').hidden = true;
+    }
+  }
   label('tick', selecting ? (wall ? '선택 완료 '+state.picked+'/'+state.selecting+'명' :
     me ? '카드 '+state.round+'/'+rules.selectionRounds : '카드 선택') + ' · ' + state.remaining + '초' : '진행 ' + Math.floor(state.tick * rules.tickMs / 1000) + '초' +
     (count ? ' · 문파 ' + count + '명' : ''));
   label('count', '생존 ' + state.alive + ' / ' + state.count + '명');
-  label('notice', !wall && selecting && !me && !state.watching ? '전투가 시작되면 자동으로 관전합니다' : '');
+  label('notice', '');
   const lines = state.hits.filter(h => wall || h.from === id || h.to === id).slice(wall ? -3 : -2);
   label('hit', lines.reverse().map(h => '#' + h.id + '　' + (hazardName[h.kind] || h.from) + ' → ' + h.to +
     '　−' + h.damage + '　체력 ' + h.hp).join('\n') || (wall ? '최근 타격이 없습니다' : ''));
   showOutcome(state.result);
   if (!wall) {
+    const sect = focus?.augment || '';
+    if (document.body.dataset.sect !== sect) document.body.dataset.sect = sect;
     const observing = !me || !!state.record;
-    label('name', focus ? (state.watching ? '관전 중 · ' : '') + focus.nickname + ' #' + id :
+    $('name').dataset.sect = sect;
+    label('name', focus ? (state.watching ? '관전 중 · ' : '') + focus.nickname :
       state.result ? '경기 종료' : '관전 모드');
     const selected = augments.get(focus?.augment);
     $('focusAugment').hidden = !observing || !selected;
     label('focusAugment', selected?.name || '');
+    $('focusAugment').dataset.sect = sect;
     label('hp', focus ? focus.hp + ' / ' + rules.maxHp : '');
     // Automatic spectating immediately replaces our HP. Fade the old bar
     // just below the track so its trail never covers the new fighter's HP.
@@ -2554,7 +2699,7 @@ function update(state) {
     track.classList.toggle('critical',!!focus?.hp && focus.hp*5<=rules.maxHp);
     $('health').style.width = (100 * (focus?.hp || 0) / rules.maxHp) + '%';
     document.querySelector('.controls').hidden = observing;
-    document.querySelector('.records').hidden = !observing;
+    document.querySelector('.records').hidden = !observing || document.querySelector('.phone').classList.contains('waiting-watch');
     if (observing) {
       if (active || canAugment) enable(false);
       showRecord(state);
@@ -2567,6 +2712,7 @@ function update(state) {
       }
       enable(true);
       setMode(focus);
+      if (plannedMode && state.phase==='battle') applyPlan(focus);
       showAugment(focus.augment);
     }
   }
@@ -2581,16 +2727,19 @@ function showRecap({result,record,selfId,kills,lobbyId}) {
   clearTimeout(reconnect);
   frame = null;
   resetEffects();
-  credits.close();
+  $('credits').close();
   enable(false);
   zonePanel.hidden = $('lobby').hidden = true;
+  document.querySelector('.phone').classList.remove('waiting-watch');
   document.querySelector('.phone').classList.add('recap');
+  $('watchOnly').hidden = true;
   document.querySelector('.controls').hidden = document.querySelector('.vitals').hidden = true;
   document.querySelector('.arena').hidden = document.querySelector('.records').hidden = false;
   status('경기 종료');
   me = selfId;
   showOutcome(result);
   showRecord({result,record,kills});
+  if (selfId && result.winner === selfId) label('personal','나의 우승 기록');
   $('returnLobby').hidden = false;
   $('returnLobby').onclick = () => location.replace('/room/'+lobbyId);
   if (location.pathname !== '/result') {
@@ -2662,7 +2811,7 @@ function connect() {
         $('victoryLine').value = msg.victoryLine;
         $('nickname').disabled = $('victoryLine').disabled = false;
         showLengths();
-        saved(msg.nickname ? '저장 완료 · 참가 확정' : '닉네임을 입력해 주세요', !!msg.nickname);
+        saved(msg.nickname ? '저장 완료 · 참가 확정' : '', !!msg.nickname);
       }
     } else if (msg.type === 'profileAck' && msg.revision === revision) {
       if (msg.status === 'saved') {
@@ -2670,7 +2819,7 @@ function connect() {
         const ready = msg.registered;
         if (ready && !registered) sound?.play('join');
         registered = ready;
-        saved(ready ? '저장 완료 · 참가 확정' : '저장 완료 · 닉네임을 입력해 주세요', ready);
+        saved(ready ? '저장 완료 · 참가 확정' : '', ready);
       } else {
         lastProfile = '';
         sound?.play('error');
@@ -2749,7 +2898,7 @@ function connect() {
       return;
     }
     const reason = {
-      4001:'다른 탭에서 참가 중입니다', 4002:'전장 정원이 찼습니다',
+      4001:'다른 탭에서 조작 중입니다. 이 탭의 조작권이 해제됐습니다.', 4002:'전장 정원이 찼습니다',
       4005:remoteWall ? '방이 닫혔습니다. 진행자에게 새 공용 화면 링크를 받으세요.' : '대기실이 닫혔습니다. 새 경기에는 QR로 다시 참가하세요.',
       4006:'진행자가 퇴장 처리했습니다. 이번 경기에는 다시 입장할 수 없습니다.'
     }[event.code];
@@ -2763,9 +2912,11 @@ function connect() {
       label('notice', reason);
       if (!wall) {
         saved(reason);
-        if (event.code === 4006) {
-          credits.close();
-          rememberName('');
+        if (event.code === 4006 || event.code === 4001) {
+          document.querySelector('.phone').classList.add('detached');
+          $('credits')?.close();
+          $('picker').close();
+          if (event.code === 4006) rememberName('');
           label('exitReason',reason);
           $('exitReason').hidden = false;
         }

@@ -1,5 +1,5 @@
 import http from 'node:http';
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import { createHash, randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { WebSocket, WebSocketServer } from 'ws';
@@ -19,7 +19,9 @@ const skillSheets = ['PoisonWind','QuickFist','MountainBreakFistMark','HundredSt
 const soundBanks = Object.values(JSON.parse(readFileSync(new URL('../public/sfx.json', import.meta.url), 'utf8')));
 const previews = cards.map(c=>'previews/'+c.id+'.webp')
   .filter(file=>existsSync(new URL('../public/'+file,import.meta.url)));
+const uiImages = readdirSync(new URL('../public/', import.meta.url)).filter(file => /^UI_\w+\.png$/.test(file));
 const pages = new Map([
+  ...uiImages.map(file => ['/' + file, [file, 'image/png']]),
   ...previews.map(file=>['/'+file,[file,'image/webp']]),
   ...soundBanks.map(({file}) => [file,[file.slice(1),'audio/mpeg']]),
   ['/sfx.json', ['sfx.json', 'application/json']],

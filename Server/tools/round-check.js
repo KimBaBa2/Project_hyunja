@@ -33,7 +33,7 @@ async function checkWatching(tab, lost = 0) {
   await tab.waitForFunction(lost => frame?.phase === 'battle' && frame.watching && frame.watching !== lost &&
     frame.players.some(p => p.id === frame.watching && p.hp) &&
     document.querySelector('#target').value === String(frame.watching) &&
-    document.querySelector('#name').textContent.includes('관전 중 · 참가자' + frame.watching + ' #'+frame.watching), lost);
+    document.querySelector('#name').textContent === '관전 중 · 참가자' + frame.watching, lost);
   assert.ok(await tab.locator('#map').isVisible());
   assert.equal(await tab.textContent('#notice'), '');
   assert.ok(await tab.locator('.controls').isHidden());
@@ -43,7 +43,7 @@ try {
   const [wall,a,b,c,d] = await Promise.all([page(false),page(),page(),page(),page()]);
   const phones = [a,b,c,d];
   await wall.goto(game.screen.replace('ws:', 'http:').replace('/screen','/'));
-  await wall.click('#openCredits');
+  assert.equal(await wall.locator('#openCredits,#credits').count(),0);
   const url = await decode(wall);
   assert.equal(url,game.url);
   for (const [i, phone] of phones.entries()) {
@@ -54,14 +54,14 @@ try {
   }
   assert.ok(await a.locator('#credits').isHidden());
   await a.tap('#openCredits');
-  for (const tab of [wall,a]) {
+  for (const tab of [a]) {
     const credits = tab.getByRole('dialog',{name:'크레딧'});
     assert.deepEqual(await credits.locator('h3,p').allTextContents(),
       ['기획','김효장 이수성 진승현','프로그래밍','박민영','아트','오지현 백하은 박진우 신수현']);
     assert.ok(await credits.evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight));
   }
   await a.tap('#credits button');
-  assert.ok(await wall.locator('#credits').isVisible());
+  assert.equal(await wall.locator('#credits').count(),0);
   assert.equal(await a.inputValue('#nickname'),'참가자1');
   assert.equal(await a.inputValue('#victoryLine'),'오늘의 승자 1');
   await a.tap('#openCredits');
@@ -71,7 +71,7 @@ try {
   await wall.click('#start');
   await see(wall,'#join','관전하기');
   await see(a,'#countdown','선택 마감');
-  for (const tab of [wall,a]) {
+  for (const tab of [a]) {
     assert.ok(await tab.locator('#credits').isHidden());
     assert.ok(await tab.locator('#openCredits').isHidden());
   }
@@ -121,10 +121,10 @@ try {
   await Promise.all(watchers.map(async (tab,i)=>{
     const id=survivors[i];
     await tab.selectOption('#target',String(id));
-    await see(tab,'#name','관전 중 · 참가자'+id+' #'+id);
+    await see(tab,'#name','관전 중 · 참가자'+id);
   }));
   await viewer.reload();
-  await see(viewer,'#name','관전 중 · 참가자'+survivors[0]+' #'+survivors[0]);
+  await see(viewer,'#name','관전 중 · 참가자'+survivors[0]);
   assert.ok(await viewer.locator('[data-mode=attack]').isDisabled());
   await capture(viewer,'watch');
   console.log('Personal result, spectator selection and reload passed');
@@ -140,7 +140,7 @@ try {
   await wall.locator('#next').waitFor({state:'visible', timeout:50000});
   const winner = await wall.locator('#winner').textContent();
   const quote = await wall.textContent('#quote');
-  if (winner !== '무승부') assert.equal(quote, '“오늘의 승자 ' + winner.match(/#(\d+)/)[1] + '”');
+  if (winner !== '무승부') assert.equal(quote, '“오늘의 승자 ' + winner.match(/^참가자(\d+) /)[1] + '”');
   else assert.equal(quote,'');
   for (const phone of [...phones, late, empty]) {
     await see(phone,'#winner',winner);
@@ -160,7 +160,7 @@ try {
   assert.equal(a.url(),next);
   await see(a,'#stage','참가 대기실');
   await see(wall,'#joined','참가 확정 4명');
-  for (const tab of [wall,a]) {
+  for (const tab of [a]) {
     assert.ok(await tab.locator('#credits').isHidden());
     await tab.click('#openCredits');
     await tab.click('#credits button');

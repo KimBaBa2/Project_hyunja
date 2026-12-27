@@ -27,7 +27,7 @@ for (const file of ['entry.css','entry.js','style.css','frame.js','lighting.js',
   assets['/arena/'+file] = [type+'; charset=utf-8',read('../Server/public/'+file).replaceAll('\r\n','\n')];
 }
 for (const file of ['BG.webp','characters.png','attack.webp','attack-strong.webp','foot-dust.png','thrust.png',
-  ...readdirSync(resolve(dir,'../Server/public')).filter(file=>/^Skill[A-Za-z0-9]+\.webp$/.test(file)).sort()]) {
+  ...readdirSync(resolve(dir,'../Server/public')).filter(file=>/^UI_\w+\.png$/.test(file) || /^Skill[A-Za-z0-9]+\.webp$/.test(file)).sort()]) {
   assets['/arena/'+file] = [file.endsWith('.png')?'image/png':'image/webp',
     readFileSync(resolve(dir,'../Server/public',file)).toString('base64'),true];
 }
