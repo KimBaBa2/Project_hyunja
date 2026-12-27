@@ -17,6 +17,10 @@ const mountainFlag = 0x8000;
 const headerBytes = 19, playerBytes = 16, hitBytes = 13, swingBytes = 13, cueBytes = 12, spotBytes = 4;
 const cueKinds = ['HU1','HU2','HU3','SU1','SU2','SU3','TU1','TU2','TU3','SU1Finish','TU3Burst','rebound'];
 const reboundCode = cueKinds.indexOf('rebound'), reboundImpact = 5;
+// Body effects share S07's row format. Ages below 32 remain reserved for S07/S07Hit.
+// In 0x60, 32..71 = anchor, 72..95 = eye and 96..113 = gathering shards.
+// Both tags reserve 128..255 for two shield levels each (six age bits).
+const monkBody = {S09:[32,40],S09Eye:[72,24],S15Gather:[96,18],S12:[128,60]};
 const feedbackBytes = 9, gaugeBytes = 4;
 const frameFeedbackKinds = [
   ...['H','S','T'].flatMap(sect => [
@@ -35,10 +39,13 @@ function encodeFrame({tick, alive, players, hits, swings, cues = [], walls = [],
   const stealthLeft = Math.max(0, (self.stealthReady ?? 0) - tick);
   // H07, H12, H14 and S07 follow a visible fighter. Reuse that row instead of retransmitting ID and position.
   let cueSize = 0;
-  for (const c of cues) cueSize += c.kind==='rebound' ? (tick-c.start<reboundImpact ? 2 : 5) :
+  for (const c of cues) cueSize += monkBody[c.kind] ? 2 :
+    c.kind==='S15'||c.kind==='S11'||c.kind==='S13' ? 5 :
+    c.kind==='rebound' ? (tick-c.start<reboundImpact ? 2 : 5) :
     c.kind==='H07' || c.kind==='H12' || c.kind==='H14' || c.kind==='S07' || c.kind==='S07Hit' ? 2 :
     c.kind==='H12Hit' ? 3 : c.kind==='H07Parry' ? 4 : c.cuts ? c.cuts.reduce((n,p)=>n+(p.target==null?3:4),6) : cueBytes;
-  if (cues.length > 255) throw new RangeError('Too many cues in phone frame');
+  const cueCountBytes=cues.length>=255?2:0;
+  if (cues.length > 65535) throw new RangeError('Too many cues in phone frame');
   // The one-byte count escapes to a full count during overlapping H15 casts.
   const imageCountBytes = images.length >= 255 ? 2 : 0;
   // The swing count's high bit marks an optional list after images. Tick identifies
@@ -57,7 +64,7 @@ function encodeFrame({tick, alive, players, hits, swings, cues = [], walls = [],
   const mountainBytes = mountainRows ? Math.ceil(players.length / 8) + mountainRows : 0;
   const view = new DataView(new ArrayBuffer(headerBytes + mountainBytes + players.length * playerBytes +
     hits.length * hitBytes + swings.length * swingBytes + cueSize +
-    (walls.length + images.length) * spotBytes + imageCountBytes + castBytes + personalBytes + extension));
+    (walls.length + images.length) * spotBytes + imageCountBytes + cueCountBytes + castBytes + personalBytes + extension));
   view.setUint32(0, tick);
   view.setUint8(4, alive);
   view.setUint16(5, self.id);
@@ -65,11 +72,12 @@ function encodeFrame({tick, alive, players, hits, swings, cues = [], walls = [],
   view.setUint8(11, players.length);
   view.setUint16(12, hits.length | (modeLeft << 10) | (mountainRows ? mountainFlag : 0));
   view.setUint16(14, swings.length | (castBytes ? 0x8000 : 0));
-  view.setUint8(16, cues.length);
+  view.setUint8(16, Math.min(255,cues.length));
   view.setUint8(17, walls.length);
   view.setUint8(18, Math.min(255,images.length));
   if (imageCountBytes) view.setUint16(headerBytes,images.length);
   let at = headerBytes + imageCountBytes;
+  if(cueCountBytes){view.setUint16(at,cues.length);at+=2;}
   for (const p of players) {
     // Ids count lobby visitors, so they can pass 255 even with 150 fighters.
     view.setUint16(at, p.id);
@@ -136,6 +144,28 @@ function encodeFrame({tick, alive, players, hits, swings, cues = [], walls = [],
     at += swingBytes;
   }
   for (const c of cues) {
+    if(monkBody[c.kind]){
+      const row=players.findIndex(p=>p.id===c.owner), age=tick-c.start;
+      const [base,limit]=monkBody[c.kind];
+      const level=c.kind==='S12'?c.guards-1:0;
+      if(row<0||row>15||!Number.isInteger(age)||age<0||age>=limit||
+        !Number.isInteger(level)||level<0||level>3)throw new RangeError('Invalid Shaolin effect');
+      view.setUint8(at++,0x60 | (level>>1)<<4 | row);
+      view.setUint8(at++,base+(level&1)*64+age);
+      continue;
+    }
+    if(c.kind==='S11'||c.kind==='S13'||c.kind==='S15'){
+      const x=Math.round(c.x), y=Math.round(c.y), age=tick-c.start;
+      const step=c.kind==='S15', palm=c.kind==='S11';
+      const variant=step ? (c.pose | (c.right?32:0)) : palm ? c.angle+1 : 0;
+      if(!(x>=0&&x<2048&&y>=0&&y<1024)||!Number.isInteger(age)||age<0||age>=(step?14:palm?18:23)||
+        (step&&(!Number.isInteger(c.pose)||c.pose<0||c.pose>17))||
+        (palm&&(!Number.isInteger(variant)||variant<0||variant>2)))throw new RangeError('Invalid Shaolin point');
+      view.setUint8(at++,step?15:palm?14:13);
+      view.setUint32(at,variant<<26 | age<<21 | x<<10 | y);
+      at+=4;
+      continue;
+    }
     if (c.kind==='rebound') {
       // Before impact the center is already in the fighter row. Afterwards it stays fixed.
       const row=players.findIndex(p=>p.id===c.owner), age=tick-c.start;
@@ -198,7 +228,7 @@ function encodeFrame({tick, alive, players, hits, swings, cues = [], walls = [],
       const tag = c.kind==='H14' ? 0x50 : c.kind==='S07' ? 0x60 : 0x70;
       const index = players.findIndex(p=>p.id===c.owner);
       const age = tick-c.start;
-      if (index<0 || index>15 || !Number.isInteger(age) || age<0 || age>255)
+      if (index<0 || index>15 || !Number.isInteger(age) || age<0 || age>(c.kind==='H14'?255:31))
         throw new RangeError('Invalid fighter effect');
       view.setUint8(at++, tag | index);
       view.setUint8(at++, age);
@@ -279,8 +309,10 @@ function decodeFrame(data, rules, info, names) {
   const tick = view.getUint32(0), self = view.getUint16(5);
   const players = [], hits = [], swings = [];
   let at = headerBytes;
+  let cueCount=view.getUint8(16);
   let imageCount = view.getUint8(18);
   if (imageCount === 255) { imageCount = view.getUint16(at); at += 2; }
+  if(cueCount===255){cueCount=view.getUint16(at);at+=2;}
   for (let i = view.getUint8(11); i > 0; i--, at += playerBytes) {
     const id = view.getUint16(at), bits = view.getUint16(at + 8);
     const cue = view.getUint16(at+10);
@@ -331,8 +363,16 @@ function decodeFrame(data, rules, info, names) {
       ...(reach && {reach:reach / 10, width:(width & (x & 0x8000 ? 0x1fff : 0x3fff)) / 10})});
   }
   const cues = [], walls = [], images = [];
-  for (let i = view.getUint8(16); i > 0; i--) {
+  for (let i = cueCount; i > 0; i--) {
     const code = view.getUint8(at);
+    if(code>=13&&code<=15){
+      const bits=view.getUint32(at+1), variant=bits>>>26;
+      const point={x:bits>>10&2047,y:bits&1023,start:tick-(bits>>21&31)};
+      cues.push(code===15 ? {...point,kind:'S15',pose:variant&31,right:!!(variant&32)} :
+        code===14 ? {...point,kind:'S11',angle:variant-1} : {...point,kind:'S13'});
+      at+=5;
+      continue;
+    }
     if (code===reboundCode) {
       const bits=view.getUint8(at+1), age=bits & 15, owner=players[bits >> 4];
       at+=2;
@@ -376,8 +416,16 @@ function decodeFrame(data, rules, info, names) {
       continue;
     }
     if (code >= 0x50 && code < 0x80) {
-      const kind = code < 0x60 ? 'H14' : code < 0x70 ? 'S07' : 'S07Hit';
-      cues.push({kind,owner:players[code & 15].id,start:tick-view.getUint8(at+1)});
+      const owner=players[code&15].id, age=view.getUint8(at+1);
+      if(code>=0x60 && age>=128){
+        cues.push({kind:'S12',owner,guards:1+((code>>4&1)*2)+(age>>6&1),start:tick-(age&63)});
+      }else if(code>=0x60 && age>=32){
+        const kind=age<72?'S09':age<96?'S09Eye':'S15Gather';
+        cues.push({kind,owner,start:tick-age+monkBody[kind][0]});
+      }else{
+        const kind = code < 0x60 ? 'H14' : code < 0x70 ? 'S07' : 'S07Hit';
+        cues.push({kind,owner,start:tick-age});
+      }
       at += 2;
       continue;
     }

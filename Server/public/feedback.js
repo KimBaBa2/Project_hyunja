@@ -159,7 +159,7 @@ globalThis.createBattleFeedback = function createBattleFeedback(ctx,wall) {
       const e=active[i],{owner,target,kind,value}=e;
       const t=(now-e.start)/(kind==='kill'?450:e.impact?240:320);
       if(t>=1){active.splice(i,1);continue;}
-      if(t<0)continue;
+      if(t<0||kind==='S09'||kind==='S11'||kind==='S13'||kind==='S15')continue;
       const fixed={x:ox+e.x*scale,y:oy+e.y*scale};
       const from=markers?.get(owner)||positions.get(owner);
       const to=markers?.get(target)||positions.get(target);
@@ -171,7 +171,7 @@ globalThis.createBattleFeedback = function createBattleFeedback(ctx,wall) {
         const power=value>=60?3:value>=30?2:value>=13?1:0;
         const a=from?Math.atan2(y-from.y,x-from.x):0;
         const extent=r*(.65+.19*power+t*.45);
-        if(venom||kind==='S11'||kind==='TU3'||kind==='HU2')ring(x,y,extent+5*t,color,2+power*.7);
+        if(venom||kind==='TU3'||kind==='HU2')ring(x,y,extent+5*t,color,2+power*.7);
         const p=venom?6+power*2:4;
         for(let j=0;j<p;j++){
           const angle=a+j*2*Math.PI/p+(venom?t*.55:.62);
@@ -197,8 +197,6 @@ globalThis.createBattleFeedback = function createBattleFeedback(ctx,wall) {
         if(!dense||owner===focus?.id)ring(x,y,r*(.9+.5*t),color,2);
       }else if(kind==='T06'||kind==='T08'||kind==='S01'||kind==='S02'){
         if(to)line(kind==='T08'&&from?from:fixed,to,color,2.5);
-      }else if(kind==='S13'){
-        ring(fixed.x,fixed.y,64.8*scale*(1-(1-t)**3),color,2);
       }else if(['H08','S14','H15','T13'].includes(kind)){
         if(from)line(fixed,from,color,2);
       }else if(!heal.has(kind)){

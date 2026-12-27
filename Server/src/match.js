@@ -184,8 +184,15 @@ export class Match {
         p.walkTicks++;
       }
       fx.move(p,x,y);
+      // Freeze the step pose in world space. The gathering shards follow the body.
+      if(p.gold>this.tick && (!p.stepTrail || this.tick-p.stepTrail.start>=14) &&
+        (p.x!==p.beforeX || p.y!==p.beforeY)){
+        p.stepTrail={kind:'S15',owner:p.id,start:this.tick,x:Math.round(p.beforeX),y:Math.round(p.beforeY),
+          pose:(p.hair??0)*6+this.walkFrame(p),right:p.x>p.beforeX};
+      }
     }
-    for (const p of alive) fx.releaseCounter(p,alive,attacks);
+    for (const p of alive) fx.releaseRoar(p,alive);
+    for (const p of alive) fx.releaseCounter(p,alive,attacks,this.cues);
     this.hazards.prune(this.tick);
     for (const p of this.players) {
       const wave = p.thrust;
@@ -273,6 +280,10 @@ export class Match {
       p.punch = null;
       p.windup = null;
       p.poison.clear();
+      if(p.roar){
+        this.cues=this.cues.filter(c=>c.kind!=='S13'||c.owner!==p.id);
+        p.roar=null;
+      }
       p.ended = this.tick;
       p.rank = survivors.length + 1;
       p.tied = out.length > 1;
@@ -378,6 +389,16 @@ export class Match {
         cues.push({kind:'S07Hit',owner:p.id,start:p.ironHit});
       else if(p.hp && p.mode==='guard' && p.iron && this.tick<p.iron+8)
         cues.push({kind:'S07',owner:p.id,start:p.iron-20});
+      if(p.hp){
+        if(p.anchor>this.tick && p.cards.includes('S09'))cues.push({kind:'S09',owner:p.id,start:p.anchor-40});
+        if(p.tauntEnd>this.tick && p.taunt?.hp)cues.push({kind:'S09Eye',owner:p.id,start:p.tauntEnd-24});
+        if(p.guardingQi && p.shield>0)cues.push(p.guardingQi);
+        if(p.gold>this.tick){
+          if(p.stepTrail && this.tick-p.stepTrail.start<14)cues.push(p.stepTrail);
+          if(p.gatherStart!=null && this.tick-p.gatherStart<18)
+            cues.push({kind:'S15Gather',owner:p.id,start:p.gatherStart});
+        }
+      }
       feedback.push(...p.previousFeedback,...p.recentFeedback);
     }
     return {type:'state', tick:this.tick, count:players.length, swings, cues, feedback, walls:this.walls, images:this.images,
@@ -427,6 +448,13 @@ export function nearby(state, self) {
   const hazards = focus ? state.hazards.filter(h=>inSight(h,focus,RULES.sight)) : [];
   // An area can reach the camera even if its owner isn't in the visible player list.
   const cues = state.cues.filter(c => {
+    // A visible victim may be pushed by a monk outside the nearest twelve.
+    // Keep fixed impacts involving the camera, including a just-eliminated victim.
+    if(c.kind==='S11')
+      return (visible.has(c.target)||visible.has(c.owner)) && distance2(c,focus)<=RULES.sight**2;
+    if(c.kind==='S13')
+      return focus && (visible.has(c.owner)||distance2(c,focus)<=64.8**2);
+    if(['S09','S09Eye','S12','S15','S15Gather'].includes(c.kind))return visible.has(c.owner);
     if(c.kind==='rebound')return c.owner===focus?.id;
     if(c.kind==='HU2')return visible.has(c.target);
     if(c.kind==='HU3'||c.kind==='HU3Bloom'){
@@ -441,6 +469,11 @@ export function nearby(state, self) {
   // Only packed phone views displace sprites. Omit target IDs when no marker can use them.
   for(let i=0;i<cues.length;i++){
     const c=cues[i];
+    // Point effects survive a missing/dead fighter row. No ID is needed to draw them.
+    if(c.kind==='S11'||c.kind==='S13'||c.kind==='S15'){
+      const {owner,target,...point}=c;
+      cues[i]=point;
+    }
     if(!c.cuts)continue;
     const packed=state.alive>16 || players.length>6;
     cues[i]={...c,cuts:c.cuts.map(cut=>packed && visible.has(cut.target) ?

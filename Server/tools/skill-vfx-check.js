@@ -182,6 +182,22 @@ for(const automatic of [false,true]){
     samples.set((automatic?6100:6000)+age,structuredClone({...battle.snapshot(),spectators:0}));
   }
 }
+// Play the two guard and two evade variants with a nearby observer.
+for(const [base,mode,cards] of [
+  [7000,'evade','S09 S11 S13'],[7100,'guard','S09 S11 S13'],
+  [7200,'guard','S08 S11 S13'],[7300,'evade','S09 S12 S15']
+]){
+  const m=new Match();
+  const p=Object.assign(m.join(),{x:690,y:450,mode,augment:'shaolin',ready:999,hair:1,
+    cards:('S02 S06 '+cards+' SU1').split(' ')});
+  const enemy=Object.assign(m.join(),{x:740,y:450,ready:999,root:100,augment:'tang'});
+  if(base===7200)m.walls.push({x:690,y:450,until:100,owner:p.id});
+  for(let age=0;age<=41;age++){
+    if(base===7300 && age===3)enemy.extra.push([enemy,p,4]);
+    m.step();
+    samples.set(base+age,structuredClone({...m.snapshot(),spectators:0}));
+  }
+}
 for(const [age,s] of samples) await writeFile(dir+'/'+age+'.json',JSON.stringify(s));
 await writeFile(dir+'/rules.json',JSON.stringify({rules:RULES,url:'local'}));
 const game=await serve({port:0,screenPort:0});
@@ -220,6 +236,10 @@ try{
             const {a,b}=ctx.getTransform();
             const key=skill[0]+draws.filter(([name])=>name.startsWith(skill[0])).length;
             draws.push([key,[y/h*skill[1].columns+x/w,(Math.round(Math.atan2(b,a)*180/Math.PI)+360)%360]]);
+          } else if(skill && ['weight','step'].includes(skill[0])){
+            const frameIndex=y/h*skill[1].columns+x/w;
+            const layer=skill[0]==='weight'?(frameIndex<60?'anchor':'eye'):(frameIndex%53<26?'trail':'gather');
+            draws.push([layer,frameIndex]);
           } else if(skill && draws.some(([name])=>name===skill[0]))throw new Error("Duplicate "+skill[0]);
           else if(skill)draws.push([skill[0],y/h*skill[1].columns+x/w]);
           original.call(this,image,x,y,w,h,...rest);
@@ -451,6 +471,24 @@ try{
       }
       if(mobile)assert.equal((await show(base+5,2)).rebound,undefined);
     }
+    for(const watching of [false,true]){
+      for(const age of [0,5,6,6,12,23]){
+        const {roar}=await show(7000+age,2,watching);
+        assert.equal(roar,age<23?Math.floor(age*1.5):undefined);
+        if(age===6&&!watching)await page.screenshot({path:dir+'/roar-'+screen+'.png'});
+      }
+      const guard=await show(7104,2,watching);
+      assert.deepEqual([guard.anchor,guard.eye],[6,66]);
+      assert.equal((await show(7124,2,watching)).eye,undefined);
+      assert.equal((await show(7140,2,watching)).anchor,undefined);
+      assert.equal((await show(7205,2,watching)).palm,27);
+      assert.equal((await show(6005,2,watching)).guarding,0);
+      const step=await show(7304,2,watching);
+      assert.equal(step.trail%53,6);
+      assert.equal(step.gather%53,27);
+      if(!watching)await page.screenshot({path:dir+'/step-'+screen+'.png'});
+      assert.equal((await show(7340,2,watching)).trail,undefined);
+    }
     // A moving body, the release point and the later body position must not be conflated.
     await show(6007);
     const centers=await page.evaluate(()=>{
@@ -478,7 +516,7 @@ try{
   // The web sheets are lossless WebP. Read stored pixels through WebGL, because a 2D canvas
   // premultiplies alpha and rounds the two formats differently.
   const compare=await browser.newPage();
-  for(const name of ['QuickFist','MountainBreakFistMark','HundredStepFist','Fist','Gold','Mint','Fan','Rain','Wall','InkSlash','PlumSeal','PlumBlink','VeilBack','VeilFront','Parry','QiGuard','QiGuardHit','ForceStack','ForceCombo','WhirlBack','WhirlFront','PlumAfterimage','DiamondBody','Rebound']){
+  for(const name of ['QuickFist','MountainBreakFistMark','HundredStepFist','Fist','Gold','Mint','Fan','Rain','Wall','InkSlash','PlumSeal','PlumBlink','VeilBack','VeilFront','Parry','QiGuard','QiGuardHit','ForceStack','ForceCombo','WhirlBack','WhirlFront','PlumAfterimage','DiamondBody','Rebound','LionRoar','WallBreakPalm','ThousandWeight','DiamondStep','GuardingQi']){
     const web=await readFile('public/Skill'+name+'.webp','base64');
     const unity=await readFile('../Assets/Resources/Skill'+name+'.png.bytes','base64');
     const same=await compare.evaluate(async ({urls,mark})=>{
@@ -505,7 +543,7 @@ try{
     assert.ok(same,'Skill'+name+' differs from the Unity sheet');
   }
   assert.deepEqual(errors,[]);
-  console.log('Verified all 24 sheets including Rebound, Mountain Break Fist, Diamond Body, Quick Fist, Hundred Step Fist, Plum Afterimage, Whirlwind Sword, Qi Guard, Sword Veil and three parries, burst/finisher frames, expiry, camera cut, repeated snapshot and Unity pixel parity');
+  console.log('Verified all 29 sheets including five Shaolin effects, Rebound, Mountain Break Fist, Diamond Body, Quick Fist, Hundred Step Fist, Plum Afterimage, Whirlwind Sword, Qi Guard, Sword Veil and three parries, burst/finisher frames, expiry, camera cut, repeated snapshot and Unity pixel parity');
 }finally{
   await browser?.close();
   game.close();

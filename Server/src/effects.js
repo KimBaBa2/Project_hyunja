@@ -1,4 +1,4 @@
-import {constrain} from './arena.js';
+import {constrain,railSlope} from './arena.js';
 import {cards} from './cards.js';
 import {note,strike as contact} from './feedback.js';
 
@@ -84,17 +84,36 @@ function counter(p){
 }
 
 // Resolve after movement, before this tick's attacks. Only living casters reach this phase.
-export function releaseCounter(p,list,hits){
+// Cast before movement. At 300 ms recheck live targets around the original seal.
+export function releaseRoar(p,list){
+  const origin=p.roar;
+  if(!origin || p.now-origin.start!==6)return;
+  p.roar=null;
+  for(const q of near(list,p,1.8,origin)){
+    shift(q,direction(origin,q),.8,true);
+  }
+}
+
+export function releaseCounter(p,list,hits,cues){
   if(!p.rebound || p.now-p.rebound.start!==reboundDelay)return;
   p.rebound.x=Math.round(p.x);
   p.rebound.y=Math.round(p.y);
   const victims=near(list,p,2.4);
-  if(has(p,'S12')&&victims.length)addShield(p,5*Math.min(4,victims.length),60);
+  if(has(p,'S12')&&victims.length){
+    const guards=Math.min(4,victims.length);
+    addShield(p,5*guards,60);
+    p.guardingQi={kind:'S12',owner:p.id,start:p.now,guards};
+  }
   let moved=0;
   for(const q of victims){
     const x=q.x,y=q.y;
     const collision=shift(q,direction(p,q),1.2,true);
-    if(collision&&has(p,'S11'))contact(hits,p,q,24,'S11','collision');
+    if(collision&&has(p,'S11')){
+      const slope=x===q.x && y===q.y ? 0 : railSlope(q.x,q.y);
+      cues.push({kind:'S11',owner:p.id,target:q.id,start:p.now,until:p.now+18,
+        x:Math.round(q.x),y:Math.round(q.y),angle:slope});
+      contact(hits,p,q,24,'S11','collision');
+    }
     if(collision||x!==q.x||y!==q.y)moved++;
   }
   if(moved)note(p,'counter',p,moved);
@@ -274,11 +293,14 @@ function skill(p,id,list,hits,game){
         v.taunt=p;v.tauntEnd=t+24;
       }
       break;
-    case 'S13':for(const v of near(list,p,1.8))shift(v,direction(p,v),.8,true);break;
+    case 'S13':
+      p.roar={id:p.id,start:t,x:p.x,y:p.y};
+      game.cues.push({kind:'S13',owner:p.id,start:t,until:t+23,x:Math.round(p.x),y:Math.round(p.y)});
+      break;
     case 'S14':
       for(const v of strip(list,p,p,a+Math.PI,2,1))shift(v,a+Math.PI/2*Math.sign(Math.sin(angle(p,v)-a)||1),.6,true);
       shift(p,a,-2);break;
-    case 'S15':p.gold=t+40;break;
+    case 'S15':p.gold=t+40;p.stepTrail=null;p.gatherStart=null;break;
     case 'T07':p.fast=t+12;if(spray(p,list,hits,true))note(p,'T07');break;
     case 'T08':p.retort=t+40;break;
     case 'T09':p.veil=t+40;break;
@@ -301,7 +323,7 @@ export function prepare(game,list,hits){
     p.now=t;p.walls=game.walls;
     if(!p.cards.length)continue;
     if(t===1)transition(p,p.mode,t);
-    if(p.shieldEnd<=t){p.shield=0;p.qiGuard=null;}
+    if(p.shieldEnd<=t){p.shield=0;p.qiGuard=null;p.guardingQi=null;}
     if(p.comboEnd<=t)p.combo=0;
     if(p.speedEnd<=t)p.speedStacks=0;
     if(has(p,'T15')&&p.hidden>t)for(const stack of p.poison.values())stack.until++;
@@ -481,5 +503,5 @@ export function record(p,source,n,raw){
   if(p.mode==='guard'){
     if(!raw&&p.now>=p.counterReady)p.counter+=n;
     if(has(p,'S10'))for(let i=1;i<=3;i++)after(p,i*20,()=>{p.recover+=Math.floor(n*i/12)-Math.floor(n*(i-1)/12);});
-  }else if(p.gold>p.now)p.counter+=n/2;
+  }else if(p.gold>p.now){p.counter+=n/2;p.gatherStart=p.now;}
 }
