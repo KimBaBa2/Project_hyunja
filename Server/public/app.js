@@ -63,6 +63,7 @@ const forceFrames = 33; // 30 fps, independent of the 300 ms swing history.
 let animation = 0;
 const pending = new Map();
 const augments = new Map();
+let cheerReady = 0;
 let choosing = false, canAugment = false, allowBots = false;
 // Where each fighter was drawn when the newest state arrived, to glide from there.
 let glide = new Map(), arrived = 0, tickArrived = 0;
@@ -116,6 +117,7 @@ function setupSound() {
   function update(state) {
     if (!wall && document.hidden) return;
     try {
+      if (wall) audio.mix?.(state.alive, state.phase==='battle' ? state.broadcast?.focus : null, state.tick);
       audio.syncFlurries(state.cues,state.selfId??me);
       events?.update(state,wall,me);
     } catch { mute(); }
@@ -160,6 +162,7 @@ function setupSound() {
 }
 
 const sound = setupSound();
+const studio = wall ? globalThis.createBroadcast?.(canvas) : null;
 
 function status(text, online = false) {
   label('connection', text);
@@ -438,6 +441,12 @@ if (wall) {
       else input.blur();
     });
   }
+  $('cheer').onclick = () => {
+    if (!frame?.watching || ws.readyState!==WebSocket.OPEN) return;
+    ws.send(JSON.stringify({type:'cheer',target:frame.watching}));
+    cheerReady=frame.tick+5000/rules.tickMs;
+    $('cheer').disabled=true;
+  };
   $('target').addEventListener('change', () => {
     const target = Number($('target').value);
     if (target && frame?.targets.includes(target) && ws.readyState === WebSocket.OPEN) {
@@ -1478,7 +1487,7 @@ function draw() {
   const nearest = wall ? 0 : Math.min(rules.sight, ...frame.players
     .filter(p => p.id !== focusId && p.hp)
     .map(p => Math.hypot(world.get(p.id).x - focus.x, world.get(p.id).y - focus.y)));
-  const top = wall && w > 600 ? 40 : 58;
+  const top = studio?.duel ? 96 : wall && w > 600 ? 40 : 58;
   const living = frame.players.filter(p=>p.hp);
   const hideDetails = frame.alive > detailLimit;
   const dense = frame.phase==='battle' && (hideDetails || (!wall && living.length>6));
@@ -1502,6 +1511,16 @@ function draw() {
   let oy = h / 2 - (focus?.y ?? rules.height / 2) * scale + (wall ? 10 : 0);
   if (wall && dense && w>100 && h>top+100)
     ({scale,ox,oy}=crowdCamera(living,world,w,h,top));
+  if (wall && studio && !hideDetails && frame.phase==='battle' && living.length && w>300 && h>top+180)
+    ({scale,ox,oy}=studio.camera(living,world,frame.hazards,w,h,top,now));
+  if (wall && frame.result && studio?.lastLens) {
+    const lens=studio.lastLens;
+    scale=lens.scale;
+    ox=w/2-lens.x*scale;
+    oy=(h+top-46)/2-lens.y*scale;
+    const winner=world.get(frame.result.winner);
+    if (winner) canvas.style.transformOrigin=(ox+winner.x*scale)+'px '+(oy+winner.y*scale)+'px';
+  }
   ctx.clearRect(0,0,w,h);
   ctx.save();
   ctx.beginPath();
@@ -1529,14 +1548,15 @@ function draw() {
   const compactFinal = wall && frame.phase==='battle' && !hideDetails &&
     living.some((p,i)=>living.some((q,j)=>i<j &&
       Math.abs(p.x-q.x)*scale<130 && Math.abs(p.y-q.y)*scale<128));
-  const r = dense || compactFinal || crowded ? spriteSize/2 : wall ? Math.min(20,Math.max(16,scale * 23)) : Math.min(18,Math.max(16,scale * 18));
+  const r = wall && studio?.duel ? Math.max(16,Math.min(32,scale*20)) :
+    dense || compactFinal || crowded ? spriteSize/2 : wall ? Math.min(20,Math.max(16,scale * 23)) : Math.min(18,Math.max(16,scale * 18));
   // Keep the camera on the caster, but hide the body, shadow and labels until landing.
   const visible = p => plumBlinks.get(p.id)?.kind !== 'HU3';
   const players = frame.players.filter(visible);
   if (!wall) players.sort((a,b) =>
     Number(b.id === focusId) - Number(a.id === focusId));
   const focusColor = frame.watching ? '#75d6ff' : '#ffdf47';
-  const markers = dense || compactFinal ? crowdMarkers(players,positions,focusId,w,h,top,focusColor,hideDetails) : null;
+  const markers = dense || (compactFinal && !studio?.duel) ? crowdMarkers(players,positions,focusId,w,h,top,focusColor,hideDetails) : null;
   const tick = frame.tick + (now-tickArrived)/rules.tickMs;
   lighting.ground(ctx,players.filter(p=>p.hp && (!markers || markers.has(p.id))),markers || positions,r);
   drawPlumBlinks(tick,ox,oy,scale,crowded,false);
@@ -1703,7 +1723,12 @@ function draw() {
       ctx.stroke();
       ctx.restore();
     }
+    if (wall && p.hp) studio?.mark(ctx,p,x,y,r);
     const head = y-r-effectGap(p);
+    if (studio?.duel) {
+      studio.identify(ctx,p,x,head);
+      continue;
+    }
     if (hideDetails) {
       if (!wall && p.id===focusId) focusArrow(x,head,focusColor);
       continue;
@@ -1804,7 +1829,7 @@ function draw() {
   const moving = frame.players.some(p => world.get(p.id).x !== p.x || world.get(p.id).y !== p.y);
   const effects = (inkSlashes.size || plumBlinks.size || frame.hazards.length || frame.cues?.length || frame.walls?.length) &&
     now-tickArrived < (frame.phase==='finished' ? 2000 : 150);
-  if ((moving || posing || feedback.active || dust.length || swingWarning || effects || plumActive || forceCombos.size || slashes.length || impacts.size || shake || lighting.lights.length) && !animation) {
+  if ((studio?.tracking || moving || posing || feedback.active || dust.length || swingWarning || effects || plumActive || forceCombos.size || slashes.length || impacts.size || shake || lighting.lights.length) && !animation) {
     animation = requestAnimationFrame(() => {
       animation = 0;
       draw();
@@ -1978,7 +2003,7 @@ function showWall(state) {
   $('start').hidden = !roomKey || !waiting;
   $('start').disabled = !roomKey || !waiting || state.count < state.required;
   label('start', state.count < state.required ? state.required + '명 모이면 시작 가능' : '게임 시작');
-  label('spectators', state.acceptingNext ? '다음 경기 접수 중' : '관전 ' + state.spectators + '명');
+  label('spectators', state.acceptingNext ? '다음 경기 접수 중' : '관전 ' + (state.spectators ?? 0) + '명');
   $('link').hidden = !!state.standby;
   const action = state.acceptingNext ? '다음 경기 참가' : state.standby ? '개설 대기' : !state.canJoin ? '관전하기' : '참가하기';
   label('join', state.standby ? '경기 개설 대기 중' : ($('link').href.startsWith('https:') ? 'QR로 ' : '이 PC에서 ') + action);
@@ -2001,6 +2026,10 @@ function showRecord(state) {
   }
   $('watch').hidden = Boolean(state.result);
   if (state.result) return;
+  $('cheer').hidden = !state.watching || state.phase!=='battle';
+  const wait=Math.ceil((cheerReady-state.tick)*rules.tickMs/1000);
+  $('cheer').disabled=wait>0;
+  label('cheer',wait>0?'응원 '+wait+'초':'♥ 응원');
   const list = $('target');
   const ids = state.targets.join(',');
   if (list.dataset.ids !== ids) {
@@ -2114,6 +2143,7 @@ function update(state) {
   $('lobby').hidden = !lobby;
   if (wall) {
     showWall(state);
+    studio?.update(state,previous,rules);
     document.querySelector('.wall').classList.toggle('packed',state.phase==='battle' && state.alive>detailLimit);
     document.querySelector('.log').hidden = lobby || zoning;
   } else {
@@ -2179,6 +2209,7 @@ function update(state) {
     }
   }
   draw();
+  if (wall) studio?.record(state);
 }
 
 // Keep only the information displayed on this phone, independent of the new
@@ -2237,6 +2268,8 @@ function connect() {
       roomKey = msg.key;
       resetEffects();
       sound?.welcome();
+      studio?.reset();
+      cheerReady=0;
       frame = null;
       me = msg.id;
       attempt = 0;
@@ -2291,6 +2324,9 @@ function connect() {
       if (msg.type === 'cardAck') choosing = false;
       if (msg.status === 'applied') sound?.play(msg.type === 'cardAck' ? 'card' : 'confirm');
       else if (msg.status !== 'duplicate') sound?.play('error');
+    } else if (msg.type === 'cheerAck') {
+      if (!msg.accepted) cheerReady=0;
+      sound?.play(msg.accepted?'confirm':'error');
     } else if (msg.type === 'watchAck') {
       if (msg.accepted) sound?.reset();
       sound?.play(msg.accepted ? 'watch' : 'error');
@@ -2317,6 +2353,7 @@ function connect() {
   socket.onclose = event => {
     if (socket !== ws) return;
     if (stopped) return;
+    studio?.disconnect();
     if (!wall && event.code === 4007) return location.reload();
     resetEffects();
     if (stopped || event.code === 4003 || event.code === 4004) sound?.reset();

@@ -9,12 +9,15 @@
   <script defer src="/sfx.js"></script>
   <script defer src="/sfx-events.js"></script>
   <script defer src="/feedback.js"></script>
+  <link rel="stylesheet" href="/broadcast.css">
+  <script defer src="/broadcast.js"></script>
   <script defer src="/app.js"></script>
 </head>
 <body>
   <main class="wall">
     <header>
-      <div><small>공용 전장</small><h1>천하제일 현자대전</h1></div>
+      <div class="brand"><small id="onAir">공용 전장</small><h1>천하제일 현자대전</h1></div>
+      <div id="stage" hidden></div>
       <div id="roomCodePanel" hidden>방 번호 <strong id="roomCode"></strong></div>
       <div class="row">
         <b id="count"></b><span id="connection">연결 중</span>
@@ -37,8 +40,11 @@
       </div>
       <canvas id="map"></canvas>
       <div class="row overlay"><span id="tick"></span><span class="legend">공격　<span>수비</span>　<em>회피</em></span></div>
+      <div id="duel" hidden><div></div><b>VS</b><div></div></div>
+      <div id="headline" hidden role="status"></div>
       <div id="outcome" hidden role="status">
-        <small>경기 종료</small>
+        <small id="verdict">경기 종료</small>
+        <b id="prologue" hidden>오랜 망설임 끝에 현자는 말했다.</b>
         <strong id="winner"></strong>
         <span id="quote" hidden></span>
         <span id="reason"></span>
@@ -46,10 +52,26 @@
           <div id="topKills"><b>최다 킬</b><span id="killer"></span><strong id="kills"></strong></div>
           <div id="topDamage"><b>최다 딜</b><span id="dealer"></span><strong id="damage"></strong></div>
         </div>
+        <div id="honours">
+          <div id="highlight" hidden></div>
+          <div id="journey" hidden><span></span><canvas id="chart" width="800" height="72" aria-label="우승자 체력 변화"></canvas></div>
+          <div class="row">
+            <button id="recapPlay" hidden>▶ 마지막 순간 다시보기</button>
+            <button id="historyOpen" hidden>처치 기록</button>
+          </div>
+          <dialog id="history"><h2>우승자 처치 기록</h2><ol></ol><form method="dialog"><button>닫기</button></form></dialog>
+        </div>
       </div>
+      <div id="review" hidden><canvas id="replay"></canvas><button id="stopReplay">REPLAY　× 0.5　닫기</button></div>
       <strong id="notice">서버에 연결하는 중</strong>
     </section>
     <aside>
+      <section id="desk" hidden>
+        <div class="ladder"><h2 id="ladderTitle"></h2><ol id="standings"></ol></div>
+        <div class="schools"><h2 id="schoolTitle">문파별 생존</h2><div id="schoolCounts"></div></div>
+        <div id="feed"><h2>주요 전투</h2><div id="stories"></div></div>
+        <div id="support" hidden></div>
+      </section>
       <div id="invite">
         <img id="qr" alt="전장 참가 QR 코드" hidden>
         <h2 id="join">QR로 참가</h2>

@@ -34,9 +34,9 @@ function resolveDamage(hit, alive, cues) {
   return hit[3] === 'rock' ? hit[2] : guardedDamage(target, hit[2]);
 }
 
-function applyDamage(source, target, amount, killers) {
+function applyDamage(source, target, amount, killers, skill) {
   target.hp -= amount;
-  if (!target.hp && source && source !== target) killers.push(source);
+  if (!target.hp && source && source !== target) killers.push({source,target,skill});
   // Health damage wins over a shield block in the same tick, even if healed later.
   if (amount > 0) target.impact = (target.impact & 12) | 2;
 }
@@ -48,6 +48,7 @@ export class Match {
   images = [];
   hits = [];
   tickHits = [];
+  credits = [];
   tick = 0;
   event = 0;
   result = null;
@@ -145,6 +146,7 @@ export class Match {
     if (!this.tick && this.players.some(p=>!p.augment)) this.assignSects();
     this.tick++;
     this.tickHits.length = 0;
+    this.credits.length = 0;
     // Two 50 ms ticks per broadcast. Low pair = current, high pair = previous.
     for (const p of this.players) {
       p.impact = (p.impact & 3) << 2;
@@ -230,7 +232,7 @@ export class Match {
       const [source, target, amount, kind,,,raw] = attack;
       if (!target.hp) continue;
       const damage = Math.min(target.hp,amount);
-      applyDamage(source, target, damage, killers);
+      applyDamage(source, target, damage, killers, attack.signal);
       landed(source,target,damage,attack.signal);
       if (attack.signal === 'S04' && damage > 0) target.mountainBreaks |= 1;
       fx.record(target,source,damage,raw);
@@ -247,7 +249,7 @@ export class Match {
       const [source,target,amount]=extra;
       if(!target.hp)continue;
       const loss = Math.min(resolveDamage([source,target,amount,undefined,undefined,'collision'],alive,this.cues),target.hp);
-      applyDamage(source, target, loss, killers);
+      applyDamage(source, target, loss, killers, extra.signal);
       landed(source,target,loss,extra.signal);
       source.dealt+=loss;target.received+=loss;
       const hit={id:++this.event,tick:this.tick,from:p.id,to:target.id,damage:loss,hp:target.hp};
@@ -255,11 +257,14 @@ export class Match {
     }
     // Credit each lethal hit only after simultaneous attacks and counter collisions.
     // A mutual elimination still counts as two kills, but never revives a fighter.
-    for (const killer of killers) {
+    for (const {source:killer,target,skill} of killers) {
       killer.kills++;
+      const credit={id:killer.id,target:target.id,skill,total:killer.kills,from:killer.hp,to:killer.hp};
+      this.credits.push(credit);
       if (!killer.hp) continue;
       const restored = Math.min(killer.maxHp - killer.hp, Math.floor(killer.maxHp / 2));
       killer.hp += restored;
+      credit.to=killer.hp;
       if (restored) note(killer,'heal',killer,restored);
     }
     for(const p of this.players)finishFeedback(p);
