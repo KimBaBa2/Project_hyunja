@@ -206,7 +206,20 @@ aside { display:flex; flex-direction:column; justify-content:space-between; gap:
 #summary { margin-top:8px; font-size:clamp(24px,2vw,34px); letter-spacing:-.04em }
 #note { margin:8px 0 14px; color:var(--dim); word-break:keep-all; font-size:14px }
 #next { padding:14px 22px; background:var(--sea); border:0; color:#0b192d; width:100%; font-size:17px }
-.records { min-width:0 }
+.records { min-width:0; position:relative }
+#inspection {
+  position:absolute; bottom:0; left:0; right:0; z-index:2;
+  padding:8px 12px 12px; border:1px solid var(--amber); border-radius:16px;
+  background:#101f36; box-shadow:0 -6px 20px #07132766; max-height:45dvh; overflow:auto;
+}
+#inspectName { color:var(--amber); font-size:15px; overflow-wrap:anywhere }
+#inspection button { --accent:var(--amber); padding:4px; min-height:38px; font-size:14px; border-radius:9px }
+#inspection #inspectClose { width:40px; flex:none; font-size:21px; line-height:1 }
+#inspectCards { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:5px; margin-top:6px }
+#inspectCards [aria-pressed=true] { color:#101f36; background:var(--amber) }
+#inspectEffect { margin-top:8px; font-size:13px; white-space:pre-line; word-break:keep-all }
+.phone .arena:has(canvas.inspectable) :is(.overlay,#hit) { pointer-events:none }
+canvas.inspectable { touch-action:manipulation; cursor:pointer }
 #returnLobby { width:100%; margin-top:12px; background:var(--sea); color:#0b192d; font-size:17px; padding:12px }
 .phone.recap { grid-template-rows:auto minmax(300px,1fr) auto }
 @media (orientation:landscape) and (max-height:510px) {

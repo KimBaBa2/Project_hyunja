@@ -201,6 +201,12 @@ test('four phones, observer reconnect, target loss, result and a clean local-onl
     peer.ws.send(JSON.stringify(watch(target)));
     return (await reply).accepted;
   };
+  const inspect = async (peer,target) => {
+    const reply = peer.until(m=>m.type==='inspection' && m.seq===1);
+    peer.ws.send(JSON.stringify({type:'inspect',target,seq:1}));
+    return (await reply).cards;
+  };
+  assert.equal(await inspect(a,2),null);
   assert.equal(await request(a,2),false);
   function eliminate(index) {
     const attacker = match.players[2];
@@ -212,6 +218,7 @@ test('four phones, observer reconnect, target loss, result and a clean local-onl
   const view=await a.until(m=>m.record?.rank===4);
   assert.deepEqual(view.targets,[2,3,4]);
   assert.ok(view.players.some(p=>p.id===view.watching && p.hp));
+  assert.equal((await inspect(a,view.watching)).length,6);
   assert.equal(await request(a,2),true);
   assert.equal((await a.send(choose('evade'))).status,'out');
   assert.equal(match.players[1].mode,'attack');
@@ -224,6 +231,7 @@ test('four phones, observer reconnect, target loss, result and a clean local-onl
   assert.equal((await late.ready).id,0);
   const initial = await late.until(m=>m.type==='state');
   assert.ok(initial.players.some(p=>p.id===initial.watching && p.hp));
+  assert.equal((await inspect(late,initial.watching)).length,6);
   assert.equal(await request(late,2),true);
   assert.equal((await late.send(choose('guard'))).status,'invalid');
   assert.equal(await late.profile('지각'), 'closed');
@@ -255,6 +263,7 @@ test('four phones, observer reconnect, target loss, result and a clean local-onl
   assert.equal(end[3].kills,3); // Two early eliminations and the simultaneous final blow.
   assert.equal(end[1].record.rank,4);
   assert.equal(end[1].watching,0);
+  assert.equal(await inspect(back,3),null);
   assert.equal(await request(back,3),false);
   assert.equal((await back.send({type:'next',key})).status,'invalid');
   assert.equal(game.url,old);
