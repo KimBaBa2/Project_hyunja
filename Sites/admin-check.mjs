@@ -275,10 +275,18 @@ async function concurrentHosts(browser,site,game) {
   await projected.locator('#roomCode').waitFor({state:'visible'});
   assert.equal(await projected.locator('#roomCode').textContent(),rooms[1].number);
   assert.ok(await host.isHidden('#roster'));
+  // The host button sits over the wall iframe. Its header needs room at tablet width too.
+  for (const [width,height] of [[768,1024],[1280,844]]) {
+    await host.setViewportSize({width,height});
+    const manage=await host.locator('#manage').boundingBox();
+    const actions=await projected.locator('header .row').boundingBox();
+    assert.ok(actions.x+actions.width<=manage.x, '공용 전장과 관리 버튼 겹침');
+    assert.ok(await projected.locator('body').evaluate(el=>el.scrollWidth<=innerWidth));
+  }
   await host.waitForFunction(()=>document.querySelector('#phase').textContent==='무공 선택');
   const wall=rooms[1].wall;
   await wall.waitForSelector('#lobby',{state:'hidden'});
-  assert.match(await wall.textContent('#tick'),/\/6회/);
+  assert.match(await wall.textContent('#tick'),/^선택 완료 0\/1명 · \d+초$/);
   assert.equal(await wall.textContent('#roomCode'),rooms[1].number);
   await wall.reload();
   await wall.waitForSelector('#roomCode:visible');
