@@ -46,6 +46,7 @@ const pages = new Map([
   ['/Hair_run_dang_1_1.png', ['Hair_run_dang_1_1.png', 'image/png']],
   ['/Hair_run_dang_2_1.png', ['Hair_run_dang_2_1.png', 'image/png']],
   ['/Hair_run_dang_3_3.png', ['Hair_run_dang_3_3.png', 'image/png']],
+  ['/SkillPoisonStack.png', ['SkillPoisonStack.png', 'image/png']],
   ['/characters.png', ['characters.png', 'image/png']],
   ['/sage.png', ['sage.png', 'image/png']],
   ['/foot-dust.png', ['foot-dust.png', 'image/png']],
@@ -479,7 +480,8 @@ async function createArena({display, origin, openTunnel, portal, adminCode, stan
   function sendView(ws, state, view) {
     if (ws.readyState !== WebSocket.OPEN) return;
     view ??= room.view(state,ws.member);
-    const {tick, alive, players, hits, swings, cues, walls, images, feedback, gauge, targetNames, ...rest} = view;
+    const {tick, alive, players, hits, swings, cues, walls, images, feedback, gauge:meter, targetNames, ...rest} = view;
+    let gauge = meter;
     if (room.started && !ws.named) {
       ws.named = true;
       send(ws, {type:'names', names:Object.fromEntries(state.players.map(p => [p.id, p.nickname]))});
@@ -497,7 +499,14 @@ async function createArena({display, origin, openTunnel, portal, adminCode, stan
       stealthReady:player?.stealthReady, modeReady:player?.hp && !state.result ? player.modeReady : 0};
     // A skipped broadcast leaves the owner's activations queued until the next writable frame.
     const skillCasts = player?.hp && !state.result ? player.skillCasts?.splice(0,255) : undefined;
-    ws.send(globalThis.battleFrame.encodeFrame({tick, alive, players, hits, swings, cues, walls, images, feedback, gauge, skillCasts}, self, RULES));
+    const withPoison = ws.protocol === globalThis.battleFrame.protocol;
+    if (withPoison && player?.augment === 'tang' && gauge) {
+      // Keep spray bonuses and card flags, omit the obsolete personal poison meter.
+      const power = gauge.power & 24;
+      gauge = power || gauge.flags ? {power,flags:gauge.flags,timer:0,target:0} : undefined;
+    }
+    ws.send(globalThis.battleFrame.encodeFrame({tick, alive, players, hits, swings, cues, walls, images,
+      feedback:withPoison ? feedback?.filter(e=>e.kind!=='stack') : feedback, gauge, skillCasts}, self, RULES, withPoison));
   }
 
   function broadcast() {

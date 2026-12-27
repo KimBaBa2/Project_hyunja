@@ -3,7 +3,6 @@
 // The canvas and the combat strip consume the same confirmed events. Never
 // infer a contact from a button, a telegraph, a swing or a missing player.
 globalThis.createBattleFeedback = function createBattleFeedback(ctx,wall) {
-  const poisonThreshold=5;
   const fire='#ffac82',gold='#ffda80',mint='#67f3c0',ice='#99dfff',ink='#09182d';
   const colors={hwasan:fire,shaolin:gold,tang:mint};
   const damage=new Set(['hit','H01','H03','H04','H09','H10','H13','H14','HU1','HU2','HU3',
@@ -16,7 +15,7 @@ globalThis.createBattleFeedback = function createBattleFeedback(ctx,wall) {
     S07:'금강불괴',S09:'고정',S11:'벽 충돌',S13:'사자후',S14:'돌파',S15:'금강보',SU1:'연권',SU3:'장벽 형성',
     T04:'오독 폭발',T05:'잔독 폭발',T06:'전이',T07:'독무호신',T08:'반혼향',T09:'독막',T13:'연막',
     T14:'무효',T15:'봉독',TU3:'만천화우',hit:'명중',kill:'처치',guard:'흡수',mark:'표식',charge:'축적',
-    stack:'중독',poison:'독 폭발',counter:'반격',evade:'무효'
+    poison:'독 폭발',counter:'반격',evade:'무효'
   };
   const strong=new Set(['H04','H09','HU1','HU2','HU3','SU1','TU3']);
   const popups=[],active=[],origins=new Map();
@@ -54,6 +53,7 @@ globalThis.createBattleFeedback = function createBattleFeedback(ctx,wall) {
        state.guardReady===prev.guardReady&&state.guardReady<=state.tick)announce('수비 준비',ice,now,1);
     for(const e of events) {
       const {owner,target,kind,value}=e;
+      if(kind==='stack')continue; // The persistent crest replaces legacy stack cues.
       if(!target&&kind==='H14')continue; // Ignore legacy range rings.
       if(!target&&kind==='hit'){
         if(owner===focus)victims=Math.max(victims,value);
@@ -86,10 +86,6 @@ globalThis.createBattleFeedback = function createBattleFeedback(ctx,wall) {
         else if(kind==='charge')announce('차력 '+value+'/3',fire,now,2);
         else if(kind==='T09')announce('독막 −'+value+'%',mint,now,2);
         else if(kind==='counter')announce('반격 · '+value+'명',gold,now,3);
-        else if(kind==='stack'){
-          if(!(state.gauge?.power&7))announce('독 '+value+'겹',mint,now,1);
-          else if(value===poisonThreshold-1)announce('폭발 임박',gold,now,1);
-        }
         else if(labels[kind]&&kind!=='H14')announce(labels[kind],color,now,2);
       }
       if(kind!=='S03'&&kind!=='counter')active.push({...e,color,start});
@@ -193,7 +189,7 @@ globalThis.createBattleFeedback = function createBattleFeedback(ctx,wall) {
       }else if(kind==='kill'){
         ring(x,y,r*(.6+t*1.3),gold,2);
         if(owner===focus?.id)text('처치',x,y-14*t,gold,14);
-      }else if(kind==='stack'||kind==='mark'){
+      }else if(kind==='mark'){
         if(!dense||owner===focus?.id)ring(x,y,r*(.9+.5*t),color,2);
       }else if(kind==='T06'||kind==='T08'||kind==='S01'||kind==='S02'){
         if(to)line(kind==='T08'&&from?from:fixed,to,color,2.5);
@@ -257,25 +253,16 @@ globalThis.createBattleFeedback = function createBattleFeedback(ctx,wall) {
         if(flags&7)parts.push('연속 '+(flags&7));
         if(timer)parts.unshift('파산 표식');
       }else{
-        if(power&7)parts.push('독 '+(power&7)+'/'+poisonThreshold);
         if(power&8)parts.push(cards.includes('T01')?'속사':'확산');
         if(power&16)parts.push(cards.includes('T07')?'고속 살포':cards.includes('T08')?'반혼향':'독막');
         if(flags&16)parts.push('유지');
         if(flags&8)parts.push('추적');
         if(flags&7)parts.push('경신 '+(flags&7));
       }
-      if(enemy&&timer){
-        const time=me.augment==='tang'?(cards.includes('T10')?44:30):me.augment==='shaolin'?60:20;
+      if(enemy&&timer&&me.augment!=='tang'){
+        const time=me.augment==='shaolin'?60:20;
         ring(enemy.x,enemy.y,r+4,ink,3);
         ring(enemy.x,enemy.y,r+4,tint,2,Math.min(1,timer/time));
-        if(me.augment==='tang'){
-          const max=poisonThreshold;
-          for(let i=0;i<max;i++){
-            const x=enemy.x+(i-(max-1)/2)*6;
-            ctx.fillStyle=ink;ctx.fillRect(x-3,enemy.y+r+1,6,6);
-            ctx.fillStyle=i<(power&7)?((power&7)===max-1?gold:mint):'#4a6079';ctx.fillRect(x-2,enemy.y+r+2,4,4);
-          }
-        }
       }
     }
     const lines=[];

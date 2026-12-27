@@ -177,3 +177,16 @@ test('kill rewards report only the actual health restored in the lethal tick',()
   assert.equal(p.hp,p.maxHp);
   assert.deepEqual(p.recentFeedback.filter(e=>e.kind==='heal').map(e=>[e.tick,e.value]),[[14,17]]);
 });
+
+test('a T05 detonation shows the full crest for six ticks before returning to one',()=>{
+  const {m,p,q}=duel('T02 T05 T07 T12 T13 TU1');
+  p.poison.set(q,{count:4,until:30});
+  const stage=()=>nearby(m.snapshot(),q).players.find(v=>v.id===q.id).poisonStage;
+  advance(m,1);
+  assert.equal(p.poison.get(q).count,1);
+  assert.equal(stage(),5);
+  advance(m,6);
+  assert.equal(stage(),5);
+  advance(m,7);
+  assert.equal(stage(),1);
+});

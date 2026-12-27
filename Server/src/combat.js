@@ -208,6 +208,7 @@ export function resolveAttack(p,alive,tick,attacks,pushes) {
       const count = (p.poison.get(q)?.count || 0)+1;
       if (count>=fx.poisonThreshold) {
         attacks.push([p,q,fan.damage]);
+        fx.showPoisonBurst(q,tick);
         p.poison.delete(q);
       } else {
         p.poison.set(q,{count,until:tick+expiry});

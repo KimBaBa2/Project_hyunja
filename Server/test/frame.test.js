@@ -748,3 +748,25 @@ test('S04 visible target bitmap preserves mark and break ticks independently',()
   const read=p=>[p.id,p.mountainMark,p.mountainBreaks];
   assert.deepEqual(copy.players.map(read),players.map(read));
 });
+
+test('poison crest shares X without adding bytes for 150 players, including legacy clients',()=>{
+  const players=Array.from({length:150},(_,i)=>({
+    id:i+1,x:i===149?8191:i*9,y:900-i,mode:'guard',hp:300,poisonStage:i%6
+  }));
+  const pack=enabled=>encodeFrame({tick:12,alive:150,players,hits:[],swings:[]},players[0],RULES,enabled);
+  for(const enabled of [true,false]){
+    const data=pack(enabled);
+    assert.equal(data.byteLength,19+150*16);
+    const view=decodeFrame(data,RULES,{},{}).players;
+    players.forEach((p,i)=>{
+      assert.equal(view[i].x,p.x);
+      assert.equal(view[i].y,p.y);
+      assert.equal(view[i].poisonStage??0,enabled?p.poisonStage:0);
+      if(!enabled)assert.equal(new DataView(data).getUint16(19+i*16+2),p.x);
+    });
+  }
+  players[0].poisonStage=6;
+  assert.throws(()=>pack(true),RangeError);
+  Object.assign(players[0],{x:8192,poisonStage:0});
+  assert.throws(()=>pack(true),RangeError);
+});
