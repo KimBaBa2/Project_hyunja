@@ -391,6 +391,7 @@ export class Match {
     }
     const players = this.players.map(p => ({
       id:p.id, nickname:p.nickname, x:Math.round(p.x), y:Math.round(p.y), hp:p.hp, impact:p.impact, mode:p.mode, augment:p.augment, hair:p.hair ?? 0, online:p.online, seq:p.seq,
+      ...(p.augment==='tang' && p.cards.includes('T04') && {fivePoisons:true}),
       ...(p.scent && !this.result && p.hp && p.mode==='attack' && p.scent.target===p.target &&
         p.target.hp && !fx.hidden(p.target) && p.poison.get(p.target)?.until>this.tick &&
         (p.scent.last===this.tick || this.tick-p.scent.start<18) && {

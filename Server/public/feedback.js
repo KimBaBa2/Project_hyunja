@@ -57,7 +57,7 @@ globalThis.createBattleFeedback = function createBattleFeedback(ctx,wall) {
         const at=cue||p;
         // Only the newer release has a radius in a double snapshot.
         const reach=age && p.actionMask===3 && cue ? (cue.kind==='T13' ? 64.8 : baseReach) : p.reach||baseReach;
-        winds.push({x:at.x,y:at.y,reach,start:now-age*tickMs});
+        winds.push({...(p.fivePoisons && {strong:true}),x:at.x,y:at.y,reach,start:now-age*tickMs});
       }
     }
     const previousTargets=new Set(events.filter(e=>e.tick<state.tick&&e.target&&damage.has(e.kind)).map(e=>e.target));

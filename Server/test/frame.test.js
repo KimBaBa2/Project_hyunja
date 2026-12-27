@@ -910,3 +910,24 @@ test('live ranking fits beside every optional tail and stays under 40 bytes',()=
     assert.equal(decodeFrame(pack(),RULES,{},{}).ranking,undefined);
   }
 });
+
+test('T04 palette follows the caster independently of poison received, without extra bytes',()=>{
+  const m=new Match();
+  const owner=Object.assign(m.join(),{augment:'tang',cards:['T04']});
+  const target=Object.assign(m.join(),{augment:'tang'});
+  const state=m.snapshot();
+  Object.assign(state.players[1],{poisonStage:5,poisonStrong:true,poisonAge:3});
+  for(const moving of [undefined,false,true]){
+    if(moving!==undefined) Object.assign(state.players[0],{scentTarget:target.id,scentAge:17,scentMoving:moving});
+    const legacy=encodeFrame(state,owner,RULES,true,true,true,false);
+    const bytes=encodeFrame(state,owner,RULES);
+    assert.equal(bytes.byteLength,legacy.byteLength);
+    const [caster,victim]=decodeFrame(bytes,RULES,{},{}).players;
+    assert.equal(caster.fivePoisons,true);
+    assert.equal(victim.fivePoisons,undefined);
+    assert.equal(victim.poisonStrong,true);
+    assert.equal(caster.scentMoving,moving);
+    const {fivePoisons,...rest}=caster;
+    assert.deepEqual(decodeFrame(legacy,RULES,{},{}).players,[rest,victim]);
+  }
+});
