@@ -207,6 +207,7 @@ for(const [base,mode,cards] of [
   owner.poison.set(a,{count:3,until:99});
   owner.poison.set(b,{count:2,until:99});
   for(let i=0;i<=8;i++){
+    if(i===6) owner.cards.push('T04');
     if(i===6) owner.poison.get(b).count=4;
     if(i===8) owner.mode='evade';
     battle.step();
@@ -245,11 +246,12 @@ try{
           const skill=Object.entries(skills).find(([,s])=>s.image===image);
           if(image===thrust)throw new Error("Overlapping base thrust during flurry");
           if(skill?.[0]==='afterimage' && ctx.getTransform().a>=0)throw new Error('Lost H15 facing');
-          if(skill?.[0]==='scent'){
+          if(skill?.[0]==='scent'||skill?.[0]==='strongScent'){
+            draws.push(['strong',skill[0]==='strongScent']);
             const index=y/h*skill[1].columns+x/w;
             draws.push([index>=90?'trail':'coil',index]);
-          } else if(skill?.[0]==='poison'){
-            draws.push(['poison'+draws.length,y/h*skill[1].columns+x/w]);
+          } else if(skill?.[0]==='poison'||skill?.[0]==='poisonStrong'){
+            draws.push([skill[0]+draws.length,y/h*skill[1].columns+x/w]);
           } else if(skill?.[0]==='blink'){
             draws.push(['blink'+draws.length,y/h*skill[1].columns+x/w]);
           } else if(skill?.[0]==='parry'||skill?.[0]==='qiGuardHit'){
@@ -270,10 +272,11 @@ try{
     };
     const screen = mobile?'phone':'wall';
     const scent=await show(8005);
+    assert.equal(scent.strong,false);
     assert.equal(scent.coil,41);
     assert.equal(scent.trail,100);
     await page.screenshot({path:dir+'/scent-'+screen+'.png'});
-    assert.equal((await show(8006)).coil,36);
+    assert.equal((await show(8006)).strong,true);
     assert.equal((await show(8006)).coil,36);
     const stopped=await show(8008);
     assert.ok(!('trail' in stopped || 'coil' in stopped));
@@ -552,6 +555,7 @@ try{
       const state={...windMatch.snapshot(),phase:'battle',spectators:0};
       const p=state.players[0];
       if(tick===12){
+        p.fivePoisons=true;
         for(const actor of state.players)Object.assign(actor,{spraying:true,actionMask:1});
         Object.assign(p,{actionMask:3,reach:86.4,width:36});
         state.feedback=[{owner:p.id,target:p.id,kind:'T13',tick:11,x:490,y:280,value:0}];
@@ -578,13 +582,14 @@ try{
       update(tail);
       const drawWind=()=>{
         const original=ctx.drawImage;
-        let draws=0;
+        let draws=0,strong=0;
         ctx.drawImage=function(image,...args){
+          if(image===skills.strongWind.image)strong++;
           if(image===skills.wind.image)draws++;
           return original.call(this,image,...args);
         };
         try{draw()}finally{ctx.drawImage=original;}
-        return draws;
+        return [draws,strong];
       };
       const during=drawWind();
       clock=1050;
@@ -605,11 +610,13 @@ try{
       return {during,last,expired,first:releases.slice(0,2)};
     },{states:[10,12,17].map(windState),mobile});
     await page.screenshot({path:dir+'/wind-'+screen+'.png'});
-    assert.deepEqual(result,{during:count+1,last:count,expired:0,first:[
-      {x:490,y:280,reach:64.8,start:550},{x:450,y:280,reach:86.4,start:600}
+    assert.deepEqual(result,{during:[count-1,2],last:[count-1,1],expired:[0,0],first:[
+      {x:490,y:280,reach:64.8,start:550,strong:true},{x:450,y:280,reach:86.4,start:600,strong:true}
     ]});
     await page.close();
   }
+  for(const name of ['PoisonWindStrong','SoulScentStrong'])
+    assert.deepEqual(await readFile('public/Skill'+name+'.png'),await readFile('../Assets/Resources/Skill'+name+'.png.bytes'));
   assert.deepEqual(await readFile('public/SkillSoulScent.png'),
     await readFile('../Assets/Resources/SkillSoulScent.png.bytes'));
   // The web sheets are lossless WebP. Read stored pixels through WebGL, because a 2D canvas

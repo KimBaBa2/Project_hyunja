@@ -957,6 +957,8 @@ const skills = {
   parry:skillSheet('Parry',96,96,6),
   fist:skillSheet('Fist',160,100,12),
   quickFist:skillSheet('QuickFist',168,144,5),
+  strongWind:{image:loadImage('SkillPoisonWindStrong.png'),width:192,height:192,columns:5},
+  strongScent:{image:loadImage('SkillSoulScentStrong.png'),width:192,height:192,columns:9},
   scent:{image:loadImage('SkillSoulScent.png'),width:192,height:192,columns:9},
   poisonStrong:{image:loadImage('SkillPoisonStackStrong.png'),width:128,height:128,columns:16},
   poison:{image:loadImage('SkillPoisonStack.png'),width:64,height:64,columns:16},
@@ -1041,14 +1043,14 @@ function drawScent(players, points, r, front) {
     if (length<1) continue;
     const angle=Math.atan2(dy,dx)*180/Math.PI;
     if (!front) {
-      skillFrame(skills.scent,90+4+frame.tick%10,a.x,a.y+r*.8,r*6,.5,.5,angle,1);
+      skillFrame(p.fivePoisons ? skills.strongScent : skills.scent,90+4+frame.tick%10,a.x,a.y+r*.8,r*6,.5,.5,angle,1);
       continue;
     }
     const elevation=Math.round(Math.atan2(-dy,.595*Math.abs(dx))*4/Math.PI);
     const rad=elevation*Math.PI/4;
     const vx=Math.cos(rad)*(dx<0?-1:1), vy=-Math.sin(rad)*.595;
     const width=length*48/(14*Math.hypot(vx,vy));
-    skillFrame(skills.scent,(2+elevation)*18+p.scentAge,a.x,a.y+r*.8,width,.5,.5,
+    skillFrame(p.fivePoisons ? skills.strongScent : skills.scent,(2+elevation)*18+p.scentAge,a.x,a.y+r*.8,width,.5,.5,
       angle-Math.atan2(vy,vx)*180/Math.PI,1,dx<0);
   }
 }
@@ -1833,7 +1835,7 @@ function draw() {
     const wind=feedback.winds[i];
     const age=now-wind.start;
     if (age>=500) { feedback.winds.splice(i,1); continue; }
-    skillFrame(skills.wind,Math.floor(age*.03),ox+wind.x*scale,oy+wind.y*scale,
+    skillFrame(wind.strong ? skills.strongWind : skills.wind,Math.floor(age*.03),ox+wind.x*scale,oy+wind.y*scale,
       wind.reach*scale*(44/14),.5,.5,0,windOpacity);
   }
   for (const p of frame.players) {

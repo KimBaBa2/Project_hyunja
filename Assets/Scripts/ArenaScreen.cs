@@ -34,7 +34,7 @@ namespace Hyunja
     [Serializable] internal class Fighter
     {
         public int scentTarget = 0, scentAge = 0;
-        public bool scentMoving = false;
+        public bool scentMoving = false, fivePoisons = false;
         public bool poisonStrong = false;
         public int poisonAge = 0, poisonStage = 0, mountainMark = 0, mountainBreaks = 0;
         public int id = 0, x = 0, y = 0, hp = 0, impact = 0, walkFrame = 0, hair = 0;
@@ -152,6 +152,7 @@ namespace Hyunja
         Welcome room;
         BattleState state;
         Texture2D qr, characters, attack, attackStrong, dustSheet, thrust, background;
+        Texture2D strongWind, strongScent;
         Texture2D skillFist, quickFist, hundredStep, scentSheet, poisonSheet, strongPoisonSheet, mountainMarkSheet, skillGold, skillMint, skillWall, poisonWind, skillFan, skillRain, skillInk, skillPlum, skillPlumBlink;
         Texture2D qiGuard, qiGuardHit;
         readonly HashSet<int> qiLabels = new();
@@ -181,7 +182,7 @@ namespace Hyunja
         const double FlashSeconds = .032, ReboundSeconds = .12, ImpactSeconds = .22;
         readonly Dictionary<int, Impact> impacts = new();
         readonly Dictionary<(int tick, int target), (int attacker, int damage)> contacts = new();
-        readonly List<(Vector2 center, float radius, double start)> winds = new();
+        readonly List<(Vector2 center, float radius, double start, bool strong)> winds = new();
         readonly List<(CombatFeedback cue, Accent accent, double start)> accents = new();
         readonly Dictionary<int, AttackMotion> motions = new();
         // Frame playback survives the short lunge and simultaneous hit recoil.
@@ -341,6 +342,8 @@ namespace Hyunja
             thrust = LoadSheet("Thrust.png");
             skillFist = LoadSheet("SkillFist.png");
             quickFist = LoadSheet("SkillQuickFist.png");
+            strongWind = LoadSheet("SkillPoisonWindStrong.png");
+            strongScent = LoadSheet("SkillSoulScentStrong.png");
             scentSheet = LoadSheet("SkillSoulScent.png");
             poisonSheet = LoadSheet("SkillPoisonStack.png");
             strongPoisonSheet = LoadSheet("SkillPoisonStackStrong.png");
@@ -391,6 +394,8 @@ namespace Hyunja
             if (thrust) Destroy(thrust);
             if (skillFist) Destroy(skillFist);
             if (quickFist) Destroy(quickFist);
+            if (strongWind) Destroy(strongWind);
+            if (strongScent) Destroy(strongScent);
             if (scentSheet) Destroy(scentSheet);
             if (poisonSheet) Destroy(poisonSheet);
             if (strongPoisonSheet) Destroy(strongPoisonSheet);
@@ -703,7 +708,7 @@ namespace Hyunja
                         if (age == 1 && p.actionMask == 3) radius = cue.kind == "T13" ? 64.8f : fan.reach;
                         break;
                     }
-                    winds.Add((at, radius, now - age * room.rules.tickMs * .001));
+                    winds.Add((at, radius, now - age * room.rules.tickMs * .001, p.fivePoisons));
                 }
             }
 
@@ -1085,7 +1090,7 @@ namespace Hyunja
                 float angle = Mathf.Atan2(delta.y, delta.x) * Mathf.Rad2Deg;
                 if (!front)
                 {
-                    SkillFrame(scentSheet, 9, 12, 94 + state.tick % 10, feet, radius * 6, .5f, .5f, angle, 1);
+                    SkillFrame(p.fivePoisons ? strongScent : scentSheet, 9, 12, 94 + state.tick % 10, feet, radius * 6, .5f, .5f, angle, 1);
                     continue;
                 }
                 // Undo the graph's floor projection before choosing a direction.
@@ -1093,7 +1098,7 @@ namespace Hyunja
                 float rad = elevation * Mathf.PI / 4;
                 var axis = new Vector2(Mathf.Cos(rad) * Mathf.Sign(delta.x), -.595f * Mathf.Sin(rad));
                 float width = delta.magnitude * 48 / (14 * axis.magnitude);
-                SkillFrame(scentSheet, 9, 12, (2 + elevation) * 18 + p.scentAge, feet, width,
+                SkillFrame(p.fivePoisons ? strongScent : scentSheet, 9, 12, (2 + elevation) * 18 + p.scentAge, feet, width,
                     .5f, .5f, angle - Mathf.Atan2(axis.y, axis.x) * Mathf.Rad2Deg, 1, delta.x < 0);
             }
         }
@@ -1674,7 +1679,7 @@ namespace Hyunja
             foreach (var wind in winds)
             {
                 int index = (int)((Time.unscaledTimeAsDouble - wind.start) * 30);
-                SkillFrame(poisonWind, 5, 3, index, ArenaPoint(wind.center.x, wind.center.y),
+                SkillFrame(wind.strong ? strongWind : poisonWind, 5, 3, index, ArenaPoint(wind.center.x, wind.center.y),
                     wind.radius * scale * (44f / 14f), .5f, .5f, 0, windOpacity);
             }
             foreach (var p in state.players)

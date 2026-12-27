@@ -6,6 +6,8 @@ const cutBase = 361;
 // T03 never aims a punch. Codes 393..408 (moving) and 409..424 (coil only)
 // identify one of at most 16 visible players. Only these poses use Y bits 11..15.
 const scentBase = cutBase + 32;
+// T04 uses 425 without pursuit, 426..457 with the same 32 pursuit poses.
+const fivePoisonsBase = scentBase + 32;
 const frameModes = ['attack', 'guard', 'evade'];
 
 // Source zero is reserved for environmental hits. Only those rows use
@@ -38,7 +40,7 @@ const frameFeedbackCodes = new Map(frameFeedbackKinds.map((kind,i) => [kind,i]))
 // Zero means the fighter has no cards and the page falls back to the sect defaults.
 const tenths = value => Math.round((value ?? 0) * 10);
 
-function encodeFrame({tick, alive, players, hits, swings, cues = [], walls = [], images = [], feedback = [], gauge, skillCasts = []}, self, rules, withPoison = true, withScent = withPoison, withStrong = withScent) {
+function encodeFrame({tick, alive, players, hits, swings, cues = [], walls = [], images = [], feedback = [], gauge, skillCasts = []}, self, rules, withPoison = true, withScent = withPoison, withStrong = withScent, withPalette = withStrong) {
   const stealthLeft = Math.max(0, (self.stealthReady ?? 0) - tick);
   // H07, H12, H14 and S07 follow a visible fighter. Reuse that row instead of retransmitting ID and position.
   let cueSize = 0;
@@ -119,6 +121,10 @@ function encodeFrame({tick, alive, players, hits, swings, cues = [], walls = [],
         aim = scentBase + index + (p.scentMoving ? 0 : 16);
         view.setUint16(at + 4, p.y | p.scentAge << 11);
       }
+    }
+    if (withPalette && p.fivePoisons) {
+      if (p.augment !== 'tang' || (aim && aim < scentBase)) throw new RangeError('Invalid T04 pose');
+      aim = fivePoisonsBase + (aim ? aim-scentBase+1 : 0);
     }
     view.setUint16(at + 10, aim | p.spraying << 9 | stun << 10);
     // The bits above reach and width carry the hidden flag and a shield of up to 31.
@@ -350,9 +356,15 @@ function decodeFrame(data, rules, info, names) {
       stunUntil:cue>>10 ? tick+(cue>>10) : 0, aim:(cue & 511)-1, spraying:Boolean(cue & 512), id, nickname:names[id], x:packedX & 8191, y:view.getUint16(at + 4),
       hp:packedHp & 8191, mode:frameModes[bits & 3], online:Boolean(bits & 4), hair:(bits >> 2 & 2) | (bits >> 7 & 1),
       walkFrame:bits >> 4 & 7, augment:rules.augments[(bits >> 8 & 15) - 1]?.id ?? ''};
-    const cut = (cue & 511) - cutBase;
-    if ((cue & 511) >= scentBase) {
-      const pose = (cue & 511)-scentBase;
+    let aimCode = cue & 511;
+    if (aimCode >= fivePoisonsBase) {
+      player.fivePoisons = true;
+      player.aim = -1;
+      aimCode = aimCode === fivePoisonsBase ? 0 : scentBase + aimCode-fivePoisonsBase-1;
+    }
+    const cut = aimCode - cutBase;
+    if (aimCode >= scentBase) {
+      const pose = aimCode-scentBase;
       player.aim = -1;
       player.scentTarget = view.getUint16(rows + (pose & 15)*playerBytes);
       player.scentMoving = pose < 16;
@@ -518,4 +530,4 @@ function decodeFrame(data, rules, info, names) {
     tick, alive:view.getUint8(4), players, hits, swings, cues, walls, images};
 }
 
-globalThis.battleFrame = {encodeFrame, decodeFrame, protocol:'arena-scent-v2'};
+globalThis.battleFrame = {encodeFrame, decodeFrame, protocol:'arena-scent-v3'};
