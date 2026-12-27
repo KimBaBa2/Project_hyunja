@@ -146,6 +146,8 @@ export class Match {
     // Two 50 ms ticks per broadcast. Low pair = current, high pair = previous.
     for (const p of this.players) {
       p.impact = (p.impact & 3) << 2;
+      // Retain eight ticks of distinct breaks across delayed broadcasts.
+      p.mountainBreaks = (p.mountainBreaks << 1) & 255;
       // Keep every blade through its 300 ms lifetime, including overlapping triple strikes.
       while (p.blades.length && this.tick - p.blades[0].tick >= 300/tickMs) p.blades.shift();
     }
@@ -220,6 +222,7 @@ export class Match {
       const damage = Math.min(target.hp,amount);
       applyDamage(source, target, damage, killers);
       landed(source,target,damage,attack.signal);
+      if (attack.signal === 'S04' && damage > 0) target.mountainBreaks |= 1;
       fx.record(target,source,damage,raw);
       if (source) source.dealt += damage;
       else target.environment += damage;
@@ -307,8 +310,18 @@ export class Match {
   }
 
   snapshot() {
+    // Aggregate before filtering the camera: a caster can be off screen.
+    const marked = new Map();
+    if (!this.result) for (const owner of this.players) {
+      if (!owner.hp || !owner.cards.includes('S04')) continue;
+      for (const [target, until] of owner.marks)
+        if (target.hp && until > this.tick)
+          marked.set(target, Math.max(marked.get(target) || 0, until - this.tick));
+    }
     const players = this.players.map(p => ({
       id:p.id, nickname:p.nickname, x:Math.round(p.x), y:Math.round(p.y), hp:p.hp, impact:p.impact, mode:p.mode, augment:p.augment, hair:p.hair ?? 0, online:p.online, seq:p.seq,
+      ...(marked.has(p) && {mountainMark:marked.get(p)}),
+      ...(p.mountainBreaks && {mountainBreaks:p.mountainBreaks}),
       ...(p.hp && !this.result && p.charged>this.tick && p.stored && {force:p.stored}),
       aim:p.punch ? (Math.round(Math.atan2(p.punch.y,p.punch.x)*180/Math.PI)+360)%360 : -1,
       ...(p.cards.length?{reach:p.augment==='shaolin'?(p.punch?36*fx.length(p):p.punchSize?.r||108):

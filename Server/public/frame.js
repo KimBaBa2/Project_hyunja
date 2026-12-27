@@ -8,6 +8,9 @@ const hazardKinds = [null,'rock','sword','club'];
 
 // A single swing can produce many hits. Recent hit count needs two bytes even
 // in a 16-player room. Each fighter may have both a previous blade and a new warning.
+// Hit count is bounded by 2 * capacity. Its high bit announces a player
+// bitmap. Each selected row has remaining ticks and an optional break mask.
+const mountainFlag = 0x8000;
 const headerBytes = 19, playerBytes = 16, hitBytes = 13, swingBytes = 13, cueBytes = 12, spotBytes = 4;
 const cueKinds = ['HU1','HU2','HU3','SU1','SU2','SU3','TU1','TU2','TU3','SU1Finish','TU3Burst'];
 const feedbackBytes = 9, gaugeBytes = 4;
@@ -40,7 +43,13 @@ function encodeFrame({tick, alive, players, hits, swings, cues = [], walls = [],
   // Keep the kills and stealth bytes before the optional feedback extension.
   const extension = feedback.length * feedbackBytes + (gauge ? gaugeBytes : 0);
   const personalBytes = stealthLeft || extension ? 2 : self.kills ? 1 : 0;
-  const view = new DataView(new ArrayBuffer(headerBytes + players.length * playerBytes +
+  if (hits.length >= mountainFlag || players.length > 255) throw new RangeError('Phone frame count overflow');
+  let mountainRows = 0;
+  for (const p of players) {
+    if (p.mountainMark || p.mountainBreaks) mountainRows += p.mountainBreaks ? 2 : 1;
+  }
+  const mountainBytes = mountainRows ? Math.ceil(players.length / 8) + mountainRows : 0;
+  const view = new DataView(new ArrayBuffer(headerBytes + mountainBytes + players.length * playerBytes +
     hits.length * hitBytes + swings.length * swingBytes + cueSize +
     (walls.length + images.length) * spotBytes + imageCountBytes + castBytes + personalBytes + extension));
   view.setUint32(0, tick);
@@ -48,7 +57,7 @@ function encodeFrame({tick, alive, players, hits, swings, cues = [], walls = [],
   view.setUint16(5, self.id);
   view.setUint32(7, self.seq);
   view.setUint8(11, players.length);
-  view.setUint16(12, hits.length);
+  view.setUint16(12, hits.length | (mountainRows ? mountainFlag : 0));
   view.setUint16(14, swings.length | (castBytes ? 0x8000 : 0));
   view.setUint8(16, cues.length);
   view.setUint8(17, walls.length);
@@ -72,6 +81,17 @@ function encodeFrame({tick, alive, players, hits, swings, cues = [], walls = [],
     view.setUint16(at + 12, tenths(p.reach) | (p.hidden ? 1 : 0) << 11 | (p.impact & 15) << 12);
     view.setUint16(at + 14, tenths(p.width) | (p.shield ?? 0) << 11);
     at += playerBytes;
+  }
+  if (mountainRows) {
+    const bitmap = at;
+    at += Math.ceil(players.length / 8);
+    for (const [i,p] of players.entries()) {
+      if (!p.mountainMark && !p.mountainBreaks) continue;
+      const byte = bitmap + (i >> 3);
+      view.setUint8(byte, view.getUint8(byte) | 1 << (i & 7));
+      view.setUint8(at++, (p.mountainMark || 0) | (p.mountainBreaks ? 128 : 0));
+      if (p.mountainBreaks) view.setUint8(at++, p.mountainBreaks);
+    }
   }
   for (const h of hits) {
     view.setUint32(at, h.id);
@@ -243,7 +263,18 @@ function decodeFrame(data, rules, info, names) {
       shield:width >> 11, hidden:Boolean(reach & 2048)});
     players.push(player);
   }
-  for (let i = view.getUint16(12); i > 0; i--, at += hitBytes) {
+  const hitFlags = view.getUint16(12);
+  if (hitFlags & mountainFlag) {
+    const bitmap = at;
+    at += Math.ceil(players.length / 8);
+    for (const [i,p] of players.entries()) {
+      if (!(view.getUint8(bitmap + (i >> 3)) & (1 << (i & 7)))) continue;
+      const bits = view.getUint8(at++);
+      if (bits & 127) p.mountainMark = bits & 127;
+      if (bits & 128) p.mountainBreaks = view.getUint8(at++);
+    }
+  }
+  for (let i = hitFlags & ~mountainFlag; i > 0; i--, at += hitBytes) {
     const from = view.getUint16(at+5), raw = view.getUint16(at+9);
     const kind = from ? null : hazardKinds[raw>>14];
     hits.push({id:view.getUint32(at), tick:tick - view.getUint8(at + 4), from,

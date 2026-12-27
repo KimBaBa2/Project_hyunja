@@ -608,3 +608,54 @@ test('all builds survive strategy changes, casts and snapshots without invalid n
     }
   }
 });
+
+test('S04 aggregates active owners and ignores unrelated marks and expiration',()=>{
+  const [m,a,b,c,q]=setup('shaolin','shaolin','hwasan','tang');
+  a.cards[0]=b.cards[0]='S04';
+  a.marks.set(q,21); b.marks.set(q,23); c.marks.set(q,30);
+  const target=()=>m.snapshot().players.at(-1);
+  assert.equal(target().mountainMark,3);
+  m.tick=21;
+  assert.equal(target().mountainMark,2);
+  m.tick=23;
+  assert.equal(target().mountainMark,undefined);
+  assert.equal(target().mountainBreaks,undefined);
+});
+
+test('S04 emits one break per target tick only for HP loss, independent of remaining marks',()=>{
+  for(const defense of [{},{mode:'guard',parry:50,blocks:1,shield:31,shieldEnd:50},{parry:50,blocks:2},{invulnerable:50}]){
+    const [m,a,q,b]=setup('shaolin','shaolin','shaolin');
+    Object.assign(q,defense);
+    for(const p of [a,b]){
+      p.cards=['S04'];
+      p.marks.set(q,80);
+      p.first=false;
+      p.punch={x:Math.sign(q.x-p.x),y:0,due:21};
+    }
+    const hp=q.hp;
+    m.step();
+    assert.equal(a.marks.has(q),false);
+    assert.equal(b.marks.has(q),false);
+    const success=!Object.keys(defense).length;
+    assert.equal(q.hp<hp,success);
+    assert.equal(m.snapshot().players[1].mountainBreaks,success?1:undefined);
+    b.marks.set(q,80);
+    assert.equal(m.snapshot().players[1].mountainMark,59);
+    advance(m,1);
+    assert.equal(m.snapshot().players[1].mountainBreaks,success?2:undefined);
+    advance(m,7);
+    assert.equal(m.snapshot().players[1].mountainBreaks,undefined);
+  }
+});
+
+test('S04 a new first punch can consume and refresh the mark on the same tick',()=>{
+  const [m,p,q]=setup('shaolin','shaolin');
+  p.cards=['S04'];
+  for (const expected of [undefined,1]) {
+    Object.assign(p,{first:true,punch:{x:1,y:0,due:m.tick+1}});
+    m.step();
+    const target=m.snapshot().players[1];
+    assert.equal(target.mountainMark,60);
+    assert.equal(target.mountainBreaks,expected);
+  }
+});

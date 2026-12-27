@@ -353,7 +353,7 @@ export function punch(p,list,hits){
     const marked=p.marks.get(q)>t;
     contact(hits,p,q,punchDamage+(marked?8:0),marked?'S04':p.fury>t?'SU1':'hit');
     p.marks.delete(q);
-    if(p.first&&has(p,'S04')){p.marks.set(q,t+60);note(p,'mark',q);}
+    if(p.first&&has(p,'S04')){p.marks.set(q,t+60);}
     if(p.fury>t&&p.furyHits.has(q))continue;
     if(p.fury>t)p.furyHits.add(q);
     const d=dist(p,q);

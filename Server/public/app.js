@@ -576,9 +576,21 @@ function updateEffects(state, now) {
       else pulls.delete(s.from);
     }
   }
-  if (cut || state.tick === frame.tick || frame.phase !== 'battle') return;
-  feedback.collect(state,frame,now,rules.tickMs);
+  if (cut || frame.phase !== 'battle' && frame.phase !== 'finished') return;
   const before = new Map(frame.players.map(p=>[p.id,p]));
+  // A newly visible fighter establishes a baseline, even if the server still
+  // carries a burst from before the camera cut.
+  for (const p of state.players) {
+    const prior = before.get(p.id);
+    if (!prior) continue;
+    p.mountainBursts = prior.mountainBursts;
+    for (let age = 0; age < 8 && state.tick-age > frame.tick; age++) {
+      if (p.mountainBreaks & (1 << age))
+        (p.mountainBursts ??= []).push(now-age*rules.tickMs);
+    }
+  }
+  if (state.tick === frame.tick || frame.phase !== 'battle') return;
+  feedback.collect(state,frame,now,rules.tickMs);
   // Do not let a simultaneous heal erase impact strength. Two broadcast
   // ticks may contain very different hits on the same fighter.
   const losses = new Map();
@@ -735,6 +747,7 @@ const skills = {
   forceCombo:skillSheet('ForceCombo',180,180,11),
   parry:skillSheet('Parry',96,96,6),
   fist:skillSheet('Fist',160,100,12),
+  mountainMark:skillSheet('MountainBreakFistMark',112,112,12),
   hundredStep:skillSheet('HundredStepFist',200,112,5),
   gold:skillSheet('Gold',64,60,12),
   mint:skillSheet('Mint',64,60,12),
@@ -816,6 +829,7 @@ function drawGuardHits(id,x,y,r,tick) {
 }
 
 function effectGap(p) {
+  if (p.mountainMark || p.mountainBursts?.length) return 24;
   return p.force || forceCombos.has(p.id) || qiGuards.has(p.id) ? 16 : 0;
 }
 
@@ -1301,6 +1315,23 @@ function crowdMarkers(players, positions, focusId, w, h, top, focusColor, hideDe
   return markers;
 }
 
+// Same 30 fps sheet as Unity: the 3 s hold is followed by 17 Break frames.
+function drawMountainMark(p,x,y,r,now) {
+  const bursts = p.mountainBursts;
+  if (bursts) {
+    for (let i=bursts.length-1;i>=0;i--) {
+      const age = Math.floor((now-bursts[i])*.03);
+      if (age>=17) bursts.splice(i,1);
+      else skillFrame(skills.mountainMark,90+age,x,y,4.4*r,.5,.5,0,1);
+    }
+    if (bursts.length) return true;
+  }
+  if (!p.mountainMark) return false;
+  const elapsed = (60-p.mountainMark)*rules.tickMs + now-tickArrived;
+  skillFrame(skills.mountainMark,Math.min(89,Math.floor(elapsed*.03)),x,y,4.4*r,.5,.5,0,1);
+  return true;
+}
+
 function drawMarker(p, mark, color, r) {
   const {x,name,half}=mark;
   const y=mark.y-effectGap(p);
@@ -1513,6 +1544,7 @@ function draw() {
     if (!p.hp && ((p.id !== focusId && !impact) || (markers && !mark))) {
       // A lethal overflow can break the ring after the fighter's marker disappears.
       const at = mark || positions.get(p.id);
+      if (drawMountainMark(p,at.x,at.y,r,now)) posing = true;
       drawGuardHits(p.id,at.x,at.y,r,tick);
       continue;
     }
@@ -1559,6 +1591,7 @@ function draw() {
         skillFrame(skills.forceStack,20*i+Math.min(19,age),x,y,4.4*r,.5,.5,0,1,flip);
       }
     }
+    if (drawMountainMark(p,x,y,r,now)) posing = true;
     drawGuardHits(p.id,x,y,r,tick);
     if (p.stunUntil>frame.tick) {
       // Every tag drawn after this ring still needs the dark outline.
