@@ -47,9 +47,9 @@ test('serve only the web mixes, cache by content and revalidate the cue index', 
     const page = await fetch(base);
     assert.match(page.headers.get('content-security-policy'),/connect-src 'self' ws:\/\//);
     const html = await page.text();
-    assert.equal(html.includes('/victory-voice.js'),base !== game.url);
-    assert.equal(html.includes('/music.js'),base !== game.url);
-    if (base !== game.url) for (const route of ['/lotus-pond.mp3','/epic-boss-battle.mp3']) {
+    assert.ok(html.includes('/victory-voice.js'));
+    assert.ok(html.includes('/music.js'));
+    for (const route of ['/lotus-pond.mp3','/epic-boss-battle.mp3']) {
       const response = await request(route);
       assert.equal(response.headers.get('content-type'),'audio/mpeg');
       assert.equal(response.headers.get('cache-control'),'no-cache');

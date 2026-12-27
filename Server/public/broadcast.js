@@ -1,8 +1,8 @@
 'use strict';
 // Presentation is local to the display. Replays never feed states back into the game.
-globalThis.createBroadcast = function createBroadcast(map) {
-  const el = id=>document.getElementById(id);
-  const wall=document.querySelector('.wall');
+globalThis.createBroadcast = function createBroadcast(map, mobile = false) {
+  const el = id=>document.getElementById(mobile && id==='stage' ? 'matchStage' : id);
+  const wall=document.querySelector(mobile ? '.phone' : '.wall');
   const schools={hwasan:'화산파',shaolin:'소림',tang:'사천당가'};
   const modes={guard:'수비',attack:'공격',evade:'회피'};
   const paint=['#ffaf79','#7ad8ff'];
@@ -82,18 +82,25 @@ globalThis.createBroadcast = function createBroadcast(map) {
   }
 
   function record(state){
+    // The phone can lose its focus as soon as results arrive. Finish from the
+    // last delivered battle image, never capture the empty results canvas.
+    if (mobile && state.result && (!state.replayTarget || !map.width || !map.height)) {
+      el('recapPlay').hidden=film.length<3;
+      if (autoPending) { autoPending=false; replay(true); }
+      return;
+    }
     if (state.phase!=='battle' && !state.result) return;
     if (!map.width || !map.height || film.at(-1)?.tick===state.tick) return;
     // A fixed 31-frame pool, at most 31 × 896 × 560 × 4 bytes. No readback or video encoding.
     const canvas=film.length>=31 ? film.shift().canvas : make('canvas');
-    const scale=Math.min(896/map.width,560/map.height);
+    const scale=mobile ? Math.min(1,320/map.width,480/map.height) : Math.min(896/map.width,560/map.height);
     const w=Math.max(1,Math.round(map.width*scale)), h=Math.max(1,Math.round(map.height*scale));
     if (canvas.width!==w || canvas.height!==h) { canvas.width=w; canvas.height=h; }
     const ctx=canvas.getContext('2d');
     ctx.fillStyle='#101f36';
     ctx.fillRect(0,0,w,h);
     ctx.drawImage(map,0,0,w,h);
-    if (duelIds.length && !state.result) {
+    if (duelIds.length && (!state.result || state.replayTarget)) {
       ctx.font='bold '+Math.max(12,Math.round(w*.021))+'px sans-serif';
       duelIds.forEach((id,i)=>{
         const p=state.players.find(p=>p.id===id);
@@ -151,7 +158,9 @@ globalThis.createBroadcast = function createBroadcast(map) {
     const cap=living.length<=2?3.6:living.length<=4?2.8:living.length<=8?2.1:1.6;
     const amount=prominence(now);
     const at=amount && world.get(featureId);
-    const target=Math.max(.01,Math.min(cap*w/1150*(1+.14*amount),(w-146)/Math.max(1,r-l),(h-top-170)/Math.max(1,d-u)));
+    const width=Math.max(1,w-(mobile?84:146)), height=Math.max(1,h-top-(mobile?132:170));
+    const zoom=cap*(mobile ? Math.min(.68,w/740) : w/1150);
+    const target=Math.max(.001,Math.min(zoom*(1+.14*amount),width/Math.max(1,r-l),height/Math.max(1,d-u)));
     let cx=(l+r)/2,cy=(u+d)/2;
     if (at) {
       cx+=(at.x-cx)*amount*.6;
@@ -161,7 +170,7 @@ globalThis.createBroadcast = function createBroadcast(map) {
     const follow=(a,b)=>a+(b-a)*blend;
     const fit=(v,lo,hi)=>Math.min(hi,Math.max(lo,v));
     const scale=Math.min(target,follow(lens?.scale??target,target));
-    const rx=(w-146)/scale/2,ry=(h-top-170)/scale/2;
+    const rx=width/scale/2,ry=height/scale/2;
     // The shot can use only spare space. Keep every survivor and hazard in view.
     cx=fit(cx,r-rx,l+rx);
     cy=fit(cy,d-ry,u+ry);
@@ -213,11 +222,12 @@ globalThis.createBroadcast = function createBroadcast(map) {
   }
 
   function post(state,byId,liveEnd) {
+    const duration=Math.max(1,state.tick || state.broadcast?.tick || 0);
     const {result,broadcast:stats={}}=state;
     const {finish,best}=stats;
     const hp=result.finalists.map(p=>p.hp);
     const verdict=result.reason==='survivor'?'천하제일인':result.winner?
-      '동귀어진  ·  직전 체력 '+(hp[0]-hp[1])+' 차 판정승':'동귀어진  ·  직전 체력 동률';
+      '동귀어진  ·  '+(hp.length>1 ? '직전 체력 '+(hp[0]-hp[1])+' 차 ' : '')+'판정승':'동귀어진  ·  직전 체력 동률';
     text(el('verdict'),verdict);
     el('prologue').hidden=!result.victoryLine;
     wall.classList.add('final');
@@ -226,7 +236,7 @@ globalThis.createBroadcast = function createBroadcast(map) {
     finaleDelay=autoPending ? .15+2*(state.tick-film[first].tick)*tickMs/1000 : 0;
     wall.classList.toggle('ending',liveEnd && !autoPending);
     el('highlight').hidden=!best;
-    if(best)text(el('highlight'),['경기 명장면',time(best.tick*tickMs/1000),byId.get(best.id)?.nickname,best.title,best.detail].filter(Boolean).join('  ·  '));
+    if(best)text(el('highlight'),['경기 명장면',time(best.tick*tickMs/1000),(byId.get(best.id)?.nickname ?? state.nicknames?.[best.id]),best.title,best.detail].filter(Boolean).join('  ·  '));
     el('journey').hidden=!finish;
     el('historyOpen').hidden=!finish?.victims.length;
     if(!finish)return;
@@ -235,15 +245,15 @@ globalThis.createBroadcast = function createBroadcast(map) {
     ctx.strokeStyle='#65e5c8';ctx.lineWidth=3;
     ctx.beginPath();
     ctx.moveTo(0,4);
-    for (const [tick,hp] of finish.hp)ctx.lineTo(tick/state.tick*798,4+64*(1-hp/maxHp));
+    for (const [tick,hp] of finish.hp)ctx.lineTo(tick/duration*798,4+64*(1-hp/maxHp));
     ctx.stroke();
     ctx.fillStyle='#ffd377';
     const list=el('history').querySelector('ol');
     list.replaceChildren(...finish.victims.map(({tick,target})=>{
-      ctx.fillRect(tick/state.tick*798-2,62,4,10);
-      return make('li',time(tick*tickMs/1000)+'　'+byId.get(target).nickname+' #'+target);
+      ctx.fillRect(tick/duration*798-2,62,4,10);
+      return make('li',time(tick*tickMs/1000)+'　'+(byId.get(target)?.nickname ?? state.nicknames?.[target] ?? '현자')+' #'+target);
     }));
-    text(el('journey').firstElementChild,'우승자 체력 변화　·　'+finish.victims.length+'킬　·　'+time(state.tick*tickMs/1000));
+    text(el('journey').firstElementChild,'우승자 체력 변화　·　'+finish.victims.length+'킬　·　'+time(duration*tickMs/1000));
   }
 
   function update(state,prev,rules){
@@ -254,8 +264,14 @@ globalThis.createBroadcast = function createBroadcast(map) {
     if (end || (!live && !preview && !state.result)) return;
     tickMs=rules.tickMs;maxHp=rules.maxHp;
     const data=state.broadcast||{};
+    const names=state.nicknames||{};
+    if (mobile && prev?.watching!==state.watching && !state.result) lens=null;
     const byId=new Map(state.players.map(p=>[p.id,p]));
     const kills=new Map(state.players.map((p,i)=>[p.id,data.kills?.[i]||0]));
+    const standings=data.leaders?.map(([id,value,augment])=>{
+      kills.set(id,value);
+      return byId.get(id) || {id,nickname:names[id],augment};
+    });
     if (state.result) {
       end=true;tracking=false;
       wall.classList.remove('live','preview','pair');
@@ -265,12 +281,12 @@ globalThis.createBroadcast = function createBroadcast(map) {
       return;
     }
     const alive=state.players.filter(p=>p.hp);
-    const n=alive.length;
+    const n=mobile ? state.alive : alive.length;
     const stats='개인전　 /　 '+(state.count-n)+'명 탈락';
     if(el('tick').dataset.stats!==stats)el('tick').dataset.stats=stats;
-    const order=alive.slice().sort((a,b)=>kills.get(b.id)-kills.get(a.id)||a.id-b.id);
+    const order=standings || alive.slice().sort((a,b)=>kills.get(b.id)-kills.get(a.id)||a.id-b.id);
     const stage=live?title(n):'출전 문파';
-    if (n>16) {lens=null;tracking=false;}
+    if (n>16 || (mobile && state.manual && n>2)) {lens=null;tracking=false;}
     leader=kills.get(order[0]?.id)>0 ? order[0].id : 0;
     defender=data.defender;
     focus=data.focus?.id;
@@ -304,13 +320,13 @@ globalThis.createBroadcast = function createBroadcast(map) {
       if (!duelIds.length || duelIds.some(id=>!byId.get(id)?.hp)) duelIds=alive.slice().sort((a,b)=>a.x-b.x).map(p=>p.id);
       duelIds.forEach((id,i)=>score(byId.get(id),i,kills.get(id),state.tick));
     } else duelIds=[];
-    const key=JSON.stringify([live,n,order.slice(0,n<=8?8:5).map(p=>[p.id,kills.get(p.id),n<=8?p.hp:0]),defender]);
+    const key=JSON.stringify([live,n,data.counts,order.slice(0,n<=8?8:5).map(p=>[p.id,kills.get(p.id),n<=8?p.hp:0]),defender]);
     if(key!==lastKey) {
       lastKey=key;
       text(el('schoolTitle'),live?'문파별 생존':'문파별 출전');
       el('schoolCounts').replaceChildren(...Object.entries(schools).map(([key,name])=>{
         const item=make('div');item.className=key;
-        item.append(make('small',name),make('b',alive.filter(p=>p.augment===key).length));
+        item.append(make('small',name),make('b',data.counts?.[key] ?? alive.filter(p=>p.augment===key).length));
         return item;
       }));
       text(el('ladderTitle'),n<=8?'생존자  /  '+n:'생존 킬 순위');
@@ -321,7 +337,7 @@ globalThis.createBroadcast = function createBroadcast(map) {
         const rank=make('span',p.id===defender?'♛':String(i+1).padStart(2,'0'));
         row.append(rank,name,make('strong',kills.get(p.id)+' 킬'));
         if(p.id===leader)row.classList.add('leading');
-        if(n<=8) {
+        if(n<=8 && p.hp!=null) {
           const hp=make('i');hp.style.width=p.hp/maxHp*100+'%';
           row.append(hp);
           name.append(make('small','　HP '+p.hp));
@@ -329,7 +345,8 @@ globalThis.createBroadcast = function createBroadcast(map) {
         return row;
       }));
     }
-    const top=alive.filter(p=>data.cheers?.[p.id]).sort((a,b)=>data.cheers[b.id]-data.cheers[a.id])[0];
+    const supported=Number(Object.keys(data.cheers||{})[0]);
+    const top=mobile && supported ? {id:supported,nickname:names[supported]} : alive.filter(p=>data.cheers?.[p.id]).sort((a,b)=>data.cheers[b.id]-data.cheers[a.id])[0];
     const support=top?'♥ '+top.nickname+'　응원 '+data.cheers[top.id]+'회':
       data.previousName?'♛ 직전 우승　'+data.previousName:'';
     el('support').hidden=!support;text(el('support'),support);
@@ -339,7 +356,7 @@ globalThis.createBroadcast = function createBroadcast(map) {
       lastStory=storyKey;
       el('stories').replaceChildren(...stories.map(e=>{
         const item=make('div');
-        item.append(make('b',e.title),make('span',[byId.get(e.id)?.nickname,e.detail].filter(Boolean).join(' · ')));
+        item.append(make('b',e.title),make('span',[(byId.get(e.id)?.nickname ?? state.nicknames?.[e.id]),e.detail].filter(Boolean).join(' · ')));
         return item;
       }));
       if (!stories.length) text(el('stories'),'첫 교전을 기다리고 있습니다');
@@ -349,7 +366,7 @@ globalThis.createBroadcast = function createBroadcast(map) {
     const banner=e && live && (!duel || e.title==='기사회생');
     headline.hidden=!banner;
     if (banner) {
-      text(headline,[byId.get(e.id)?.nickname,e.title,e.detail].filter(Boolean).join('　'));
+      text(headline,[(byId.get(e.id)?.nickname ?? state.nicknames?.[e.id]),e.title,e.detail].filter(Boolean).join('　'));
       if(headline.dataset.seq!==String(e.seq)) {
         headline.dataset.seq=e.seq;
         if (!reduced.matches)headline.animate([{opacity:0,transform:'translateY(10px)'},{opacity:1,transform:'none'}],{duration:180});

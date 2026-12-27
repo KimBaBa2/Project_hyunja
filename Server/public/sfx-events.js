@@ -65,6 +65,13 @@ globalThis.createSfxEvents = function createSfxEvents(play) {
       lastHit = hits.at(-1)?.id ?? 0;
       return;
     }
+    // Avoid replaying stale impacts while moving between live camera targets.
+    if (frame.spectating && before.watching!==frame.watching) {
+      last.clear();
+      lastHit=hits.at(-1)?.id ?? 0;
+      if (frame.alive===2 && before.alive>2) play('duel');
+      return;
+    }
     if (wall) phaseChange(frame, before);
     if (before.phase !== 'battle' || (phase !== 'battle' && phase !== 'finished') ||
         tick <= before.tick || (!wall && (!mine || frame.watching || !before.players[0]?.hp))) return;

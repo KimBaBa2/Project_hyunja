@@ -199,13 +199,18 @@ try {
   await wall.waitForFunction(() => frame.count === 150 && frame.bots === 150);
   await wall.click('#start');
   await a.waitForFunction(() => frame.phase === 'battle' && frame.targets.length > 0);
+  // Phone effects do not imply consent to start the spectator music.
+  assert.equal(await a.getAttribute('#soundToggle','aria-pressed'),'false');
+  await a.tap('#soundToggle');
+  await a.waitForFunction(()=>audioStats.loops===1);
   const beforeWatch = (await report(a)).starts.length;
   await a.selectOption('#target',{index:1});
   await a.waitForFunction(() => frame.watching && frame.selfId === 0);
   await wall.waitForFunction(() => frame.phase === 'battle' && frame.tick >= 120, null, {timeout:25000});
   const spectator = (await report(a)).starts.slice(beforeWatch);
-  assert.deepEqual(spectator.map(s => s.offset),[manifest.shared.clips.watch[0]],
-    'Only the watch confirmation should play');
+  assert.ok(spectator.some(s=>s.offset===manifest.shared.clips.watch[0]));
+  assert.ok(spectator.length>1,'Expected spectator mix');
+  await a.tap('#soundToggle');
   const {starts,peak} = await report(wall);
   const countdown = starts.filter(s => s.phase === 'countdown' && s.offset === manifest.wall.clips.count[0]).length;
   const battle = starts.filter(s => s.phase === 'battle').length;

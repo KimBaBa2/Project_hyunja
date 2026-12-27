@@ -13,7 +13,7 @@ for (const size of [10,50,100,150]) {
     const samples = [];
     const users = await Promise.all(Array.from({length:size}, async () => {
       const cookie = await ticket(game.url);
-      const client = peer(game.url,cookie);
+      const client = peer(game.url,cookie,globalThis.battleFrame.protocol);
       await client.ready;
       assert.equal(await client.profile('모의현자'+client.id),'saved');
       return {cookie,client,seq:0};
@@ -39,7 +39,7 @@ for (const size of [10,50,100,150]) {
     await screen.until(m => m.type === 'state' && m.players.filter(p=>!p.online).length === group.length);
     await Promise.all(group.map(async u => {
       const before = u.client.id;
-      u.client = peer(game.url,u.cookie);
+      u.client = peer(game.url,u.cookie,globalThis.battleFrame.protocol);
       await u.client.ready;
       assert.equal(u.client.id,before);
       const state = await u.client.until(m=>m.type==='state');
@@ -49,7 +49,7 @@ for (const size of [10,50,100,150]) {
     await screen.until(m=>m.type==='state' && m.count===size && m.players.every(p=>p.online));
     samples.sort((a,b)=>a-b);
     console.log({clients:size,acks:samples.length,rejoined:group.length,
-      p95_ms:Math.ceil(samples[Math.ceil(.95*samples.length)-1]),max_ms:Math.ceil(samples.at(-1)),
+      median_ms:Math.ceil(samples[Math.floor(samples.length/2)]),p95_ms:Math.ceil(samples[Math.ceil(.95*samples.length)-1]),max_ms:Math.ceil(samples.at(-1)),
       under300:samples.filter(v=>v<=300).length,elapsed_ms:Math.round(performance.now()-start)});
   } finally { game.close(); }
 }

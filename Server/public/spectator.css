@@ -1,0 +1,78 @@
+/* Phone-only sizing for the shared broadcast overlays. */
+.phone { --gold:var(--amber); --line:var(--edge) }
+.phone #stage { color:var(--sea); font-family:inherit; font-size:14px; font-weight:700 }
+.phone #onAir { display:none }
+.phone.live #onAir { display:block }
+.phone.live[data-act="1"] #matchStage { color:#ffb282 }
+.phone.live[data-act="2"] #matchStage { color:#95e1ef }
+.phone.live[data-act="3"] #matchStage { color:#d5c3ff }
+.phone.live[data-act="4"] #matchStage { color:#ff9980 }
+.phone #onAir:empty,.phone.live h1,.phone.final #onAir,.phone.live #hit,
+.phone.final #hit,.phone:not(.final) #honours,.phone:not(.live) #sectTotals { display:none }
+.phone.live { padding:12px; gap:9px; background:linear-gradient(#132a43,#081321) }
+.phone.live header { gap:6px; flex-wrap:nowrap }
+.phone.live #matchStage { font:900 clamp(18px,5.2vw,24px)/1.25 Batang,serif; color:var(--gold); white-space:nowrap }
+.phone.live #onAir { font-size:11px; color:var(--hot); white-space:nowrap }
+.phone.live .arena,.phone.live.pair .arena { min-height:0; height:auto; border-radius:13px }
+.phone.live .vitals { min-width:0; padding:0 4px }
+.phone.live #name { font-size:14px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.phone.live #hp { white-space:nowrap; font-size:13px }
+.phone.live .track { height:5px; margin-top:5px }
+.phone.live .overlay { inset:10px 10px auto; font-size:12px; gap:4px; white-space:nowrap }
+.phone.live #tick { display:none }
+#sectTotals { color:#bdd4ed; white-space:pre; font-size:11px }
+.phone.live.pair .vitals { display:none }
+.phone.live.pair,.phone.final { grid-template-rows:auto minmax(260px,1fr) auto }
+.phone.live.pair #duel { height:76px; gap:6px; grid-template-columns:minmax(0,1fr) auto minmax(0,1fr) }
+.phone #duel>div>div:first-child { font-size:13px; gap:3px }
+.phone #duel small { display:block; font-size:10px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
+.phone .gauge { height:7px; margin:5px 0 }
+.phone #duel>b { font-size:19px }
+.phone :is(#headline,#castName,#duel,#elimination) { pointer-events:none }
+.phone :is(#headline,#castName) { font-size:14px; line-height:40px; padding-inline:8px }
+#elimination { position:absolute; left:50%; bottom:3px; transform:translateX(-50%); width:max-content; color:#ffdf95;
+  background:#081321ee; border:1px solid #82633f; padding:8px 12px; border-radius:6px;
+  max-width:95%; text-align:center; font-size:13px; overflow-wrap:anywhere }
+.phone .arena:has(#elimination:not([hidden])) :is(#headline,#castName) { visibility:hidden }
+@media(prefers-reduced-motion:reduce) {
+  .phone:is(.live,.final) * { animation:none!important; transition:none!important }
+}
+.phone #details { min-width:0; border:1px solid #354a63; border-radius:10px; background:#12243a }
+.phone #details summary { color:var(--gold); cursor:pointer; padding:8px 12px; font-size:13px;
+  overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
+.phone #details[open] { position:absolute; z-index:4; bottom:100%; width:100%; max-height:55dvh;
+  overflow:auto; box-shadow:0 -12px 25px #030d1d80; padding:0 10px 10px }
+.phone #details[open] summary { position:sticky; top:0; background:#12243a; color:white; z-index:1 }
+.phone #details[open] summary::after { content:'  ×' }
+.phone #details[open] #summaryRanks { display:none }
+.phone #details[open] summary::before { content:'순위와 기록 닫기' }
+.phone #desk { gap:6px; overflow:visible }
+.phone #desk>div { padding:9px; height:auto }
+.phone #desk h2 { font-size:13px }
+.phone #standings li { min-height:29px; font-size:13px }
+.phone #watchHint { margin:5px 0; font-size:11px }
+.phone #watch .row { gap:6px }
+.phone #target { flex:1; min-width:0; padding:9px 6px; font-size:14px; text-overflow:ellipsis }
+.phone #automatic,.phone #cheer { flex:none; padding:9px; font-size:13px; white-space:nowrap }
+.phone #automatic { color:var(--gold); border-color:#735c3a; background:#352e26 }
+.phone.final .vitals { display:none }
+.phone.final #outcome { gap:7px; padding:12px; background:radial-gradient(ellipse at top,#233c58ed,#081423f7) }
+.phone.final #winner { font-size:24px }
+.phone.final #verdict { color:var(--gold) }
+.phone.final #honours { gap:7px }
+.phone #honours .row { flex-wrap:wrap; justify-content:center }
+.phone #honours button { font-size:13px; padding:8px }
+.phone #journey { font-size:12px; width:100% }
+.phone #stats { margin-block:8px }
+.phone #history { width:min(90vw,370px) }
+@media (orientation:landscape) and (max-height:510px) {
+  .phone.live,.phone.live.pair,.phone.final { grid-template-rows:auto auto 1fr; padding:8px; gap:7px }
+  .phone.live.pair .records,.phone.final .records { grid-row:3 }
+  .phone.live #onAir { display:none!important }
+  .phone.live #details[open],.phone.final #details[open] { max-height:95dvh; bottom:0 }
+  .phone.live #matchStage { font-size:16px }
+}
+@media(max-width:360px) {
+  .phone.live #onAir { display:none }
+  .phone.live .overlay { font-size:11px }
+}
