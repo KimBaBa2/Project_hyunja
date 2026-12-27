@@ -109,13 +109,25 @@ try {
   b.x=60;
   for(let i=0;i<10;i++) await next(2,'최후의 결투');
   assert.deepEqual(await page.locator('#duel>div b').allTextContents(),sides);
+  // Only the first result frame carries the last duel target. Capture it as the replay opens.
+  const watching=await page.evaluate(()=>{
+    const observer=new MutationObserver(()=>{
+      if ($('review').hidden) return;
+      window.openingTarget=frame.replayTarget;
+      observer.disconnect();
+    });
+    observer.observe($('review'),{attributes:true,attributeFilter:['hidden']});
+    return frame.watching;
+  });
+  assert.ok(watching);
   b.hp=0;
   match.tick++;
   match.credits=[{id:a.id,target:b.id,total:1,from:80,to:100}];
   match.result={reason:'survivor',winner:a.id,nickname:a.nickname,victoryLine:'기다림 끝에',finalists:[],
     topKills:{nickname:a.nickname,value:1},topDamage:{nickname:b.nickname,value:1250}};
   await page.waitForSelector('#review');
-  assert.ok(await page.evaluate(()=>frame.replayTarget && $('replay').width*$('replay').height<=320*480));
+  assert.equal(await page.evaluate(()=>window.openingTarget),watching);
+  assert.ok(await page.evaluate(()=>$('replay').width*$('replay').height<=320*480));
   await page.tap('#stopReplay');
   await page.waitForTimeout(3300);
   assert.equal(await page.textContent('#killer'),a.nickname);
