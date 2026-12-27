@@ -40,11 +40,17 @@ try {
     await page.screenshot({path:'Logs/main'+width+'.png',fullPage:true});
     assert.ok(text==='경기 다시 확인' || (live && text==='내 방 입장하기'));
     assert.equal(await page.locator('h1').innerText(),'천하제일 현자대전');
-    const sprites=await page.locator('.sects .sprite').evaluateAll(items=>items.map(item=>{
-      const css=getComputedStyle(item);
-      return [item.parentElement.dataset.sect,css.width===css.height,css.backgroundSize,
-        Math.round(parseFloat(css.backgroundPositionY)*11/100)];
-    }));
+    const sprites=await page.locator('.sects .sprite').evaluateAll(async items=>{
+      const sheet=new Image();
+      sheet.src='/characters.png?v=16';
+      await sheet.decode();
+      const lastRow=sheet.naturalHeight/34-1;
+      return items.map(item=>{
+        const css=getComputedStyle(item);
+        return [item.parentElement.dataset.sect,css.width===css.height,css.backgroundSize,
+          Math.round(parseFloat(css.backgroundPositionY)*lastRow/100)];
+      });
+    });
     assert.deepEqual(sprites,[['shaolin',true,'600% auto',2],['hwasan',true,'600% auto',6],['tang',true,'600% auto',9]]);
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth));
     await page.click('button[data-dialog="guide"]');

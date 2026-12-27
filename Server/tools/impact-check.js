@@ -239,7 +239,56 @@ async function checkMotion(page, states, expected) {
   }
 }
 
-// A single update can contain the entire triple. Later strikes only add blades.
+// Sample real draws at all four frame boundaries. Duplicate packets, spectator
+// changes and the initial snapshot must not replay a previous cut.
+async function checkSwordFrames(page, phone) {
+  for (const hair of [0,1,2,3]) {
+    const m = new Match({random:()=>.5});
+    const right = hair%2 === 1;
+    const p = Object.assign(m.join(), {x:480,y:350,augment:'hwasan',hair,
+      cards:'H02 H04 H09 H10 H14 HU1'.split(' '),mode:hair===3?'evade':'attack'});
+    Object.assign(m.join(), {x:right?528:432,y:350,augment:'shaolin',ready:100});
+    const pair = [m.snapshot()];
+    m.step();
+    pair.push(m.snapshot());
+    const duration = hair===3 ? 400 : 100;
+    const samples = await page.evaluate(([states,duration])=>{
+      let now = 0;
+      performance.now = ()=>now;
+      frame = null;
+      update(states[0]);
+      const original = lighting.sprite;
+      let pose;
+      lighting.sprite = function(c,row,index,at,x,y,size,flash,flip) {
+        if (row>=12 || (row>=3 && row<=6)) pose = [row,index,!!flip];
+        original.apply(this,arguments);
+      };
+      try {
+        const result = [];
+        for (let i=0;i<=4;i++) {
+          now = 100 + i*duration/4;
+          pose = null;
+          if (i===0 || i===2) update(states[1]);
+          draw();
+          result.push(pose);
+        }
+        frame = null;
+        update(states[1]);
+        result.push(swordPoses.size);
+        update({...states[0],watching:2});
+        update({...states[1],watching:0});
+        result.push(swordPoses.size);
+        return result;
+      } finally { lighting.sprite = original; }
+    },[phone ? cardView(pair) : pair,duration]);
+    assert.deepEqual(samples,[
+      ...[0,1,2,3].map(index=>[12+hair,index,right]),
+      [3+hair,m.walkFrame(p),right],0,0
+    ]);
+  }
+}
+
+// The triple repeats the sword frames while keeping the original body lunge.
 async function checkPlum(page, phone) {
   const m = new Match({random:()=>.5});
   Object.assign(m.join({nickname:'매화'}),{x:440,y:350,augment:'hwasan',count:3,
@@ -417,6 +466,8 @@ try {
       skills.forceCombo.image.naturalWidth && skills.forceStack.image.naturalWidth);
     await page.evaluate(()=>{ ws.onmessage = null; });
   }
+  await checkSwordFrames(wall,false);
+  await checkSwordFrames(phone,true);
   await checkPlum(wall,false);
   await checkPlum(phone,true);
   await checkForce(wall,false);

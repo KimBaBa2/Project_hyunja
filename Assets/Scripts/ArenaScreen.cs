@@ -25,10 +25,17 @@ namespace Hyunja
         public ArenaRules rules = null;
     }
 
+    [Serializable] internal class SwordCut
+    {
+        public int tick, ticks;
+        public bool right;
+    }
+
     [Serializable] internal class Fighter
     {
         public int id = 0, x = 0, y = 0, hp = 0, impact = 0, walkFrame = 0, hair = 0;
         public string mode = "", augment = "", nickname = "";
+        public SwordCut cut;
         public int aim = -1, stunUntil = 0, force = 0;
         public float reach = 0, width = 0;
         public bool hidden = false;
@@ -170,6 +177,8 @@ namespace Hyunja
         readonly Dictionary<int, CombatFeedback> sprayOrigins = new();
         readonly List<(CombatFeedback cue, Accent accent, double start)> accents = new();
         readonly Dictionary<int, AttackMotion> motions = new();
+        // Frame playback survives the short lunge and simultaneous hit recoil.
+        readonly Dictionary<int, (double start, double duration)> swordPoses = new();
         readonly HashSet<int> facingRight = new();
 
         readonly struct Impact
@@ -449,7 +458,7 @@ namespace Hyunja
             if (state == null || room == null || state.phase == "waiting" || state.phase == "countdown")
                 return;
             // Populate the camera before URP renders. IMGUI draws its texture later in this frame.
-            bool updateBodies = frame != null || impacts.Count > 0 || motions.Count > 0;
+            bool updateBodies = frame != null || impacts.Count > 0 || motions.Count > 0 || swordPoses.Count > 0;
             bool dense = state.phase == "battle" && state.alive > DetailLimit;
             lighting.Begin(updateBodies, ArenaScale * (dense ? crowdZoom : 1), dense ? crowdOffset : Vector2.zero);
             if (updateBodies)
@@ -475,7 +484,14 @@ namespace Hyunja
                     }
                     if (p.hp <= 0 && (dense || pose == p)) continue;
                     var center = dense ? markers[p.id] - new Vector2(68,215) : Position(pose);
-                    lighting.Body(p, pose, center, compact ? 16 : 19, flash, scale, offset, lean, facingRight.Contains(p.id));
+                    int cutFrame = -1;
+                    if (swordPoses.TryGetValue(p.id, out var cut))
+                    {
+                        double age = now - cut.start;
+                        if (age >= cut.duration) swordPoses.Remove(p.id);
+                        else cutFrame = (int)(4 * age / cut.duration);
+                    }
+                    lighting.Body(p, pose, center, compact ? 16 : 19, flash, scale, offset, lean, facingRight.Contains(p.id), cutFrame);
                 }
             }
             if (state.phase == "battle")
@@ -537,6 +553,7 @@ namespace Hyunja
             accents.Clear();
             damageLabels.Clear();
             motions.Clear();
+            swordPoses.Clear();
             facingRight.Clear();
         }
 
@@ -658,6 +675,17 @@ namespace Hyunja
             foreach (var previous in state.players)
             {
                 if (!fighters.TryGetValue(previous.id, out var p)) continue;
+                if (next.phase != "battle" || p.hp <= 0 || p.hidden || p.stunUntil > next.tick ||
+                    p.augment != "hwasan" || blinking.Contains(p.id))
+                    swordPoses.Remove(p.id);
+                else if (p.cut != null && p.cut.tick > state.tick && p.cut.tick <= next.tick)
+                {
+                    swordPoses[p.id] = (now, p.cut.ticks * room.rules.tickMs / 1000.0);
+                    if (p.cut.right) facingRight.Add(p.id);
+                    else facingRight.Remove(p.id);
+                }
+                else if (p.mode == "evade" && previous.mode != "evade") swordPoses.Remove(p.id);
+
                 int older = next.tick - state.tick > 1 ? p.impact >> 2 : 0;
                 int current = p.impact & 3;
                 int first = older != 0 ? older : current;

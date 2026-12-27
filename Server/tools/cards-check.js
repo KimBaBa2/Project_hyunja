@@ -23,13 +23,13 @@ try{
   const hair = n => phone.locator('[data-hair="'+n+'"]');
   await hair(2).waitFor({state:'visible',timeout:15000});
   assert.equal(await phone.locator('[data-hair]:visible').count(), sect==='shaolin' ? 3 : 4);
-  await phone.waitForFunction(()=>characters.naturalWidth === 204 && characters.naturalHeight === 408);
+  await phone.waitForFunction(()=>characters.naturalWidth === 204 && characters.naturalHeight === 544);
   const sequence = sect==='shaolin' ? [0,2,1] : [0,1,3,2];
   const selected = sequence.at(-1);
   for (const n of sequence) {
     const row = sect==='shaolin' ? [1,11,2][n] : (sect==='tang' ? 7 : 3) + n;
     const preview = await hair(n).locator('span').evaluate(el=>getComputedStyle(el).backgroundPositionY);
-    assert.equal(Math.round(parseFloat(preview) * 11 / 100), row);
+    assert.equal(Math.round(parseFloat(preview) * 15 / 100), row);
     await hair(n).tap();
     await phone.waitForFunction(n=>frame?.loadout?.hair===n,n);
   }

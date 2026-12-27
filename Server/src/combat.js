@@ -164,8 +164,9 @@ export function resolveAttack(p,alive,tick,attacks,pushes,threshold) {
     const d=Math.sqrt(distance2(p,q))/unit;
     p.facing=Math.atan2(q.y-p.y,q.x-p.x);
     if(p.augment==='hwasan'&&d<=fx.reach(p)){
-      p.ready=tick+Math.round(6/(1+.02*p.speedStacks));
-      return fx.slash(p,alive,attacks,q);
+      const period=Math.round(sword.period/(1+.02*p.speedStacks));
+      p.ready=tick+period;
+      return fx.slash(p,alive,attacks,q,period);
     }
     if(p.augment==='shaolin'&&d<=fx.length(p)){
       const {x,y}=direction(p,q);
@@ -181,6 +182,7 @@ export function resolveAttack(p,alive,tick,attacks,pushes,threshold) {
       p.swing = p.windup;
       p.windup = null;
       const start = attacks.length;
+      fx.swordPose(p,p.swing.angle*Math.PI/180,sword.period);
       slash(p,p.swing,alive,attacks);
       return attacks.slice(start).map(row=>row[1]);
     }

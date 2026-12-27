@@ -18,7 +18,7 @@ function loadImage(file, onload = draw) {
     image.onerror = () => {
       image.onerror = null;
       image.src = '/' + file;
-      const css = file === 'characters.png?v=12' ? '--characters' : file === 'BG.webp' ? '--arena-bg' : null;
+      const css = file === 'characters.png?v=16' ? '--characters' : file === 'BG.webp' ? '--arena-bg' : null;
       if (css) document.documentElement.style.setProperty(css,'url("/' + file + '")');
     };
   }
@@ -33,8 +33,8 @@ const appearances = {
   hwasan: {0:3, 1:4, 2:5, 3:6},
   tang: {0:7, 1:8, 2:9, 3:10}
 };
-const lastAppearanceRow = Math.max(...Object.values(appearances).flatMap(Object.values));
-const characters = loadImage('characters.png?v=12',() => {
+const attackRow = 12, lastAppearanceRow = attackRow + 3;
+const characters = loadImage('characters.png?v=16',() => {
   for (let row = 0; row <= lastAppearanceRow; row++) lighting.warm(row);
   draw();
 });
@@ -437,6 +437,8 @@ function shakeStrength(damage) {
 }
 
 // All offsets are local to the fighter sprite. Keep camera, shadows and hit tests fixed.
+// Sprite frames run independently of the short lunge and hit recoil.
+const swordPoses = new Map();
 const attacks = new Map(), facingRight = new Map();
 const bladeMotion = {forward:4, tilt:8, push:40, recoil:50, recover:90};
 const fistMotion = {forward:6, tilt:10, push:50, recoil:80, recover:150};
@@ -555,6 +557,7 @@ function resetEffects() {
   afterimages.length = 0;
   impacts.clear();
   attacks.clear();
+  swordPoses.clear();
   facingRight.clear();
   shake = null;
 }
@@ -592,6 +595,7 @@ function updateEffects(state, now) {
     if (!players.has(p.id)) {
       forceMarks.delete(p.id);
       attacks.delete(p.id);
+      swordPoses.delete(p.id);
       facingRight.delete(p.id);
     }
   }
@@ -624,6 +628,15 @@ function updateEffects(state, now) {
       impacts.delete(p.id);
       continue;
     }
+    const cut = p.cut;
+    if (state.phase !== 'battle' || !p.hp || p.hidden || p.stunUntil > state.tick ||
+        p.augment !== 'hwasan' || state.cues?.some(c=>c.kind==='HU3' && c.owner===p.id)) {
+      swordPoses.delete(p.id);
+    } else if (cut && cut.tick > frame.tick && cut.tick <= state.tick) {
+      // Start at frame zero even when this release was in the older half of a phone packet.
+      swordPoses.set(p.id,{start:now,duration:cut.ticks*rules.tickMs});
+      facingRight.set(p.id,cut.right);
+    } else if (p.mode==='evade' && prev.mode!=='evade') swordPoses.delete(p.id);
     const aiming = attacks.get(p.id)?.kind==='aim';
     const hit = impacts.get(p.id);
     if (state.phase!=='battle' || !p.hp || p.hidden || p.mode==='evade' ||
@@ -1493,7 +1506,8 @@ function draw() {
   const swingWarning = drawSwings(ox, oy, scale, now, crowded, markers, focusId, span);
   drawForceCombos(markers,ox,oy,scale,r,now,crowded);
   for (const [id,impact] of impacts) if (now - impact.last >= impactMs) impacts.delete(id);
-  let posing = false;
+  for (const [id,cut] of swordPoses) if (now-cut.start >= cut.duration) swordPoses.delete(id);
+  let posing = swordPoses.size > 0;
   for (const [id,motion] of attacks) {
     const age = now-motion.start;
     if (motion.kind==='aim') posing ||= age<300;
@@ -1538,10 +1552,12 @@ function draw() {
     if (!impact?.flash && (p.hidden??(p.mode === 'evade'))) ctx.globalAlpha = 0.45;
     const styles = appearances[p.augment];
     if (characters.naturalWidth) {
-      const row = styles?.[p.hair] ?? styles?.[0] ?? 0;
+      const cut = swordPoses.get(p.id);
+      const row = cut ? attackRow + (p.hair ?? 0) : styles?.[p.hair] ?? styles?.[0] ?? 0;
+      const index = cut ? Math.floor(4*(now-cut.start)/cut.duration) : impact?.pose ?? p.walkFrame ?? 0;
       ctx.imageSmoothingEnabled = false;
       const size = Math.round(r * 2);
-      lighting.sprite(ctx, row, impact?.pose ?? p.walkFrame ?? 0, world.get(p.id),
+      lighting.sprite(ctx, row, index, world.get(p.id),
         Math.round(x-r), Math.round(y-r), size, impact?.flash, flip);
     } else {
       ctx.beginPath(); ctx.arc(x,y,r,0,2*Math.PI); ctx.fillStyle = impact?.flash === 1 ? '#8de5ff' : impact?.flash ? '#fff' : color; ctx.fill();

@@ -129,6 +129,15 @@ function strip(list,p,start,a,r,w){
     return along>=0&&along<=r+1e-8&&Math.abs(y*Math.cos(a)-x*Math.sin(a))<=w/2+1e-8;
   });
 }
+// One four-frame pose per released cut. Skill movement takes precedence over
+// an automatic slash on the same tick, even on a miss or a multi-target hit.
+export function swordPose(p,a,ticks=8){
+  if(p.cut?.tick===p.now)return;
+  const dx=Math.cos(a);
+  if(Math.abs(dx)>.15)p.bladeRight=dx>0;
+  p.cut={tick:p.now,ticks,right:!!p.bladeRight};
+}
+
 function cast(p,c,list,hits,game){
   const {id,a,q}=c;
   p.skillCasts?.push(3);
@@ -142,6 +151,7 @@ function cast(p,c,list,hits,game){
     case 'HU1':
       p.root=t+8;
       after(p,8,(live,rows)=>{
+        swordPose(p,a);
         const victims=strip(live,p,c,a,4.5,1.2).sort((x,y)=>dist(c,y)-dist(c,x));
         const last=victims[0];
         for(const v of victims){contact(rows,p,v,24,'HU1');move(v,last.x,last.y,true);}
@@ -154,7 +164,10 @@ function cast(p,c,list,hits,game){
           stopped=true;
           game.cues=game.cues.filter(v=>v.owner!==p.id||v.kind!=='HU2');
         }
-        if(!stopped)contact(rows,p,q,6,'HU2');
+        if(!stopped){
+          swordPose(p,direction(p,q),4);
+          contact(rows,p,q,6,'HU2');
+        }
       });
       break;
     }
@@ -169,6 +182,7 @@ function cast(p,c,list,hits,game){
       }));
       after(p,12,()=>{
         move(p,q.x+9,q.y);
+        swordPose(p,direction(p,q));
         // Repeat the final positions for two phone snapshots, then let clients finish locally.
         game.cues.push({...cue,kind:'HU3Bloom',x:q.x,y:q.y,until:t+16});
       });
@@ -201,6 +215,7 @@ function skill(p,id,list,hits,game){
   if(id===p.cards[0]){
     p.first=true;
     if(id==='H01'&&q){
+      swordPose(p,a);
       shift(p,a,dist(p,q)+.8);contact(hits,p,q,12,'H01');p.dashTarget=q;p.dashAt=t+10;
     }
   }
@@ -232,6 +247,7 @@ function skill(p,id,list,hits,game){
     case 'H14':
       // Replace the previous cast without scheduling any follow-up damage.
       p.whirlStart=t;
+      swordPose(p,a);
       for(const v of near(list,p,reach(p)))contact(hits,p,v,6,'H14');
       break;
     case 'H15':
@@ -296,6 +312,7 @@ export function prepare(game,list,hits){
       if(next){p.target=next;skill(p,'H01',list,hits,game);}
     }
     if(p.mode==='attack'&&p.backUntil>t&&p.back?.hp&&dist(p,p.back)<=4){
+      swordPose(p,direction(p,p.back));
       shift(p,angle(p,p.back),dist(p,p.back)-.25);contact(hits,p,p.back,6,'H13');p.back=null;
     }
     if(p.pull>t)for(const v of near(list,p,4)){
@@ -306,7 +323,7 @@ export function prepare(game,list,hits){
     for(const job of jobs)if(job.due<=t)job.run(list,hits);else p.jobs.push(job);
   }
 }
-export function slash(p,list,hits,q){
+export function slash(p,list,hits,q,period=6){
   const t=p.now;
   if(!q?.hp||hidden(q)||dist(p,q)>reach(p))return [];
   const force=p.charged>t ? p.stored : 0;
@@ -325,9 +342,8 @@ export function slash(p,list,hits,q){
       contact(rows,p,q,6+(strong?7:0),strong?'H04':'hit');
       // A delayed strike can trigger H04 independently. Echo and charge damage share this blade.
       const degrees=Math.round(direction(p,q)*18000/Math.PI)/100;
-      // Match the visible first cut, not the targeting angle used by H08.
-      const dx=Math.cos(degrees*Math.PI/180);
-      if(!i && Math.abs(dx)>.15)p.bladeRight=dx>0;
+      // The triple releases every two ticks. A regular attack uses its actual cooldown.
+      swordPose(p,degrees*Math.PI/180,triple ? 2 : period);
       p.blades.push({from:p.id,tick:p.now,x:Math.round(p.x),y:Math.round(p.y),
         angle:degrees,reach:reach(p)*unit,width:unit,
         ...(strong&&{strong:true}),...(i&&{followUp:true}),...(!i&&force&&{force})});
