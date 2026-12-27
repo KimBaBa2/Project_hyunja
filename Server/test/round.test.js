@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { Match, RULES, nearby } from '../src/match.js';
 import { serve } from '../src/server.js';
+import { Room } from '../src/room.js';
 import { peer, ticket } from '../tools/peer.js';
 
 const second = 1000 / RULES.tickMs;
@@ -121,7 +122,7 @@ test('simultaneous attacks on one tick use the HP of all and only the final surv
   assert.equal(a.tied,true);
 });
 
-test('spectator can only see and follow a survivor and must reselect when that survivor falls', () => {
+test('elimination follows the nearest survivor, then switches from the manually watched death position', () => {
   const m = new Match();
   const a=m.join(), b=m.join(), c=m.join(), d=m.join();
   for (const p of m.players) p.augment='hwasan';
@@ -132,6 +133,11 @@ test('spectator can only see and follow a survivor and must reselect when that s
   Object.assign(d,{x:190,y:a.y,ready:0});
   step(m,1+RULES.windup);
   assert.equal(m.canJoin,false);
+  const room = new Room(m);
+  const member = {player:a};
+  const first = room.view(m.snapshot(),member);
+  assert.equal(first.watching,d.id);
+  assert.equal(first.selfId,a.id);
   assert.equal(m.watch(a,watch(a.id)),false);
   assert.equal(m.watch(a,watch(999)),false);
   assert.equal(m.watch(a,watch(b.id)),true);
@@ -144,7 +150,10 @@ test('spectator can only see and follow a survivor and must reselect when that s
   Object.assign(b,{x:c.x,hp:1});
   c.ready=0;
   step(m,1+RULES.windup);
-  assert.equal(a.watching,0);
+  const next = room.view(m.snapshot(),member);
+  assert.equal(next.watching,c.id);
+  assert.ok(next.players.some(p=>p.id===c.id && p.hp));
+  assert.deepEqual(next.record, first.record);
   assert.equal(m.watch(a,watch(b.id)),false);
   assert.equal(m.watch(a,watch(d.id)),true);
   assert.equal(nearby(m.snapshot(),a).record.rank,4);
@@ -185,6 +194,7 @@ test('four phones, observer reconnect, target loss, result and a clean local-onl
   eliminate(0);
   const view=await a.until(m=>m.record?.rank===4);
   assert.deepEqual(view.targets,[2,3,4]);
+  assert.ok(view.players.some(p=>p.id===view.watching && p.hp));
   assert.equal(await request(a,2),true);
   assert.equal((await a.send(choose('evade'))).status,'out');
   assert.equal(match.players[1].mode,'attack');
@@ -195,12 +205,21 @@ test('four phones, observer reconnect, target loss, result and a clean local-onl
   assert.equal((await back.send(choose('guard'))).status,'out');
   const late = peer(old,await ticket(old));
   assert.equal((await late.ready).id,0);
+  const initial = await late.until(m=>m.type==='state');
+  assert.ok(initial.players.some(p=>p.id===initial.watching && p.hp));
   assert.equal(await request(late,2),true);
   assert.equal((await late.send(choose('guard'))).status,'invalid');
   assert.equal(await late.profile('지각'), 'closed');
   assert.equal((await late.until(m=>m.type==='state')).record,null);
   eliminate(1);
-  await Promise.all([back,late].map(p=>p.until(m=>m.type==='state' && !m.watching && m.alive===2)));
+  const switched = await Promise.all([back,late].map(p=>p.until(m=>m.type==='state' && m.alive===2)));
+  for (const frame of switched) {
+    assert.ok(frame.players.some(p=>p.id===frame.watching && p.hp));
+    assert.notEqual(frame.watching,2);
+  }
+  assert.equal(switched[0].watching,switched[1].watching);
+  assert.deepEqual(switched[0].record,view.record);
+  assert.equal(switched[1].record,null);
   assert.equal(await request(late,3),true);
   assert.equal(await request(back,2),false);
   assert.equal(await request(back,3),true);

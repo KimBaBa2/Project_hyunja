@@ -2,6 +2,7 @@ import { ZoneSelection, sites } from './zones.js';
 import {privateState} from './effects.js';
 import { choices } from './cards.js';
 import { RULES, nearby } from './match.js';
+import { distance2 } from './combat.js';
 
 const hairChoices = {shaolin:[0, 1, 2], hwasan:[0, 1, 2, 3], tang:[0, 1, 2, 3]};
 for (const [zone, points] of sites)
@@ -23,6 +24,41 @@ function validBotPlan(plan) {
 function clean(value) {
   return value.toWellFormed().normalize('NFC')
     .replace(/[\p{Cc}\p{Zl}\p{Zp}\u202a-\u202e\u2066-\u2069]/gu, ' ').trim();
+}
+
+function spectatorTarget(players, hits, self) {
+  const watched = self.watching && players.find(p => p.id === self.watching);
+  if (watched?.hp) return watched.id;
+
+  const alive = players.filter(p => p.hp);
+  if (!alive.length) return 0;
+  // A former fighter follows from their own position only on first elimination.
+  const origin = watched || (self.hp === 0 && self);
+  if (origin) {
+    return alive.reduce((best, p) =>
+      distance2(p, origin) < distance2(best, origin) ? p : best).id;
+  }
+
+  // The snapshot contains the last three seconds of hits, oldest first.
+  const byId = new Map(alive.map(p => [p.id, p]));
+  for (let i = hits.length - 1; i >= 0; i--) {
+    const {from, to} = hits[i];
+    const attacker = byId.get(from), target = byId.get(to);
+    if (attacker && target && attacker !== target && distance2(attacker, target) <= RULES.sight ** 2)
+      return attacker.id;
+  }
+
+  let closest = alive[0], best = Infinity;
+  for (let i = 0; i < alive.length; i++) {
+    for (let j = i + 1; j < alive.length; j++) {
+      const d = distance2(alive[i], alive[j]);
+      if (d < best) {
+        best = d;
+        closest = alive[i];
+      }
+    }
+  }
+  return closest.id;
 }
 
 // Each browser owns one membership for the round. Only confirmed members get fighters.
@@ -269,6 +305,8 @@ export class Room {
         alive:state.alive, players:[], hits:[], swings:[], cues:[], walls:[], images:[], hazards:[]};
     }
     const self = member.player || member;
+    if (state.phase === 'battle' && !self.hp)
+      self.watching = spectatorTarget(this.match.players, state.hits, self);
     return {...nearby(shared, self), cards:self.cards,...privateState(self),
       options:member.player && state.round ? choices(self,state.round):undefined, selfId:member.player?.id || 0};
   }

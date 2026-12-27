@@ -300,9 +300,8 @@ export class Match {
       this.result.nickname = winner.nickname;
       this.result.victoryLine = winner.victoryLine;
     }
-    for (const p of this.players) {
-      if (p.watching && (this.result || !survivors.some(s => s.id === p.watching))) p.watching = 0;
-    }
+    // Keep the last target until the next phone view can use its death position.
+    if (this.result) for (const p of this.players) p.watching = 0;
   }
 
   // Snapshot the same six-frame cycle for live fighters and H15 before movement.
@@ -380,7 +379,7 @@ export class Match {
       result:this.result, canJoin:this.canJoin,
       alive:players.filter(p => p.hp > 0).length, players,
       hazards:this.hazards.active.map(event=>event.data),
-      hits:this.hits.filter(hit => this.tick - hit.tick <= 60)};
+      hits:this.hits.filter(hit => this.tick - hit.tick <= 3 * second)};
   }
 }
 

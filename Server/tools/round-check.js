@@ -29,6 +29,16 @@ async function decode(tab) {
 const see = (tab, selector, text, timeout=8000) => tab.waitForFunction(([s,t]) =>
   document.querySelector(s)?.textContent.includes(t), [selector,text], {timeout});
 
+async function checkWatching(tab, lost = 0) {
+  await tab.waitForFunction(lost => frame?.phase === 'battle' && frame.watching && frame.watching !== lost &&
+    frame.players.some(p => p.id === frame.watching && p.hp) &&
+    document.querySelector('#target').value === String(frame.watching) &&
+    document.querySelector('#name').textContent.includes('관전 중 · 참가자' + frame.watching + ' #'+frame.watching), lost);
+  assert.ok(await tab.locator('#map').isVisible());
+  assert.equal(await tab.textContent('#notice'), '');
+  assert.ok(await tab.locator('.controls').isHidden());
+}
+
 try {
   const [wall,a,b,c,d] = await Promise.all([page(false),page(),page(),page(),page()]);
   const phones = [a,b,c,d];
@@ -76,6 +86,7 @@ try {
   await Promise.all(phones.map((phone,i) =>
     phone.locator('[data-mode=' + ['guard','attack','attack','attack'][i] + ']').tap()));
   for (const viewer of [empty,late]) {
+    await checkWatching(viewer);
     await see(viewer,'#target','참가자4');
     await viewer.selectOption('#target','4');
     await see(viewer,'#name','관전 중 · 참가자4');
@@ -90,7 +101,7 @@ try {
   const eliminated = await wall.evaluate(()=>frame.players.find(p=>!p.hp).id);
   const viewer = phones[eliminated-1];
   await see(viewer,'#rank','4위');
-  assert.ok(await viewer.locator('.controls').isHidden());
+  await checkWatching(viewer,eliminated);
   await capture(viewer,'eliminated');
   // The lowest-HP survivor can win. Follow all three, then verify the actual elimination.
   const survivors = await wall.evaluate(()=>frame.players.filter(p=>p.hp).map(p=>p.id));
@@ -107,16 +118,13 @@ try {
   console.log('Personal result, spectator selection and reload passed');
   await wall.waitForFunction(()=>frame.alive===2,undefined,{timeout:55000});
   const watched = await wall.evaluate(first=>frame.players.find(p=>!p.hp && p.id!==first).id,eliminated);
-  const reselect = watchers[survivors.indexOf(watched)];
-  await see(reselect,'#watchHint','관전 대상 탈락');
-  await capture(reselect,'reselect');
-  assert.equal(await reselect.locator('#target option[value="'+watched+'"]').count(),0);
-  const nextId = await reselect.locator('#target option').nth(1).getAttribute('value');
-  await reselect.selectOption('#target',nextId);
-  await see(reselect,'#name','관전 중 · 참가자'+nextId+' #'+nextId);
-  await reselect.setViewportSize({width:740,height:360});
-  await capture(reselect,'landscape');
-  await reselect.setViewportSize({width:390,height:844});
+  const switched = watchers[survivors.indexOf(watched)];
+  await checkWatching(switched, watched);
+  await capture(switched,'automatic-switch');
+  assert.equal(await switched.locator('#target option[value="'+watched+'"]').count(),0);
+  await switched.setViewportSize({width:740,height:360});
+  await capture(switched,'landscape');
+  await switched.setViewportSize({width:390,height:844});
   await wall.locator('#next').waitFor({state:'visible', timeout:50000});
   const winner = await wall.locator('#winner').textContent();
   const quote = await wall.textContent('#quote');
@@ -158,7 +166,7 @@ try {
   await a.fill('#nickname','새 이름');
   await see(wall,'#roster','새 이름');
   assert.deepEqual(errors,[]);
-  console.log('Reselection, seven matching outcomes and new QR passed:',winner);
+  console.log('Automatic switch, seven matching outcomes and new QR passed:',winner);
 } catch (error) {
   for (const [i,context] of browser.contexts().entries()) {
     const tab=context.pages()[0];
