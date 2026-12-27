@@ -166,6 +166,7 @@ namespace Hyunja
         readonly List<PlumImage> afterimages = new();
         // HU1 leaves the snapshot after eight ticks. Keep its original line through the petal tail.
         readonly List<Hazard> inkSlashes = new();
+        readonly List<Hazard> fanTails = new();
         readonly List<Hazard> plumBlinks = new();
         readonly HashSet<int> blinking = new();
         readonly Dictionary<(int owner, int slot), Vector2> plumAnchors = new();
@@ -577,6 +578,7 @@ namespace Hyunja
         {
             following = false;
             inkSlashes.Clear();
+            fanTails.Clear();
             afterimages.Clear();
             plumBlinks.Clear();
             plumAnchors.Clear();
@@ -629,9 +631,22 @@ namespace Hyunja
             if (next.images != null) foreach (var image in next.images)
                 if (image.until - 16 > lastTick) afterimages.Add(image);
 
-            if (next.phase != "battle") inkSlashes.Clear();
+            if (next.phase != "battle")
+            {
+                inkSlashes.Clear();
+                fanTails.Clear();
+            }
             else
             {
+                // Freeze the last pull position when the caster is released.
+                fanTails.RemoveAll(c => next.tick - c.start >= 40);
+                foreach (var cue in next.cues)
+                {
+                    if (cue.kind != "TU1") continue;
+                    int index = fanTails.FindIndex(c => c.owner == cue.owner);
+                    if (index < 0) fanTails.Add(cue);
+                    else fanTails[index] = cue;
+                }
                 inkSlashes.RemoveAll(c => next.tick - c.start >= InkFrames);
                 foreach (var cue in next.cues)
                     if (cue.kind == "HU1" && !inkSlashes.Exists(c => c.owner == cue.owner && c.start == cue.start))
@@ -1270,6 +1285,12 @@ namespace Hyunja
             float elapsed = (float)(Time.unscaledTimeAsDouble - receivedAt);
             float opacity = crowded ? .46f : .88f;
             GUI.BeginGroup(new Rect(68, 215, 960, 600));
+            foreach (var fan in fanTails)
+            {
+                float t = (state.tick - fan.start) * room.rules.tickMs / 1000f + elapsed;
+                if (t >= 1.2f && t < 2)
+                    SkillFrame(skillFan, 8, 6, (int)(t * 24), ArenaPoint(fan.x, fan.y), 360 * ArenaScale, .5f, .68f, 0, opacity);
+            }
             foreach (var ink in inkSlashes)
             {
                 int index = state.tick - ink.start + (int)(elapsed * 1000 / room.rules.tickMs);

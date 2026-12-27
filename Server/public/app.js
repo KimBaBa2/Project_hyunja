@@ -671,7 +671,7 @@ const damageHits = [
 ];
 
 // The warning expires at frame 8. Keep its fixed origin for the cut and petals.
-const inkSlashes = new Map();
+const inkSlashes = new Map(), fanTails = new Map();
 const plumBlinks = new Map();
 const inkFrames = 73;
 const skillTitle = $('skillTitle');
@@ -726,6 +726,7 @@ function resetEffects() {
   clearSkillTitle();
   feedback.reset();
   inkSlashes.clear();
+  fanTails.clear();
   plumBlinks.clear();
   lighting.reset();
   slashes.length = 0;
@@ -1108,6 +1109,10 @@ function drawSkills(positions,ox,oy,scale,r,crowded,now) {
   guardHits.clear();
   const tick = frame.tick + (now-tickArrived)/rules.tickMs;
   const alpha = crowded ? 0.46 : 0.88;
+  for (const c of fanTails.values()) {
+    const t = (tick-c.start)*rules.tickMs/1000;
+    if (t>=1.2 && t<2) skillFrame(skills.fan,Math.floor(t*24),ox+c.x*scale,oy+c.y*scale,360*scale,.5,.68,0,alpha);
+  }
   for (const c of inkSlashes.values()) {
     const index = Math.floor(tick-c.start);
     if (index < inkFrames)
@@ -2087,7 +2092,7 @@ function draw() {
     ctx.fillText(title + '  ' + seconds.toFixed(1) + '초',w/2,43);
   }
   const moving = frame.players.some(p => world.get(p.id).x !== p.x || world.get(p.id).y !== p.y);
-  const effects = (inkSlashes.size || plumBlinks.size || frame.hazards.length || frame.cues?.length || frame.walls?.length) &&
+  const effects = (fanTails.size || inkSlashes.size || plumBlinks.size || frame.hazards.length || frame.cues?.length || frame.walls?.length) &&
     now-tickArrived < (frame.phase==='finished' ? 2000 : 150);
   if ((studio?.tracking || layoutMoving || moving || posing || feedback.active || dust.length || swingWarning || effects || plumActive || forceCombos.size || slashes.length || impacts.size || shake || lighting.lights.length) && !animation) {
     animation = requestAnimationFrame(() => {
@@ -2427,8 +2432,16 @@ function update(state) {
   }
   lighting.snapshot(previous,state);
   if (!previous || state.phase !== 'battle' || previous.tick > state.tick ||
-      previous.watching !== state.watching) inkSlashes.clear();
+      previous.watching !== state.watching) {
+    inkSlashes.clear();
+    fanTails.clear();
+  }
   if (state.phase === 'battle') {
+    // Keep the last pull position for the burst after the server releases the caster.
+    for (const [id,c] of fanTails)
+      if (state.tick-c.start >= 40) fanTails.delete(id);
+    for (const c of state.cues || [])
+      if (c.kind === 'TU1') fanTails.set(c.owner,c);
     for (const [key,c] of inkSlashes)
       if (state.tick-c.start >= inkFrames) inkSlashes.delete(key);
     for (const c of state.cues || [])
