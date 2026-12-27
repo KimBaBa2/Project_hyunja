@@ -123,28 +123,28 @@ test('activity refreshes on poison pulse, slash or released punch, even when it 
   const g=m.hazards.membership.get(a);
   assert.equal(g.members.get(a),1);
   assert.equal(m.hits.length,0);
-  a.ready=0;
-  m.step();
-  a.ready=0;
-  m.step();
-  assert.equal(m.tickHits.length,2);
-  assert.equal(g.members.get(a),3);
+  for(let tick=2;tick<=5;tick++){
+    a.ready=0;
+    m.step();
+    assert.equal(m.tickHits.length,tick===5?2:0);
+    assert.equal(g.members.get(a),tick);
+  }
   Object.assign(a,{augment:'hwasan',mode:'attack',ready:0});
   m.step();
-  assert.equal(g.members.get(a),3);
+  assert.equal(g.members.get(a),5);
   advance(m,2);
-  assert.equal(g.members.get(a),6);
+  assert.equal(g.members.get(a),8);
   Object.assign(a,{augment:'shaolin',ready:0,x:400,y:300});
   m.step();
   assert.ok(a.punch);
   choose(m,a,'guard');
-  assert.equal(g.members.get(a),6);
+  assert.equal(g.members.get(a),8);
   Object.assign(a,{mode:'attack',ready:0});
   m.step();
   b.y=c.y=350;
   advance(m,6);
   assert.equal(m.tickHits.length,0);
-  assert.equal(g.members.get(a),12);
+  assert.equal(g.members.get(a),14);
 });
 
 test('fixed red sites survive departures, hit bystanders once and disperse by 72 with 1s stun',()=>{

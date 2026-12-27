@@ -3,6 +3,7 @@
 // The canvas and the combat strip consume the same confirmed events. Never
 // infer a contact from a button, a telegraph, a swing or a missing player.
 globalThis.createBattleFeedback = function createBattleFeedback(ctx,wall) {
+  const poisonThreshold=5;
   const fire='#ffac82',gold='#ffda80',mint='#67f3c0',ice='#99dfff',ink='#09182d';
   const colors={hwasan:fire,shaolin:gold,tang:mint};
   const damage=new Set(['hit','H01','H03','H04','H09','H10','H13','H14','HU1','HU2','HU3',
@@ -87,7 +88,7 @@ globalThis.createBattleFeedback = function createBattleFeedback(ctx,wall) {
         else if(kind==='counter')announce('반격 · '+value+'명',gold,now,3);
         else if(kind==='stack'){
           if(!(state.gauge?.power&7))announce('독 '+value+'겹',mint,now,1);
-          else if(value===(state.cards?.includes('T04')?4:2))announce('폭발 임박',gold,now,1);
+          else if(value===poisonThreshold-1)announce('폭발 임박',gold,now,1);
         }
         else if(labels[kind]&&kind!=='H14')announce(labels[kind],color,now,2);
       }
@@ -259,7 +260,7 @@ globalThis.createBattleFeedback = function createBattleFeedback(ctx,wall) {
         if(flags&7)parts.push('연속 '+(flags&7));
         if(timer)parts.unshift('파산 표식');
       }else{
-        if(power&7)parts.push('독 '+(power&7)+'/'+(cards.includes('T04')?5:3));
+        if(power&7)parts.push('독 '+(power&7)+'/'+poisonThreshold);
         if(power&8)parts.push(cards.includes('T01')?'속사':'확산');
         if(power&16)parts.push(cards.includes('T07')?'고속 살포':cards.includes('T08')?'반혼향':'독막');
         if(flags&16)parts.push('유지');
@@ -271,7 +272,7 @@ globalThis.createBattleFeedback = function createBattleFeedback(ctx,wall) {
         ring(enemy.x,enemy.y,r+4,ink,3);
         ring(enemy.x,enemy.y,r+4,tint,2,Math.min(1,timer/time));
         if(me.augment==='tang'){
-          const max=cards.includes('T04')?5:3;
+          const max=poisonThreshold;
           for(let i=0;i<max;i++){
             const x=enemy.x+(i-(max-1)/2)*6;
             ctx.fillStyle=ink;ctx.fillRect(x-3,enemy.y+r+1,6,6);

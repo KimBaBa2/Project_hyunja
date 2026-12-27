@@ -52,11 +52,8 @@ export class Match {
   event = 0;
   result = null;
 
-  constructor({fullRoster = false, poisonThreshold = 3, random} = {}) {
+  constructor({fullRoster = false, random} = {}) {
     this.random=random;this.hazards = new Hazards(random);
-    // The five-stack comparison is opt-in for simulations, never a client setting.
-    if (![3,5].includes(poisonThreshold)) throw new RangeError('Invalid poison threshold');
-    this.poisonThreshold = poisonThreshold;
     this.fullRoster = fullRoster;
     this.required = fullRoster ? RULES.capacity : 2;
     this.bots = 0;
@@ -197,7 +194,7 @@ export class Match {
     }
     for (const p of alive) {
       if (!p.returning && p.mode !== 'evade' && this.tick>=p.stunUntil) {
-        const contacts = resolveAttack(p,alive,this.tick,attacks,pushes,this.poisonThreshold);
+        const contacts = resolveAttack(p,alive,this.tick,attacks,pushes);
         if (contacts) this.hazards.action(p,contacts,this.tick);
       }
       if (p.lastMove !== this.tick) p.walkTicks = 0;

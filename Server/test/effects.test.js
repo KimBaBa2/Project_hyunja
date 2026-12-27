@@ -528,11 +528,34 @@ test('08 iron guard counts original damage once, environment cannot charge count
     assert.equal(p.counter,30);
   }
 });
+test('normal poison detonates only on the fifth stack for 36 damage',()=>{
+  const [m,p,q]=setup('tang','shaolin');
+  p.cards[0]='T02';
+  q.x=412;
+  const hits=[];
+  for(let i=1;i<=4;i++){
+    fx.spray(p,m.players,hits);
+    assert.equal(p.poison.get(q).count,i);
+    assert.equal(hits.length,0);
+    assert.equal(p.recover,0);
+    p.now+=12;
+  }
+  fx.spray(p,m.players,hits);
+  assert.deepEqual(hits.map(h=>h[2]),[36]);
+  assert.equal(p.poison.has(q),false);
+  assert.equal(p.recover,3);
+});
+
 test('09 poison belongs to its attacker and expires separately',()=>{
   const [m,p,q,v]=setup('tang','tang','shaolin');
   const hits=[];p.cards[1]='T05';p.first=true;v.x=412;
   fx.spray(p,m.players,hits);fx.spray(q,m.players,hits);
   assert.equal(p.poison.get(v).count,2);assert.equal(q.poison.get(v).count,1);
+  for(let i=3;i<=4;i++){
+    p.now++;fx.spray(p,m.players,hits);
+    assert.equal(p.poison.get(v).count,i);
+    assert.equal(hits.length,0);
+  }
   p.now++;fx.spray(p,m.players,hits);
   assert.equal(hits.length,1);assert.equal(q.poison.get(v).count,1);
   assert.equal(hits[0][2],26);assert.equal(p.poison.get(v).count,1);
@@ -562,7 +585,7 @@ test('T13 only poisons within 1.8 units and reports the same radius',()=>{
 });
 test('10 five poison explosions cap healing at nine and transfer once',()=>{
   const [m,p,...rest]=setup('tang',...Array(5).fill('shaolin'));
-  for(const q of rest){q.x=415;p.poison.set(q,{count:2,until:99});}
+  for(const q of rest){q.x=415;p.poison.set(q,{count:4,until:99});}
   const hits=[];fx.spray(p,m.players,hits);
   assert.equal(hits.length,5);assert.equal(p.recover,9);
 });
