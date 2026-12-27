@@ -36,7 +36,7 @@ function topFive(players, stat) {
 
 function resolveDamage(hit, alive, cues) {
   const [source, target] = hit;
-  if (source) hit[2] += source.kills * RULES.attackPerKill;
+  if (source && hit[5]!=='followUp') hit[2] += source.kills * RULES.attackPerKill;
   if (target.cards.length) return fx.damage(hit, alive, cues);
   return hit[3] === 'rock' ? hit[2] : guardedDamage(target, hit[2]);
 }

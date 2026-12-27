@@ -303,7 +303,8 @@ function cardPicker(state,previous) {
     choosing=false;
     $('picker').close();
     label('pickerTitle',category+' 선택');
-    label('pickerCondition',condition);
+    const sword=round===1&&state.options?.[0]?.sect==='hwasan';
+    label('pickerCondition',sword?condition+' · 같은 적 연속 검격 시 처치 보너스는 1초에 한 번':condition);
     $('picker').querySelector('.eyebrow').textContent=round+' / '+cardCategories.length;
     $('choices').replaceChildren(...(done ? [] : state.options).map((c,index)=>{
       const button=document.createElement('button');

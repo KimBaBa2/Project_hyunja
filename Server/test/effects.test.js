@@ -519,13 +519,13 @@ test('H02 consumes H09 and H10 on the first of exactly three blades',()=>{
   assert.deepEqual(m.snapshot().swings.map(s=>[s.tick,!!s.strong]),[[20,false],[22,false],[24,false]]);
 });
 
-test('H02 with H09 and H10 gains one kill bonus per blade, including the first',()=>{
-  for(const [kills,total] of [[0,33],[5,48]]){
+test('H02 with H09 and H10 gets the kill bonus only on its first blade',()=>{
+  for(const [kills,total] of [[0,33],[5,38]]){
     const [m,p,q]=setup('hwasan','shaolin');
     p.cards[1]='H05'; // No strong blade.
     Object.assign(p,{kills,ready:0,first:true,stored:3,charged:60,echo:60});
     advance(m,5);
-    assert.deepEqual(m.hits.map(h=>[h.tick,h.damage]),[[21,21+kills],[23,6+kills],[25,6+kills]]);
+    assert.deepEqual(m.hits.map(h=>[h.tick,h.damage]),[[21,21+kills],[23,6],[25,6]]);
     assert.equal(q.maxHp-q.hp,total);
     assert.equal(p.dealt,total);
   }

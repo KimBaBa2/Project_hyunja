@@ -225,7 +225,7 @@ function cast(p,c,list,hits,game){
         }
         if(!stopped){
           swordPose(p,direction(p,q),4);
-          contact(rows,p,q,6,'HU2');
+          contact(rows,p,q,6,'HU2',i?'followUp':undefined);
         }
       });
       break;
@@ -415,7 +415,13 @@ export function slash(p,list,hits,q,period=6){
       // Charge and echo belong to the first blade, including for guard and kill bonuses.
       const charged=i===0?force:0, echoed=i===0&&echo;
       const bonus=4*charged+(echoed?3:0);
-      contact(rows,p,q,6+(strong?7:0)+bonus,echoed?'H10':charged?'H09':strong?'H04':'hit');
+      // Rapid cuts against one target share a kill bonus. Switching targets starts a new chain.
+      const follow=i>0||(p.bonusTarget===q&&p.bonusReady>p.now);
+      if(!follow&&p.kills){
+        p.bonusTarget=q;
+        p.bonusReady=p.now+20;
+      }
+      contact(rows,p,q,6+(strong?7:0)+bonus,echoed?'H10':charged?'H09':strong?'H04':'hit',follow?'followUp':undefined);
       const degrees=Math.round(direction(p,q)*18000/Math.PI)/100;
       // The triple releases every two ticks. A regular attack uses its actual cooldown.
       swordPose(p,degrees*Math.PI/180,triple ? 2 : period);

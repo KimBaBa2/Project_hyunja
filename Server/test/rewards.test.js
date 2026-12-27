@@ -55,6 +55,39 @@ test('poison can earn multiple kills with uncapped attack, without scaling later
   assert.deepEqual([p.kills,p.hp,p.dealt],[102,p.maxHp,169]);
 });
 
+test('same-target blades refresh at 20 ticks and switching targets starts a separate chain',()=>{
+  const [m,p,a,b]=fight('hwasan','shaolin','shaolin');
+  p.kills=5;
+  function cut(q){
+    p.target=q;p.ready=0;
+    m.step();
+    assert.equal(m.tickHits.length,1);
+    assert.equal(m.tickHits[0].to,q.id);
+    p.ready=1000;
+    return m.tickHits[0].damage;
+  }
+  assert.equal(cut(a),11);
+  while(m.tick<39)m.step();
+  assert.equal(cut(a),6);
+  assert.equal(cut(a),11);
+  assert.equal(cut(b),11);
+  assert.equal(cut(b),6);
+});
+
+test('HU2 has one independent kill bonus, even when the first cut was parried',()=>{
+  for(const parry of [false,true]){
+    const [m,p,q]=fight('hwasan','hwasan');
+    p.cards[5]='HU2';p.kills=5;
+    if(parry)Object.assign(q,{parry:30,blocks:1});
+    assert.equal(ultimate(p,m.tick,m.players),'applied');
+    for(let i=0;i<=20;i++)m.step();
+    assert.deepEqual(m.hits.map(h=>h.damage),[parry?0:11,6,6,6,6,6]);
+    p.ready=0;
+    m.step();
+    assert.equal(m.tickHits[0].damage,11);
+  }
+});
+
 test('a delayed ultimate gets the bonus and heals its caster on the final elimination',()=>{
   const [m,p,q] = fight('hwasan','shaolin');
   p.hp=15; p.kills=2; q.hp=26;
