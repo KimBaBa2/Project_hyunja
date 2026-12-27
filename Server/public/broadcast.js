@@ -17,40 +17,61 @@ globalThis.createBroadcast = function createBroadcast(map) {
   const time=seconds=>Math.floor(seconds/60)+':'+String(Math.floor(seconds%60)).padStart(2,'0');
   let lens, tracking=false, duelIds=[], leader, focus, defender, end=false;
   let film=[], playback, tickMs, maxHp, lastKey, lastStory, currentStage;
+  let intensity=0, featureStart=0, featureSeq, featureId;
   const panels=[el('duel').firstElementChild,el('duel').lastElementChild];
   for (const panel of panels) {
     // Only fixed markup here. Player names and victory lines always use textContent.
     panel.innerHTML='<div><b></b><strong></strong></div><div class="gauge"><i></i><i></i></div><small></small>';
   }
+  let autoPending=false, automatic=false, finaleDelay=0;
   const stop=()=>{
     cancelAnimationFrame(playback);
     el('review').hidden=true;
+    el('outcome').inert=false;
+    if (automatic) wall.classList.add('ending');
+    automatic=autoPending=false;
+    finaleDelay=0;
   };
   el('stopReplay').onclick=stop;
   el('historyOpen').onclick=()=>el('history').showModal();
-  el('recapPlay').onclick=()=>{
-    if (!end || film.length<2) return;
+  el('recapPlay').onclick=()=>replay(false);
+  function replay(auto) {
+    if (!end || film.length<2 || !el('review').hidden) return;
+    automatic=auto;
+    el('outcome').inert=true;
+    text(el('stopReplay'),auto?'마지막 일격　× 0.5　건너뛰기':'REPLAY　× 0.5　닫기');
     const canvas=el('replay');
     canvas.width=film[0].canvas.width;
     canvas.height=film[0].canvas.height;
     const ctx=canvas.getContext('2d'),start=performance.now();
     el('review').hidden=false;
-    let index=0;
+    // Hold the confirmed final frame, then replay just the decisive exchange.
+    // Reuse the manual replay buffer. Never drive update(), sound or input here.
+    const last=film.at(-1);
+    let index=auto ? film.findIndex(f=>(last.tick-f.tick)*tickMs<=850) : 0;
+    const first=film[index].tick;
     function next(now) {
-      const tick=film[0].tick+(now-start)/tickMs/2;
+      const elapsed=now-start-(auto?150:0);
+      const tick=first+elapsed/tickMs/2;
       while(index+1<film.length && film[index+1].tick<=tick) index++;
-      if (tick>film.at(-1).tick+400/tickMs) return stop();
+      if (tick>last.tick+(auto?110:400)/tickMs) return stop();
+      const source=elapsed<0 ? last.canvas : film[index].canvas;
+      const scale=Math.min(canvas.width/source.width,canvas.height/source.height);
+      const w=source.width*scale, h=source.height*scale;
       ctx.clearRect(0,0,canvas.width,canvas.height);
-      ctx.drawImage(film[index].canvas,0,0,canvas.width,canvas.height);
+      ctx.drawImage(source,(canvas.width-w)/2,(canvas.height-h)/2,w,h);
       playback=requestAnimationFrame(next);
     }
-    playback=requestAnimationFrame(next);
-  };
+    next(start);
+  }
 
   function reset(){
     stop();
     film=[];
     end=tracking=false;
+    intensity=0;
+    featureId=featureSeq=undefined;
+    delete wall.dataset.act;
     map.style.removeProperty('transform-origin');
     lens=lastKey=lastStory=currentStage=leader=focus=defender=null;
     duelIds=[];
@@ -84,6 +105,35 @@ globalThis.createBroadcast = function createBroadcast(map) {
     film.push({canvas,tick:state.tick});
     while ((state.tick-film[0].tick)*tickMs>3000) film.shift();
     if (end) el('recapPlay').hidden=film.length<3;
+    if (autoPending) {
+      autoPending=false;
+      replay(true);
+    }
+  }
+
+  // Fade the floor through progressively cooler shadows. Draw all combat
+  // indicators afterwards at full brightness, including the hazard telegraphs.
+  function backdrop(ctx,points,w,h,now) {
+    const amount=prominence(now);
+    const at=amount && points.get(featureId);
+    if (!intensity && !at) return;
+    const x=at ? at.x : w/2, y=at ? at.y : h/2;
+    const range=Math.max(w,h);
+    const light=ctx.createRadialGradient(x,y,0,x,y,range*.62);
+    light.addColorStop(0,at ? '#ffcc7638' : 'transparent');
+    light.addColorStop(.32,'#0d13305c');
+    light.addColorStop(1,'#040714eb');
+    ctx.save();
+    ctx.globalAlpha=Math.min(.88,intensity+(at ? amount*.55 : 0));
+    ctx.fillStyle=light;
+    ctx.fillRect(0,0,w,h);
+    ctx.restore();
+  }
+
+  function prominence(now) {
+    if (!featureId || end || reduced.matches) return 0;
+    const age=now-featureStart;
+    return Math.max(0,Math.min(1,age/260,(2100-age)/550));
   }
 
   function camera(living,world,hazards,w,h,top,now){
@@ -99,17 +149,26 @@ globalThis.createBroadcast = function createBroadcast(map) {
     }
     const l=Math.min(...xs),r=Math.max(...xs),u=Math.min(...ys),d=Math.max(...ys);
     const cap=living.length<=2?3.6:living.length<=4?2.8:living.length<=8?2.1:1.6;
-    const target=Math.max(.01,Math.min(cap*w/1150,(w-146)/Math.max(1,r-l),(h-top-170)/Math.max(1,d-u)));
-    const cx=(l+r)/2,cy=(u+d)/2;
+    const amount=prominence(now);
+    const at=amount && world.get(featureId);
+    const target=Math.max(.01,Math.min(cap*w/1150*(1+.14*amount),(w-146)/Math.max(1,r-l),(h-top-170)/Math.max(1,d-u)));
+    let cx=(l+r)/2,cy=(u+d)/2;
+    if (at) {
+      cx+=(at.x-cx)*amount*.6;
+      cy+=(at.y-cy)*amount*.6;
+    }
     const blend=!lens || reduced.matches ? 1 : 1-Math.exp(-Math.max(0,now-lens.t)/165);
     const follow=(a,b)=>a+(b-a)*blend;
     const fit=(v,lo,hi)=>Math.min(hi,Math.max(lo,v));
     const scale=Math.min(target,follow(lens?.scale??target,target));
     const rx=(w-146)/scale/2,ry=(h-top-170)/scale/2;
+    // The shot can use only spare space. Keep every survivor and hazard in view.
+    cx=fit(cx,r-rx,l+rx);
+    cy=fit(cy,d-ry,u+ry);
     const x=fit(follow(lens?.x??cx,cx),r-rx,l+rx);
     const y=fit(follow(lens?.y??cy,cy),d-ry,u+ry);
-    tracking=Math.abs(x-cx)+Math.abs(y-cy)+100*Math.abs(scale-target)>.1;
-    lens={x,y,scale,t:now};
+    tracking=amount>0 || Math.abs(x-cx)+Math.abs(y-cy)+100*Math.abs(scale-target)>.1;
+    lens={x,y,scale,t:now,duel:living.length===2,w,h,top};
     return {scale,ox:w/2-x*scale,oy:(h+top-46)/2-y*scale};
   }
 
@@ -162,7 +221,10 @@ globalThis.createBroadcast = function createBroadcast(map) {
     text(el('verdict'),verdict);
     el('prologue').hidden=!result.victoryLine;
     wall.classList.add('final');
-    wall.classList.toggle('ending',liveEnd);
+    const first=film.findIndex(f=>(state.tick-f.tick)*tickMs<=850);
+    autoPending=liveEnd && duelIds.length===2 && !reduced.matches && first>=0 && film.length-first>=3;
+    finaleDelay=autoPending ? .15+2*(state.tick-film[first].tick)*tickMs/1000 : 0;
+    wall.classList.toggle('ending',liveEnd && !autoPending);
     el('highlight').hidden=!best;
     if(best)text(el('highlight'),['경기 명장면',time(best.tick*tickMs/1000),byId.get(best.id)?.nickname,best.title,best.detail].filter(Boolean).join('  ·  '));
     el('journey').hidden=!finish;
@@ -212,6 +274,20 @@ globalThis.createBroadcast = function createBroadcast(map) {
     leader=kills.get(order[0]?.id)>0 ? order[0].id : 0;
     defender=data.defender;
     focus=data.focus?.id;
+    const act=n<=2?5:n<=4?4:n<=8?3:n<=16?2:n<=50?1:0;
+    intensity=live ? [0,.18,.33,.49,.65,.83][act] : 0;
+    if (wall.dataset.act!==String(act)) wall.dataset.act=String(act);
+    const event=data.focus;
+    if (!live || !event || !event.id || (n===2 && event.title!=='기사회생')) {
+      featureId=undefined;
+    } else if (event.seq!==featureSeq) {
+      featureSeq=event.seq;
+      // The banner may still be visible after reconnect. Never replay the camera move.
+      if (prev?.phase==='battle' && event.tick>prev.tick && state.tick-event.tick<2) {
+        featureId=event.id;
+        featureStart=performance.now();
+      } else featureId=undefined;
+    }
     wall.classList.toggle('live',live);
     wall.classList.toggle('preview',preview);
     wall.classList.toggle('pair',live && n===2);
@@ -221,8 +297,8 @@ globalThis.createBroadcast = function createBroadcast(map) {
       el('stage').animate([{opacity:.3,transform:'scale(.92)'},{opacity:1,transform:'scale(1)'}],{duration:380});
     }
     text(el('onAir'),live?'● LIVE　'+time(state.tick*tickMs/1000):'공용 전장');
-    el('desk').hidden=false;
     const duel=live && n===2;
+    el('desk').hidden=duel;
     el('duel').hidden=!duel;
     if (duel) {
       if (!duelIds.length || duelIds.some(id=>!byId.get(id)?.hp)) duelIds=alive.slice().sort((a,b)=>a.x-b.x).map(p=>p.id);
@@ -281,7 +357,8 @@ globalThis.createBroadcast = function createBroadcast(map) {
     }
     currentStage=stage;
   }
-  return {update,reset,record,mark,identify,camera,disconnect:stop,
+  return {update,reset,record,mark,identify,camera,backdrop,disconnect:stop,
+    get finaleDelay(){return finaleDelay;},
     get tracking(){return tracking;},get duel(){return !!duelIds.length && !end;},
     get lastLens(){return lens;}};
 };

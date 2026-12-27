@@ -95,7 +95,7 @@ globalThis.createBattleFeedback = function createBattleFeedback(ctx,wall) {
   }
   function announce(text,color,start,rank){
     if(!wall&&(!message||message.until<=start||message.rank<=rank))
-      message={text,color,rank,until:start+(rank>3?650:410)};
+      message={text,color,rank,until:start+(rank===6?1350:rank>3?650:410)};
   }
   // Numbers outlive the impact sparks. Alternate sides and heights on rapid hits.
   function popup(e,start,label,color,big=false){
@@ -104,7 +104,7 @@ globalThis.createBattleFeedback = function createBattleFeedback(ctx,wall) {
     if(popups.length>=32)popups.shift();
     popups.push({target:e.target,x:e.x,y:e.y,start,label,color,big,lane});
   }
-  function collect(state,prev,now,tickMs,baseReach){
+  function collect(state,prev,now,tickMs,baseReach,maxHp){
     const people=new Map(state.players.map(p=>[p.id,p]));
     const focus=wall?0:state.watching||state.selfId;
     const mine=people.get(focus);
@@ -203,6 +203,20 @@ globalThis.createBattleFeedback = function createBattleFeedback(ctx,wall) {
       announce(title+'  '+(victims>1?victims+'명':best.value),tint,now,3);
     }
     kills=Math.max(kills,(state.kills||0)-(prev.kills||0));
+    // Only label a comeback with evidence of a real kill reward. A phone
+    // can miss a feedback slot, or take another hit in the second tick.
+    if(kills && mine?.hp && !state.watching && state.phase==='battle'){
+      const reward=Math.floor(maxHp/2);
+      const restored=events.find(e=>e.owner===focus && e.kind==='heal' && e.value===reward);
+      if(restored && (restored.tick===state.tick || !(mine.impact&3))){
+        // Same-tick passive healing precedes the reward and already belongs
+        // to the pre-reward HP. Discard only healing from a later tick.
+        const later=events.filter(e=>e.owner===focus && e.tick>restored.tick && heal.has(e.kind));
+        const start=mine.hp-reward-later.reduce((sum,e)=>sum+e.value,0);
+        if(start>0 && start<=maxHp*.1 && mine.hp<maxHp)
+          announce('기사회생  '+start+' → '+(start+reward),mint,now,6);
+      }
+    }
     if(kills)announce((victims>1?victims+'명 명중 · ':'')+(best?.kind==='TU3'?'만천화우 · ':'')+(kills>1?kills+'명 ':'')+'처치',gold,now,5);
     // Prefer death locations and high-impact contacts in a packed arena.
     if(active.length>48){
