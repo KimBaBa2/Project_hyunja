@@ -131,7 +131,7 @@ async function run(game,browser) {
   assert.equal((await extra.send({type:'choose',mode:'guard',seq:1})).status,'invalid');
   console.log('150 registered, 151st spectating, countdown',countdownMs,'ms');
 
-  const setupMs = (rules.selectionRounds * rules.selectionSeconds + rules.zoneSeconds) * 1000;
+  const setupMs = (rules.selectionSeconds + rules.zoneSeconds) * 1000;
   const started = await wall.until(m=>m.phase==='battle',setupMs+12000);
   const battleStart = elapsed();
   const selectionMs = battleStart-selectionStart;

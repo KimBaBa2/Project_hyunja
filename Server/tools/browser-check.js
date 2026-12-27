@@ -75,18 +75,17 @@ try {
   for (const phone of [a,b]) {
     assert.equal(await phone.locator('#choices [data-choice]').count(),3);
     await phone.locator('#choices [data-choice=H02]').tap();
-    await see(phone,'current','선택 완료');
+    await phone.waitForFunction(()=>frame.round===2);
     assert.ok(await phone.locator('[data-mode=guard]').isDisabled());
   }
   await a.reload();
-  await see(a,'current','선택 완료');
-  assert.ok(await a.locator('#picker').isHidden());
-  await see(wall,'tick','확정 2명');
+  await a.waitForFunction(()=>frame?.round===2);
+  assert.ok(await a.locator('#picker').isVisible());
+  await see(wall,'tick','완료 0/2명');
   // Fix both loadouts so random parries, shields and bonus damage cannot change the guard check.
   await Promise.all([a,b].map(async (page,i)=>{
     for (const id of ['H05','H09','H11','H15','HU2']) {
       await page.locator('#choices [data-choice='+id+']').tap({timeout:15000});
-      await see(page,'current','선택 완료');
     }
     await page.locator('[data-zone='+(i ? 'D' : 'A')+']').tap({timeout:15000});
   }));

@@ -255,7 +255,8 @@ test('a last-second registration keeps normal timing even after disconnect', () 
   assert.equal(room.snapshot(5000).phase,'selection');
   assert.equal(room.match.bots,149);
   room.step(64999);
-  assert.equal(room.snapshot(64999).round,6);
+  assert.equal(room.snapshot(64999).remaining,1);
+  assert.equal(room.snapshot(64999).selecting,0);
   room.step(75000);
   assert.equal(room.snapshot(75000).phase,'battle');
 });

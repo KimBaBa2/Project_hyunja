@@ -57,6 +57,11 @@ test('분파별 외형을 복원하고 0초부터 선택을 잠근다', () => {
   assert.ok([0,1,2].includes(b.player.hair));
   assert.ok(room.view(state,a).options.every(card=>card.sect==='shaolin'));
   room.step(55000);
+  assert.equal(room.view(room.snapshot(55000),a).round,1);
+  for (let round=1; round<=5; round++) {
+    const choice = room.view(room.snapshot(55000),a).options[0].id;
+    assert.equal(room.pick(a,{type:'card',round,choice},55000),'applied');
+  }
   assert.equal(room.pick(a,{type:'card',round:6,choice:'SU1'},55001),'applied');
   room.step(75000);
   assert.equal(room.snapshot(75000).phase,'battle');

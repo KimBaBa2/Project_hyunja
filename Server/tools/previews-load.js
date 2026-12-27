@@ -50,8 +50,12 @@ async function trial(download) {
           client.ws.send(JSON.stringify({type:'card',choice,round}));
           assert.equal((await ack).status,'applied');
           acks.push(performance.now()-sent);
-          const saved=await client.until(m=>m.phase==='selection'&&m.round===round&&m.cards.length===round);
-          assert.equal(saved.cards.at(-1),choice);
+          if (round < 6) {
+            const saved=await client.until(m=>m.phase==='selection'&&m.round===round+1);
+            assert.equal(saved.cards.at(-1),choice);
+          } else {
+            await client.until(m=>m.phase==='zone');
+          }
         };
         await Promise.all([files,select()]);
       }));

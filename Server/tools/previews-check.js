@@ -25,7 +25,7 @@ try{
     return page.evaluate(({round,options})=>{
       window.openedAt=performance.now();
       // Exercise a player at the end of the request window.
-      frame={...frame,selfId:29,round,options,cards:Array(round-1),remaining:10};
+      frame={...frame,selfId:29,round,options,cards:Array(round-1),remaining:rules.selectionSeconds};
       enable(false,true);
       cardPicker(frame,null);
     },{round,options});
@@ -76,7 +76,8 @@ try{
   await page.locator('[data-choice=H12]').tap();
   await page.waitForFunction(()=>!document.querySelector('#choices img'));
   assert.deepEqual(await page.evaluate(()=>window.picks),[{type:'card',round:4,choice:'H11'}]);
-  await page.evaluate(()=>cardPicker({...frame,cards:[1,2,3,'H11']},frame));
+  await show('hwasan',6);
+  await page.evaluate(()=>cardPicker({...frame,cards:[1,2,3,'H11',5,'HU1'],options:undefined},frame));
   assert.equal(await popup.isVisible(),false);
   assert.equal(await page.locator('#choices img').count(),0);
   times.sort((a,b)=>a-b);

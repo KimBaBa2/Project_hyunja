@@ -266,10 +266,11 @@ function cardPicker(state,previous) {
   }
   label('current',done?'선택 완료':category+' 선택 중');
   label('pickerTime',state.remaining+'초');
+  $('pickProgress').max=rules.selectionSeconds;
   $('pickProgress').value=state.remaining;
   $('augment').disabled=done;
-  label('augmentName',done?state.options.find(c=>c.id===state.cards.at(-1)).name:title);
-  label('augmentEffect',done?'확정':'선택 열기');
+  label('augmentName',done?'선택 완료':title);
+  label('augmentEffect',done?'다른 참가자 대기 중':'선택 열기');
 }
 
 function showAugment(id) {
@@ -2274,7 +2275,8 @@ function update(state) {
   const focus = wall ? null : state.players.find(p => p.id === id);
   const count = wall ? state.players.filter(p => p.hp && p.augment).length : 0;
   const selecting = state.phase === 'selection';
-  label('tick', selecting ? state.round+'/6회 · 확정 '+state.picked+'명 · ' + state.remaining + '초' : '진행 ' + Math.floor(state.tick * rules.tickMs / 1000) + '초' +
+  label('tick', selecting ? (wall ? '선택 완료 '+state.picked+'/'+state.selecting+'명' :
+    me ? '카드 '+state.round+'/'+rules.selectionRounds : '카드 선택') + ' · ' + state.remaining + '초' : '진행 ' + Math.floor(state.tick * rules.tickMs / 1000) + '초' +
     (count ? ' · 문파 ' + count + '명' : ''));
   label('count', '생존 ' + state.alive + ' / ' + state.count + '명');
   label('notice', !wall && selecting && !me && !state.watching ? '전투가 시작되면 자동으로 관전합니다' : '');

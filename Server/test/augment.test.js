@@ -26,7 +26,7 @@ test('only three sects, editable until deadline; spectator and expired requests 
   room.step(5000);
   assert.equal(room.enter('a').player.augment,'hwasan');
   assert.equal(a.player.seq,0);
-  assert.equal(room.snapshot(5000).round,1);
+  assert.equal(room.view(room.snapshot(5000),a).round,1);
   assert.equal(game.tick,0);
   assert.deepEqual(game.players.map(p=>p.augment),['hwasan','tang','shaolin']);
   assert.equal(room.pick(b,pick('tang'),5001),'invalid');
@@ -35,7 +35,7 @@ test('only three sects, editable until deadline; spectator and expired requests 
   assert.equal(room.pick(a,card,5020),'applied');
   assert.equal(room.pick(a,card,5030),'duplicate');
   room.step(15000);
-  assert.equal(room.pick(a,card,15001),'invalid');
+  assert.equal(room.pick(a,card,15001),'duplicate');
   room.step(75000);
   assert.equal(a.player.cards[0],'H01');
   assert.ok(game.players.every(p=>p.cards.length===6));
@@ -43,7 +43,7 @@ test('only three sects, editable until deadline; spectator and expired requests 
   assert.equal(game.tick,1);
 });
 
-test('everyone choosing early still leaves all clocks and players frozen for ten seconds',()=>{
+test('an idle selection keeps the battle frozen with one shared deadline',()=>{
   const room = new Room(new Match());
   const players = ['a','b'].map(name=>room.enter(name));
   for(const member of players) room.save(member,{nickname:String(member.id),victoryLine:''},0);
@@ -52,10 +52,85 @@ test('everyone choosing early still leaves all clocks and players frozen for ten
   room.step(5000);
   const before = room.snapshot(5002);
   for(let now=5050; now<15000; now+=50) room.step(now);
-  assert.deepEqual(room.snapshot(14999),{...before,remaining:1});
+  assert.deepEqual(room.snapshot(14999),{...before,remaining:51});
   assert.equal(before.phase,'selection');
   room.step(75000);
   assert.equal(room.snapshot(75000).phase,'battle');
+});
+
+function startSelection(fullRoster = false) {
+  const room = new Room(new Match({fullRoster}));
+  const [a,b] = ['a','b'].map(name => {
+    const member = room.enter(name);
+    room.save(member,{nickname:name,victoryLine:''},0);
+    return member;
+  });
+  if (fullRoster) room.fillWithBots();
+  room.start(0);
+  room.step(5000);
+  const view = (member,now) => room.view(room.snapshot(now),member);
+  function choose(member,now) {
+    const {round,options} = view(member,now);
+    const request = {type:'card',round,choice:options[0].id};
+    assert.equal(room.pick(member,request,now),'applied');
+    return request;
+  }
+  return {room,a,b,view,choose};
+}
+
+test('personal rounds share 60 seconds, resume on reconnect and start a full zone timer',()=>{
+  const {room,a,b,view,choose} = startSelection();
+  const observer = room.enter('observer');
+  const first = choose(a,8000);
+  assert.equal(view(a,8000).remaining,57);
+  assert.equal(view(a,8000).round,2);
+  assert.equal(room.pick(observer,first,8000),'invalid');
+  room.leave(a,9000);
+  room.step(17000);
+  assert.equal(view(b,17000).round,1);
+  assert.equal(view(room.enter('a'),17000).round,2);
+  assert.equal(view(a,17000).remaining,48);
+  for (let i=2;i<=6;i++) choose(a,18000+i);
+  assert.equal(room.pick(a,first,19000),'invalid');
+  assert.equal(room.snapshot(19000).picked,1);
+  assert.equal(room.snapshot(19000).selecting,2);
+  assert.equal(view(a,19000).options,undefined);
+  assert.equal(view(b,19000).picked,undefined);
+  for (let i=1;i<=6;i++) choose(b,34994+i);
+  assert.equal(room.snapshot(35000).phase,'zone');
+  assert.equal(room.snapshot(35000).remaining,10);
+  room.step(44999);
+  assert.equal(room.snapshot(44999).phase,'zone');
+  room.step(45000);
+  assert.equal(room.snapshot(45000).phase,'battle');
+});
+
+test('last unfinished phone leaving completes only missing cards including bots',()=>{
+  const {room,a,b,choose} = startSelection(true);
+  const first = choose(b,5100);
+  for (let i=1;i<=6;i++) choose(a,5200+i);
+  room.leave(b,6000);
+  assert.equal(room.snapshot(6000).phase,'zone');
+  assert.equal(room.enter('b').player.cards[0],first.choice);
+  assert.ok(room.match.players.every(p=>p.cards.length===6));
+  assert.equal(room.pick(b,first,6001),'invalid');
+});
+
+test('zero phones wait for the deadline and timeout keeps all manual picks',()=>{
+  const {room,a,b,choose} = startSelection();
+  room.leave(a,5100);
+  room.leave(b,5200);
+  assert.equal(room.snapshot(5200).phase,'selection');
+  room.enter('a');
+  for (let i=0;i<4;i++) choose(a,64996+i);
+  const manual = [...a.player.cards];
+  const {options,round} = room.view(room.snapshot(64999),a);
+  assert.equal(room.pick(a,{type:'card',round,choice:options[0].id},65000),'invalid');
+  room.step(65000);
+  assert.deepEqual(a.player.cards.slice(0,4),manual);
+  assert.equal(a.player.cards.length,6);
+  assert.equal(b.player.cards.length,6);
+  assert.equal(room.snapshot(65000).phase,'zone');
 });
 
 test('wall and phones see one confirmed choice across retries, reconnect and rematch', async t => {

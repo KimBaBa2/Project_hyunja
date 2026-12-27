@@ -68,7 +68,6 @@ export class Room {
   selectionEnd = null;
   zoneEnd = null;
   zones = null;
-  round = 0;
   notice = '';
   nextId = 1;
   fillBots = false;
@@ -95,9 +94,10 @@ export class Room {
     return member;
   }
 
-  leave(member) {
+  leave(member, now = performance.now()) {
     member.online = false;
     if (member.player) Object.assign(member.player, {online:false, skillCasts:null});
+    if (member.player) this.checkSelection(now);
   }
 
   // Reserve empty slots until the deadline so a bot can never displace a person.
@@ -182,10 +182,14 @@ export class Room {
     }
     if (!member.player || this.selectionEnd === null || now >= this.selectionEnd) return 'invalid';
     const p = member.player;
-    if(request?.type!=='card' || request.round!==this.round ||
-      !choices(p,this.round).some(c=>c.id===request.choice)) return 'invalid';
-    if(p.cards.length===this.round) return p.cards.at(-1)===request.choice?'duplicate':'locked';
+    if (!member.online || request?.type !== 'card') return 'invalid';
+    const round = p.cards.length + 1;
+    if (request.round === p.cards.length && p.cards.length > 0)
+      return p.cards.at(-1) === request.choice ? 'duplicate' : 'locked';
+    if (round > RULES.selectionRounds || request.round !== round ||
+        !choices(p, round).some(c => c.id === request.choice)) return 'invalid';
     p.cards.push(request.choice);
+    if (round === RULES.selectionRounds) this.checkSelection(now);
     return 'applied';
   }
 
@@ -214,21 +218,35 @@ export class Room {
     }
   }
 
+  selectionProgress() {
+    let selecting = 0, picked = 0;
+    for (const member of this.members.values()) {
+      if (!member.online || !member.player) continue;
+      selecting++;
+      if (member.player.cards.length === RULES.selectionRounds) picked++;
+    }
+    return {selecting, picked};
+  }
+
+  checkSelection(now) {
+    if (this.selectionEnd === null) return;
+    if (now < this.selectionEnd) {
+      const {selecting, picked} = this.selectionProgress();
+      if (!selecting || picked !== selecting) return;
+    }
+    for (const player of this.match.players) {
+      while (player.cards.length < RULES.selectionRounds)
+        this.autoPick(player, player.cards.length + 1);
+    }
+    this.zoneEnd = Math.min(now, this.selectionEnd) + RULES.zoneSeconds * 1000;
+    this.zones = new ZoneSelection();
+    this.selectionEnd = null;
+  }
+
   step(now) {
-    // Keep broadcasting the room clock without advancing a single combat timer.
     if (this.selectionEnd !== null) {
-      while (this.selectionEnd!==null && now >= this.selectionEnd) {
-        for (const p of this.match.players) {
-          if (p.cards.length < this.round) this.autoPick(p, this.round);
-        }
-        this.round++;
-        if (this.round > RULES.selectionRounds) {
-          this.zoneEnd = this.selectionEnd + RULES.zoneSeconds * 1000;
-          this.zones = new ZoneSelection();
-          this.selectionEnd = null;
-        } else this.selectionEnd += RULES.selectionSeconds * 1000;
-      }
-      if (this.selectionEnd !== null) return;
+      if (now < this.selectionEnd) return;
+      this.checkSelection(now);
     }
     if (this.zoneEnd !== null) {
       if (now < this.zoneEnd) return;
@@ -257,7 +275,6 @@ export class Room {
       return;
     }
     this.assignDefaults();
-    this.round = 1;
     this.selectionEnd = now + RULES.selectionSeconds * 1000;
   }
 
@@ -281,8 +298,7 @@ export class Room {
     }
     if (this.selectionEnd !== null) {
       state.phase = 'selection';
-      state.round = this.round;
-      state.picked = this.match.players.filter(p=>p.cards.length===this.round).length;
+      Object.assign(state, this.selectionProgress());
       state.remaining = Math.max(0, Math.ceil((this.selectionEnd - now) / 1000));
     }
     if (this.zoneEnd !== null) {
@@ -295,7 +311,7 @@ export class Room {
   }
 
   view(state, member) {
-    const {roster, ...shared} = state;
+    const {roster, selecting, picked, ...shared} = state;
     if (roster) return {...shared, editable:!!member.id && (!!member.nickname || roster.length < RULES.capacity),
       selfId:member.id, loadout:member.nickname ? member.loadout : null,
       registered:!!member.nickname, watching:0, record:null};
@@ -307,7 +323,9 @@ export class Room {
     const self = member.player || member;
     if (state.phase === 'battle' && !self.hp)
       self.watching = spectatorTarget(this.match.players, state.hits, self);
-    return {...nearby(shared, self), cards:self.cards,...privateState(self),
-      options:member.player && state.round ? choices(self,state.round):undefined, selfId:member.player?.id || 0};
+    const round = member.player && state.phase === 'selection'
+      ? Math.min(self.cards.length + 1, RULES.selectionRounds) : undefined;
+    return {...nearby(shared, self), round, cards:self.cards,...privateState(self),
+      options:round && self.cards.length < round ? choices(self, round) : undefined, selfId:member.player?.id || 0};
   }
 }
