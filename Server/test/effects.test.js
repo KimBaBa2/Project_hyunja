@@ -516,8 +516,91 @@ test('07 S08 against wall deals one collision hit',()=>{
   const [m,p,q]=setup('shaolin','tang');
   m.walls.push({x:p.x,y:p.y,until:100,owner:p.id});
   m.choose(p,{type:'choose',mode:'guard',seq:1});m.step();
+  advance(m,4);
+  assert.equal(q.hp,300);
+  m.step();
   assert.equal(q.hp,276);assert.equal(m.tickHits.length,1);
+  m.step();
+  assert.equal(q.hp,276);
 });
+test('S08 follows the moving caster, resolves once at tick five, then leaves the wave in place',()=>{
+  const [m,p,leaving,entering]=setup('shaolin','tang','hwasan');
+  for(const v of m.players)v.root=100;
+  p.cards[3]='S12';
+  p.counter=17;
+  entering.x=560;
+  m.choose(p,{type:'choose',mode:'guard',seq:1});
+  m.step();
+  const start=m.tick;
+  assert.equal(p.counter,0);
+  assert.equal(p.counterReady,start+40);
+  assert.equal(p.guardReady,180);
+  p.x=510;
+  leaving.x=400;
+  m.choose(p,{type:'choose',mode:'attack',seq:2});
+  advance(m,4);
+  assert.deepEqual(m.snapshot().cues,[{kind:'rebound',owner:p.id,start,x:510,y:300}]);
+  assert.deepEqual([leaving.x,entering.x,p.shield],[400,560,0]);
+  m.step();
+  assert.deepEqual([leaving.x,entering.x,p.shield,p.shieldEnd],[400,603.2,5,m.tick+60]);
+  assert.deepEqual(p.recentFeedback.filter(e=>e.kind==='counter').map(e=>e.value),[1]);
+  p.x=520;
+  advance(m,7);
+  assert.equal(m.snapshot().cues[0].x,510);
+  assert.equal(entering.x,603.2);
+  assert.equal(p.shieldEnd,start+65);
+  m.step();
+  assert.deepEqual(m.snapshot().cues,[]);
+});
+
+test('charged rebound counts immune fighters for S12 and caps the shield at four',()=>{
+  for(const count of [0,1,4,5]){
+    const [m,p,...targets]=setup('shaolin','tang','tang','tang','tang','tang');
+    Object.assign(p,{mode:'guard',counter:18,root:100});
+    p.cards[3]='S12';
+    targets.forEach((q,i)=>Object.assign(q,{x:i<count?450:600,root:100,anchor:100}));
+    advance(m,5);
+    assert.equal(p.shield,0);
+    assert.equal(p.counterReady,61);
+    assert.equal(m.snapshot().cues.length,1);
+    m.step();
+    assert.equal(p.shield,Math.min(count,4)*5);
+    assert.equal(m.snapshot().cues.length,1);
+    assert.equal(p.recentFeedback.some(e=>e.kind==='counter'),false);
+    assert.equal(targets[0].x,count?450:600);
+    // A switch to S08 during the shared cooldown must not restart the wave.
+    m.choose(p,{type:'choose',mode:'attack',seq:1});
+    m.choose(p,{type:'choose',mode:'guard',seq:2});
+    m.step();
+    assert.equal(m.snapshot().cues[0].start,21);
+    assert.equal(p.counterReady,61);
+  }
+});
+
+test('elimination during windup leaves the full visual at the last point without combat effects',()=>{
+  for(const perk of ['S11','S12']){
+    const [m,p,q,v]=setup('shaolin','tang','hwasan');
+    for (const fighter of m.players)fighter.root=100;
+    v.x=600;
+    p.cards[3]=perk;
+    p.counter=18;
+    m.step();
+    p.x=412;
+    m.walls.push({x:p.x,y:p.y,until:100,owner:q.id});
+    v.extra.push([v,p,500]);
+    m.step();
+    assert.equal(p.hp,0);
+    advance(m,4);
+    assert.deepEqual(m.snapshot().cues,[{kind:'rebound',owner:p.id,start:21,x:412,y:300}]);
+    assert.deepEqual([q.x,q.hp,p.shield],[436,300,0]);
+    assert.deepEqual(m.tickHits,[]);
+    advance(m,7);
+    assert.equal(m.snapshot().cues.length,1);
+    m.step();
+    assert.deepEqual(m.snapshot().cues,[]);
+  }
+});
+
 test('08 iron guard counts original damage once, environment cannot charge counters',()=>{
   const [m,p,q]=setup('shaolin','hwasan');p.mode='guard';p.iron=40;
   const row=[q,p,30];const n=fx.damage(row,m.players);fx.record(p,q,n,row[6]);

@@ -167,6 +167,19 @@ for (const hitAt of [0,8,99]) {
     samples.set(1400+hitAt*40+age,structuredClone({...state,spectators:0}));
   }
 }
+// S08 and a charged counter share one sheet. Move away after release to test the frozen center.
+for(const automatic of [false,true]){
+  const battle=new Match();
+  const monk=Object.assign(battle.join(),{x:690,y:450,mode:'guard',augment:'shaolin',ready:999,root:100,
+    cards:('S02 S06 '+(automatic?'S07':'S08')+' S12 S13 SU1').split(' ')});
+  Object.assign(battle.join(),{x:760,y:450,ready:999,root:100,augment:'tang'});
+  if(automatic){battle.tick=20; monk.counter=18;}
+  for(let age=0;age<=13;age++){
+    monk.x+=4;
+    battle.step();
+    samples.set((automatic?6100:6000)+age,structuredClone({...battle.snapshot(),spectators:0}));
+  }
+}
 for(const [age,s] of samples) await writeFile(dir+'/'+age+'.json',JSON.stringify(s));
 await writeFile(dir+'/rules.json',JSON.stringify({rules:RULES,url:'local'}));
 const game=await serve({port:0,screenPort:0});
@@ -425,12 +438,45 @@ try{
       assert.deepEqual(await diamond(0,0),{diamond:base+41});
       assert.deepEqual(await diamond(0,21),{});
     }
+    for(const base of [6000,6100]){
+      for(const watching of [false,true]){
+        for(const age of [0,3,5,5,7,12,13]){
+          const draws=await show(base+age,1,watching);
+          assert.equal(draws.rebound,age<13?Math.floor(age*1.5):undefined);
+          if(age===5 && !watching && base===6000)
+            await page.screenshot({path:dir+'/rebound-'+screen+'.png'});
+        }
+      }
+      if(mobile)assert.equal((await show(base+5,2)).rebound,undefined);
+    }
+    // A moving body, the release point and the later body position must not be conflated.
+    await show(6007);
+    const centers=await page.evaluate(()=>{
+      const saved=frame, original=ctx.drawImage, points=[];
+      ctx.save();
+      ctx.resetTransform();
+      ctx.drawImage=function(image){
+        if(image===skills.rebound.image){
+          const {e,f}=ctx.getTransform();
+          points.push([e,f]);
+        }
+      };
+      try{
+        const wave=frame.cues.find(c=>c.kind==='rebound');
+        for(const age of [3,5,7]){
+          frame={...saved,tick:wave.start+age};
+          drawSkills(new Map([[wave.owner,{x:50+age,y:20}]]),0,0,1,16,false,tickArrived);
+        }
+      }finally{frame=saved;ctx.drawImage=original;ctx.restore();}
+      return points;
+    });
+    assert.deepEqual(centers,[[53,20],[714,450],[714,450]]);
     await page.close();
   }
   // The web sheets are lossless WebP. Read stored pixels through WebGL, because a 2D canvas
   // premultiplies alpha and rounds the two formats differently.
   const compare=await browser.newPage();
-  for(const name of ['QuickFist','MountainBreakFistMark','HundredStepFist','Fist','Gold','Mint','Fan','Rain','Wall','InkSlash','PlumSeal','PlumBlink','VeilBack','VeilFront','Parry','QiGuard','QiGuardHit','ForceStack','ForceCombo','WhirlBack','WhirlFront','PlumAfterimage','DiamondBody']){
+  for(const name of ['QuickFist','MountainBreakFistMark','HundredStepFist','Fist','Gold','Mint','Fan','Rain','Wall','InkSlash','PlumSeal','PlumBlink','VeilBack','VeilFront','Parry','QiGuard','QiGuardHit','ForceStack','ForceCombo','WhirlBack','WhirlFront','PlumAfterimage','DiamondBody','Rebound']){
     const web=await readFile('public/Skill'+name+'.webp','base64');
     const unity=await readFile('../Assets/Resources/Skill'+name+'.png.bytes','base64');
     const same=await compare.evaluate(async ({urls,mark})=>{
@@ -457,7 +503,7 @@ try{
     assert.ok(same,'Skill'+name+' differs from the Unity sheet');
   }
   assert.deepEqual(errors,[]);
-  console.log('Verified all 23 sheets including Mountain Break Fist, Diamond Body, Quick Fist, Hundred Step Fist, Plum Afterimage, Whirlwind Sword, Qi Guard, Sword Veil and three parries, burst/finisher frames, expiry, camera cut, repeated snapshot and Unity pixel parity');
+  console.log('Verified all 24 sheets including Rebound, Mountain Break Fist, Diamond Body, Quick Fist, Hundred Step Fist, Plum Afterimage, Whirlwind Sword, Qi Guard, Sword Veil and three parries, burst/finisher frames, expiry, camera cut, repeated snapshot and Unity pixel parity');
 }finally{
   await browser?.close();
   game.close();

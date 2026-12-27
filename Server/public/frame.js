@@ -15,7 +15,8 @@ const hazardKinds = [null,'rock','sword','club'];
 // bitmap. Each selected row has remaining ticks and an optional break mask.
 const mountainFlag = 0x8000;
 const headerBytes = 19, playerBytes = 16, hitBytes = 13, swingBytes = 13, cueBytes = 12, spotBytes = 4;
-const cueKinds = ['HU1','HU2','HU3','SU1','SU2','SU3','TU1','TU2','TU3','SU1Finish','TU3Burst'];
+const cueKinds = ['HU1','HU2','HU3','SU1','SU2','SU3','TU1','TU2','TU3','SU1Finish','TU3Burst','rebound'];
+const reboundCode = cueKinds.indexOf('rebound'), reboundImpact = 5;
 const feedbackBytes = 9, gaugeBytes = 4;
 const frameFeedbackKinds = [
   ...['H','S','T'].flatMap(sect => [
@@ -34,7 +35,8 @@ function encodeFrame({tick, alive, players, hits, swings, cues = [], walls = [],
   const stealthLeft = Math.max(0, (self.stealthReady ?? 0) - tick);
   // H07, H12, H14 and S07 follow a visible fighter. Reuse that row instead of retransmitting ID and position.
   let cueSize = 0;
-  for (const c of cues) cueSize += c.kind==='H07' || c.kind==='H12' || c.kind==='H14' || c.kind==='S07' || c.kind==='S07Hit' ? 2 :
+  for (const c of cues) cueSize += c.kind==='rebound' ? (tick-c.start<reboundImpact ? 2 : 5) :
+    c.kind==='H07' || c.kind==='H12' || c.kind==='H14' || c.kind==='S07' || c.kind==='S07Hit' ? 2 :
     c.kind==='H12Hit' ? 3 : c.kind==='H07Parry' ? 4 : c.cuts ? c.cuts.reduce((n,p)=>n+(p.target==null?3:4),6) : cueBytes;
   if (cues.length > 255) throw new RangeError('Too many cues in phone frame');
   // The one-byte count escapes to a full count during overlapping H15 casts.
@@ -133,6 +135,22 @@ function encodeFrame({tick, alive, players, hits, swings, cues = [], walls = [],
     at += swingBytes;
   }
   for (const c of cues) {
+    if (c.kind==='rebound') {
+      // Before impact the center is already in the fighter row. Afterwards it stays fixed.
+      const row=players.findIndex(p=>p.id===c.owner), age=tick-c.start;
+      if(row<0 || row>15 || !Number.isInteger(age) || age<0 || age>12)
+        throw new RangeError('Invalid rebound owner or age');
+      view.setUint8(at++,reboundCode);
+      view.setUint8(at++,row << 4 | age);
+      if(age>=reboundImpact){
+        const x=Math.round(c.x), y=Math.round(c.y);
+        if(!(x>=0 && x<=2047 && y>=0 && y<=1023))throw new RangeError('Invalid rebound position');
+        view.setUint8(at++,x >> 6);
+        view.setUint16(at,(x & 63) << 10 | y);
+        at+=2;
+      }
+      continue;
+    }
     if (c.cuts) {
       // 0001 + 4-bit cast age, uint16 owner. Each point uses 11 bits X, 10 Y
       // (arena 1440 x 900) and 3 for the cut count or original strike slot.
@@ -314,6 +332,18 @@ function decodeFrame(data, rules, info, names) {
   const cues = [], walls = [], images = [];
   for (let i = view.getUint8(16); i > 0; i--) {
     const code = view.getUint8(at);
+    if (code===reboundCode) {
+      const bits=view.getUint8(at+1), age=bits & 15, owner=players[bits >> 4];
+      at+=2;
+      let {x,y}=owner;
+      if(age>=reboundImpact){
+        const point=view.getUint8(at)<<16 | view.getUint16(at+1);
+        x=point>>10; y=point & 1023;
+        at+=3;
+      }
+      cues.push({kind:'rebound',owner:owner.id,start:tick-age,x,y});
+      continue;
+    }
     if ((code & 0xf0) === 0x10) {
       const age=code & 15, owner=view.getUint16(at+1), cuts=[];
       at+=3;

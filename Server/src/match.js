@@ -181,6 +181,7 @@ export class Match {
       }
       fx.move(p,x,y);
     }
+    for (const p of alive) fx.releaseCounter(p,alive,attacks);
     this.hazards.prune(this.tick);
     for (const p of this.players) {
       const wave = p.thrust;
@@ -360,6 +361,11 @@ export class Match {
     }
     const feedback=[];
     for(const p of this.players){
+      // Follow the caster until release. Keep a fallen caster's last point for the visual only.
+      if(p.rebound && this.tick-p.rebound.start<fx.reboundLifetime){
+        const {start,x,y}=p.rebound;
+        cues.push({kind:'rebound',owner:p.id,start,x:x??Math.round(p.x),y:y??Math.round(p.y)});
+      }
       // The two layers share a one-second (20 tick) timeline, independent of hit feedback.
       if(p.hp && p.whirlStart && this.tick-p.whirlStart<20)
         cues.push({kind:'H14',owner:p.id,start:p.whirlStart});
@@ -417,6 +423,7 @@ export function nearby(state, self) {
   const hazards = focus ? state.hazards.filter(h=>inSight(h,focus,RULES.sight)) : [];
   // An area can reach the camera even if its owner isn't in the visible player list.
   const cues = state.cues.filter(c => {
+    if(c.kind==='rebound')return c.owner===focus?.id;
     if(c.kind==='HU2')return visible.has(c.target);
     if(c.kind==='HU3'||c.kind==='HU3Bloom'){
       const inView=point=>distance2(point,focus)<=(RULES.sight+120)**2;
