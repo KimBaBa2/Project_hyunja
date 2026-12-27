@@ -127,7 +127,7 @@ test('a parry records guards left and no positive strike or kill',()=>{
 });
 
 test('wall collision and retaliatory poison preserve separate origins in one tick',()=>{
-  const {m,p,q}=duel('S02 S05 S07 S11 S13 SU1',40,'guard');
+  const {m,p,q}=duel('S02 S05 S07 S11 S13 SU3',40,'guard');
   Object.assign(p,{x:400,y:300,counter:18,ready:100});
   Object.assign(q,{x:440,y:300,mode:'guard',augment:'tang',cards:'T02 T06 T08 T12 T13 TU1'.split(' '),retort:40});
   q.poison.set(p,{count:4,until:40});
@@ -137,7 +137,7 @@ test('wall collision and retaliatory poison preserve separate origins in one tic
   assert.equal(q.hp,q.maxHp);
   m.step();
   assert.deepEqual(m.snapshot().feedback.filter(e=>e.target!==e.owner).map(e=>[e.owner,e.kind,e.value]),
-    [[1,'S11',20],[2,'T08',0],[2,'poison',21]]);
+    [[1,'hit',10],[1,'S11',20],[2,'T08',0],[2,'poison',15]]);
 });
 
 test('a lethal rain burst keeps the last position and reports the actual HP loss',()=>{
