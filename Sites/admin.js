@@ -22,9 +22,10 @@ const phases = {
 };
 const commands = {standby:'open',waiting:'start',finished:'next'};
 const labels = {open:'방 개설',start:'게임 시작',startWithBots:'봇을 채워서 시작',next:'다음 경기 열기',close:'방 닫기',kick:'강제 퇴장'};
+const commandFor = s => s.showingResult ? 'next' : commands[s.phase];
 let state, poll, busy, pending, target, queued;
 let session, epoch=0, expiry;
-function forget() {
+function forget(keepWall=false) {
   const old=session;
   session=undefined;
   epoch++;
@@ -33,7 +34,7 @@ function forget() {
   busy=queued=null;
   $('password').value='';
   $('unlock').disabled=false;
-  reset();
+  reset(false,keepWall);
   if(old) return fetch('/api/admin',{method:'POST',keepalive:true,redirect:'error',cache:'no-store',
     headers:{'Content-Type':'application/json','X-Arena-Session':old},body:JSON.stringify({action:'logout'})})
     .then(r=>r.ok || r.status===401).catch(()=>false);
@@ -41,7 +42,7 @@ function forget() {
 function armLock() {
   clearTimeout(expiry);
   expiry=setTimeout(()=>{
-    forget();
+    forget(true);
     message('관리 시간이 만료되었습니다. 다시 로그인하세요.');
   },15*60*1000);
 }
@@ -155,7 +156,41 @@ function message(text, error=false) {
   $('message').textContent = text;
   $('message').classList.toggle('error',error);
 }
-function reset(signedIn=false) {
+function management(open) {
+  document.body.classList.toggle('managing',open);
+  $('manage').setAttribute('aria-expanded',String(open));
+  $('manage').textContent = open ? '닫기' : '관리';
+}
+$('manage').onclick = () => management(!document.body.classList.contains('managing'));
+document.addEventListener('keydown',e=>{
+  if (e.key==='Escape' && !dialog.open && document.body.classList.contains('managing')) management(false);
+});
+$('back').onclick = () => {
+  if (!state) return management(true);
+  if (!state?.showingResult) return;
+  if (!$('required').checkValidity()) management(true);
+  $('command').click();
+};
+function liveWall(s) {
+  const frame = $('liveWall');
+  const show = !!s && !$('wallTools').hidden && (s.showingResult ||
+    ['countdown','selection','zone','battle'].includes(s.phase));
+  if (!show || frame.hidden || s.showingResult !== state?.showingResult) management(false);
+  document.body.classList.toggle('live',show);
+  frame.hidden = $('manage').hidden = !show;
+  $('back').hidden = !show || !s.showingResult;
+  $('back').disabled = false;
+  if (!show) frame.removeAttribute('src');
+  else if (frame.src !== s.wallUrl) frame.src = s.wallUrl;
+}
+function reset(signedIn=false,keepWall=false) {
+  // The public display has no operator privileges. An expired login must
+  // lock the panel without dismissing the result projected in the venue.
+  if (!keepWall) liveWall(null);
+  else {
+    management(false);
+    $('back').disabled=false;
+  }
   state = null;
   $('roomQR').removeAttribute('src');
   $('saveQR').removeAttribute('href');
@@ -186,12 +221,12 @@ function canKick(s,p) {
 function applicable(s,input,person) {
   if (!s || !input || s.round !== input.round) return false;
   if (input.action === 'close') return ['waiting','finished'].includes(s.phase);
-  if (input.action === 'startWithBots') return s.phase === 'waiting' && s.count < s.required;
+  if (input.action === 'startWithBots') return commandFor(s)==='start' && s.count < s.required;
   if (input.action === 'kick') {
     const p = s.roster.find(row=>row.id === input.playerId);
     return p && canKick(s,p) && p.nickname === person.nickname && p.online === person.online;
   }
-  return input.action === commands[s.phase] && (input.action !== 'start' || s.count >= s.required);
+  return input.action === commandFor(s) && (input.action !== 'start' || s.count >= s.required);
 }
 function kick(p) {
   if (!canKick(state,p) || (busy && busy !== 'status')) return;
@@ -244,6 +279,8 @@ function display(s) {
   if (dialog.open && !applicable(s,pending,target)) dialog.close();
   const rosterChanged = !state || state.round !== s.round || state.phase !== s.phase ||
     JSON.stringify(state.roster) !== JSON.stringify(s.roster);
+  invitation(s);
+  liveWall(s);
   state = s;
   if (!session && s.canChangePassword) $('security').hidden=false;
   else if (!$('security').hidden) clearSecurity();
@@ -253,9 +290,9 @@ function display(s) {
   $('lock').hidden = !session;
   $('logout').hidden = !!session;
   $('panel').hidden = false;
-  invitation(s);
-  $('phase').textContent = phases[s.phase];
-  $('settings').hidden = !['standby','finished'].includes(s.phase);
+  $('phase').textContent = s.showingResult ? '경기 종료' : phases[s.phase];
+  $('rosterTitle').textContent = s.showingResult ? '다음 경기 참가자 명단' : '참가자 명단';
+  $('settings').hidden = !s.showingResult && !['standby','finished'].includes(s.phase);
   $('stats').hidden = $('attendees').hidden = s.phase === 'standby';
   $('count').textContent = s.count;
   $('spectators').textContent = s.spectators;
@@ -265,7 +302,7 @@ function display(s) {
   const alive = ['battle','finished'].includes(s.phase);
   $('second').textContent = alive ? '생존' : '최소 인원';
   $('number').textContent = alive ? s.alive : s.required;
-  const action = commands[s.phase];
+  const action = commandFor(s);
   const missing = Math.max(0,s.required - s.count);
   const hints = {
     standby:'방을 열면 전용 QR과 방 번호가 발급됩니다. 방을 닫을 때까지 이 관리 탭을 유지하세요.',
@@ -283,7 +320,7 @@ function display(s) {
   $('startWithBots').disabled = false;
   $('command').hidden = !action;
   $('command').disabled = action === 'start' && missing > 0;
-  $('command').textContent = labels[action] || '';
+  $('command').textContent = s.showingResult ? '되돌아가기' : labels[action] || '';
   $('empty').hidden = s.roster.length > 0;
   if (!rosterChanged) return;
   const rows = s.roster.map(p=>{
@@ -322,7 +359,7 @@ async function request(input,person) {
     message('비밀번호를 확인하고 있습니다.');
   }
   if (action !== 'status') {
-    $('startWithBots').disabled = $('command').disabled = $('endRoom').disabled = true;
+    $('back').disabled = $('startWithBots').disabled = $('command').disabled = $('endRoom').disabled = true;
     $('roster').inert = true;
   }
   let retry = true;
@@ -344,7 +381,7 @@ async function request(input,person) {
       if(!/^[a-f0-9]{64}$/.test(data.token))throw Error();
       session=data.token;
       armLock();
-      reset(true);
+      reset(true,true);
       message('로그인 완료 · 경기 상태를 확인합니다.');
       poll=setTimeout(()=>request({action:'status'}),0);
       return;
@@ -354,7 +391,7 @@ async function request(input,person) {
       session=undefined;
       clearTimeout(expiry);
       const denied = result.status === 403;
-      reset(denied);
+      reset(denied,true);
       retry = false;
       message(expired ? '관리 시간이 만료되었습니다. 다시 로그인하세요.' :
         denied ? '소유자 관리 권한이 없는 계정입니다. 관리자 비밀번호로 로그인하세요.' :
@@ -370,7 +407,7 @@ async function request(input,person) {
       return;
     }
     if (result.status === 503) {
-      reset(true);
+      reset(true,true);
       message('PC 서버 연결을 기다립니다. Windows에 로그인한 뒤 인터넷 연결이 준비되면 자동으로 갱신됩니다.');
       return;
     }
@@ -387,7 +424,7 @@ async function request(input,person) {
       message('로그인 요청에 실패했습니다. 연결을 확인한 뒤 다시 시도하세요.',true);
       return;
     }
-    reset(!$('logout').hidden);
+    reset(!$('logout').hidden,true);
     message('서버 응답을 확인하지 못했습니다. 다음 갱신까지 기다려 주세요.', true);
   } finally {
     if(current!==epoch)return;
@@ -416,14 +453,14 @@ $('startWithBots').onclick = () => {
   dialog.showModal();
 };
 $('command').onclick = () => {
-  const action = commands[state.phase];
+  const action = commandFor(state);
   if (!action) return;
   pending = {round:state.round,action};
   if (action !== 'start') {
     if (!$('required').reportValidity()) return;
     pending.required = $('required').valueAsNumber;
   }
-  if (action === 'open') {
+  if (action === 'open' || state.showingResult) {
     request(pending);
     return;
   }
@@ -450,5 +487,5 @@ document.addEventListener('visibilitychange',()=>{
   if (document.hidden) clearTimeout(poll);
   else request({action:'status'});
 });
-window.addEventListener('pagehide',forget);
+window.addEventListener('pagehide',()=>forget());
 window.addEventListener('pageshow',()=>request({action:'status'}));

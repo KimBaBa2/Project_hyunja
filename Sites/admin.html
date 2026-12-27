@@ -10,6 +10,9 @@
   <script src="/admin.js" defer></script>
 </head>
 <body>
+  <iframe id="liveWall" title="공용 전장" referrerpolicy="no-referrer" hidden></iframe>
+  <button id="manage" type="button" aria-expanded="false" aria-controls="console" hidden>관리</button>
+  <button id="back" type="button" hidden>되돌아가기</button>
   <header>
     <a class="brand" href="/" aria-label="천하제일 현자대전 홈"><b aria-hidden="true">賢</b>천하제일 현자대전</a>
     <nav><a href="/">참가 화면</a><button id="lock" hidden>관리 로그아웃</button><a href="/signout-with-chatgpt?return_to=%2Fadmin" target="_top" id="logout" hidden>로그아웃</a></nav>
@@ -77,7 +80,7 @@
           </form>
         </details>
         <div id="attendees" hidden>
-          <h2>참가자 명단</h2>
+          <h2 id="rosterTitle">참가자 명단</h2>
           <p id="empty">닉네임을 저장한 참가자가 여기에 표시됩니다.</p>
           <ul id="roster"></ul>
         </div>

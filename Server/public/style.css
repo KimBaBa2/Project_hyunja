@@ -191,6 +191,12 @@ aside { display:flex; flex-direction:column; justify-content:space-between; gap:
 #note { margin:8px 0 14px; color:var(--dim); word-break:keep-all; font-size:14px }
 #next { padding:14px 22px; background:var(--sea); border:0; color:#0b192d; width:100%; font-size:17px }
 .records { min-width:0 }
+#returnLobby { width:100%; margin-top:12px; background:var(--sea); color:#0b192d; font-size:17px; padding:12px }
+.phone.recap { grid-template-rows:auto minmax(300px,1fr) auto }
+@media (orientation:landscape) and (max-height:510px) {
+  .phone.recap { grid-template-rows:auto 1fr auto }
+}
+.wall.embedded header { padding-right:74px }
 #rank { font-size:19px; color:var(--amber) }
 dl { margin:10px 0 0; display:flex; padding:12px 0; background:#152741; border-radius:12px }
 dl div { flex:1; text-align:center; border-right:1px solid #324964 }

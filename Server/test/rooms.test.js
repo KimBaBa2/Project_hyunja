@@ -120,8 +120,8 @@ test('independent hosts, QR, entry, wall, reconnect, commands and room shutdown'
   assert.equal((await fetch(y.roomUrl)).status,404);
 });
 
-test('next round retains the room QR and rotates only its own round link',async t=>{
-  const {manager}=await fixture(t);
+test('results and admission coexist until each viewer returns, without losing the new roster',async t=>{
+  const {manager,game}=await fixture(t);
   const a=manager(),b=manager();
   const original=Match.prototype.snapshot;
   let simulation;
@@ -132,12 +132,39 @@ test('next round retains the room QR and rotates only its own round link',async 
   const x=await a('open',(await a()).round,{required:7});
   const y=await b('open',(await b()).round,{required:2});
   const old=await target(x.roomUrl), other=await target(y.roomUrl);
+  const display=peer(game.screen+'/'+x.roomNumber);
+  await display.ready;
+  const {phone,cookie}=await join(game.local+old,'첫경기');
+  const result=phone.until(m=>m.result);
+  const final=display.until(m=>m.result);
   simulation.result={winner:0,reason:'draw',finalists:[]};
-  const next=await a('next',x.round,{required:3});
+  assert.equal((await result).canReturn,true);
+  assert.equal((await final).acceptingNext,true);
+  const held=await a();
+  assert.equal(held.seats.used,0);
+  assert.equal(held.showingResult,true);
+  assert.notEqual(held.round,x.round);
+  assert.notEqual(await target(x.roomUrl),old);
+  const recap=await fetch(game.local+old,{headers:{cookie}});
+  assert.match(await recap.text(),/data-recap=/);
+  const current=game.local+await target(x.roomUrl);
+  await join(current,'새참가');
+  await a('kick',x.round,{playerId:1},409);
+  await a('next',x.round,{required:3},409);
+  await a('startWithBots',held.round,{},409);
+  const late=peer(game.screen+'/'+x.roomNumber);
+  await late.ready;
+  assert.equal((await late.until(m=>m.result)).result.reason,'draw');
+  const next=await a('next',held.round,{required:3});
+  assert.equal(next.roster[0].nickname,'새참가');
+  assert.equal(next.seats.used,1);
+  assert.equal(next.required,3);
+  await a('next',held.round,{required:3},409);
+  await display.until(m=>m.phase==='waiting' && m.count===1 && !m.result);
   assert.equal(next.qr,x.qr);
   assert.equal(next.wallUrl,x.wallUrl);
   assert.equal(next.roomNumber,x.roomNumber);
-  assert.notEqual(await target(x.roomUrl),old);
+  assert.equal(game.local+await target(x.roomUrl),current);
   assert.equal(await target(y.roomUrl),other);
   assert.equal((await b()).roomNumber,y.roomNumber);
 });
@@ -159,6 +186,54 @@ test('both simulations reach selection independently and a kick stays in its roo
   const other=await hosts[1]();
   assert.equal(other.roster[0].online,true);
   assert.equal(other.roster[0].nickname,'현자1');
+});
+
+test('returning viewers race newcomers for the last seat, then spectate after restart',async t=>{
+  const {manager,game}=await fixture(t);
+  const host=manager();
+  const opened=await host('open',(await host()).round,{required:2});
+  const old=game.url;
+  const cookie=await ticket(old);
+  const viewer=peer(old,cookie);
+  await viewer.ready;
+  // Skip the real-time wait between combat ticks, using the actual winner calculation.
+  const step=Match.prototype.step;
+  t.mock.method(Match.prototype,'step',function(){
+    for (let n=0;n<500 && !this.result;n++) step.call(this);
+  });
+  await host('startWithBots',opened.round);
+  const result=await viewer.until(m=>m.result,10000);
+  assert.ok(result.canReturn);
+  const held=await host();
+  assert.equal(held.seats.used,0);
+  const url=game.url;
+  assert.notEqual(url,old);
+  const guests=[];
+  for (let n=0;n<149;n+=10) {
+    const batch=await Promise.all(Array.from({length:Math.min(10,149-n)},async()=>{
+      const guest=peer(url,await ticket(url));
+      await guest.ready;
+      return guest;
+    }));
+    guests.push(...batch);
+  }
+  assert.equal((await host()).seats.used,149);
+  const tickets=await Promise.all([ticket(opened.roomUrl),ticket(url)]);
+  const attempts=await Promise.allSettled(tickets.map(token=>once(new WebSocket(url.replace('http:','ws:')+'/play',
+    {origin:game.local,headers:{Cookie:token}}),'open')));
+  assert.equal(attempts.filter(r=>r.status==='fulfilled').length,1);
+  assert.match(attempts.find(r=>r.status==='rejected').reason.message,/503/);
+  assert.match(await (await fetch(opened.roomUrl)).text(),/data-full/);
+  assert.match(await (await fetch(old,{headers:{cookie}})).text(),/data-recap=/);
+  const lobby=await host('next',held.round,{required:2});
+  assert.equal(lobby.seats.used,150);
+  await guests[0].close();
+  assert.equal(await guests[1].profile('가람'),'saved');
+  assert.equal(await guests[2].profile('나래'),'saved');
+  await host('start',lobby.round);
+  const late=peer(url,await ticket(opened.roomUrl));
+  assert.equal((await late.ready).id,0);
+  assert.equal((await host()).seats.used,150);
 });
 
 test('one signed rooms announcement routes both QR codes after a tunnel change',async t=>{

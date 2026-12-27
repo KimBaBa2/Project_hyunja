@@ -3,6 +3,7 @@ import {createRequire} from 'node:module';
 import {createServer} from 'node:http';
 import {randomBytes} from 'node:crypto';
 import {once} from 'node:events';
+import {mock} from 'node:test';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -188,9 +189,21 @@ async function exercise(browser,site,game,match,setRole) {
 }
 
 async function concurrentHosts(browser,site,game) {
+  const errors=[];
+  const openPage=async options=>{
+    const page=await browser.newPage(options);
+    page.on('pageerror',e=>errors.push(e.message));
+    return page;
+  };
+  let simulation;
+  const snapshot=Match.prototype.snapshot;
+  const capture=mock.method(Match.prototype,'snapshot',function(){
+    if (this.required===3 && this.players.length===3) simulation=this;
+    return snapshot.call(this);
+  });
   const jsQR=createRequire(new URL('../Server/package.json',import.meta.url))('jsqr');
   const {PNG}=createRequire(new URL('../Server/package.json',import.meta.url))('pngjs');
-  const pages=await Promise.all([390,1280].map(width=>browser.newPage({viewport:{width,height:844}})));
+  const pages=await Promise.all([390,1280].map(width=>openPage({viewport:{width,height:844}})));
   const rooms=await Promise.all(pages.map(async (page,i)=>{
     page.setDefaultTimeout(8000);
     await page.goto(site+'/admin');
@@ -216,7 +229,7 @@ async function concurrentHosts(browser,site,game) {
     await page.click('#copyRoom');
     assert.equal(await page.evaluate(()=>window.copied),url);
     // Use a separate browser context with no operator session or player cookies.
-    const wall=await browser.newPage();
+    const wall=await openPage();
     await wall.goto(wallUrl);
     await wall.waitForSelector('#roomCode:visible');
     assert.equal(await wall.textContent('#roomCode'),number);
@@ -224,7 +237,7 @@ async function concurrentHosts(browser,site,game) {
     return {url,number,wall};
   }));
   for(const field of ['url','number']) assert.notEqual(rooms[0][field],rooms[1][field]);
-  const phone=await browser.newPage({viewport:{width:320,height:568}});
+  const phone=await openPage({viewport:{width:320,height:568}});
   await phone.goto(rooms[0].url);
   async function register(i) {
     await phone.waitForSelector('#nickname:visible');
@@ -254,9 +267,14 @@ async function concurrentHosts(browser,site,game) {
   await host.click('#startWithBots');
   await host.click('#cancel');
   assert.ok(await host.isDisabled('#command'));
+  assert.ok(await host.isHidden('#liveWall'));
   await host.click('#startWithBots');
   await host.click('#confirm');
   await host.waitForSelector('#startWithBots',{state:'hidden'});
+  const projected=host.frameLocator('#liveWall');
+  await projected.locator('#roomCode').waitFor({state:'visible'});
+  assert.equal(await projected.locator('#roomCode').textContent(),rooms[1].number);
+  assert.ok(await host.isHidden('#roster'));
   await host.waitForFunction(()=>document.querySelector('#phase').textContent==='무공 선택');
   const wall=rooms[1].wall;
   await wall.waitForSelector('#lobby',{state:'hidden'});
@@ -266,18 +284,87 @@ async function concurrentHosts(browser,site,game) {
   await wall.waitForSelector('#roomCode:visible');
   assert.equal(await wall.textContent('#roomCode'),rooms[1].number);
   assert.ok(await wall.isHidden('#lobby'));
-  await wall.close();
+  await host.click('#manage');
+  assert.ok(await host.isVisible('#roster'));
   assert.equal(await host.textContent('#count'),'3');
   assert.equal(await host.locator('#roster li').count(),3);
   assert.equal(await host.locator('#roster button').count(),1);
   assert.equal(await host.getByText('랜덤 봇',{exact:true}).count(),2);
+  await host.screenshot({path:'Logs/host-live-management.png'});
+  await host.click('#manage');
+  const watcher=await openPage({viewport:{width:390,height:800}});
+  await watcher.goto(rooms[1].url);
+  await watcher.waitForSelector('#connection.online');
+  capture.mock.restore();
+  // Simulate the ending only. Admission, frame delivery, reload and the second
+  // countdown all go through the real multi-room server and Site relay.
+  const winner=simulation.players[0];
+  Object.assign(winner,{rank:1,ended:100,kills:2});
+  simulation.result={winner:winner.id,nickname:winner.nickname,reason:'survivor',finalists:[]};
+  await host.waitForSelector('#back:visible');
+  await projected.locator('#outcome').waitFor();
+  await wall.waitForSelector('#outcome:visible');
+  assert.ok(await wall.isVisible('#qr'));
+  assert.equal(await wall.locator('#manage').count(),0);
+  await phone.waitForSelector('#returnLobby:visible');
+  await watcher.waitForSelector('#returnLobby:visible');
+  await phone.reload();
+  await phone.waitForSelector('#returnLobby:visible');
+  assert.equal(await phone.textContent('#rank'),'1위');
+  assert.match(await phone.textContent('#personal'),/2킬/);
+  await phone.screenshot({path:'Logs/phone-recap.png',fullPage:true});
+  await host.screenshot({path:'Logs/host-recap.png'});
+  // Expiring the operator login must lock the controls, not clear the wall.
+  await host.evaluate(()=>forget(true));
+  await projected.locator('#outcome').waitFor();
+  await host.click('#back');
+  await host.fill('#password',testPassword);
+  await host.click('#unlock');
+  await host.waitForFunction(()=>document.querySelector('#phase').textContent==='경기 종료');
+  const newcomer=await openPage();
+  await newcomer.goto(rooms[1].url);
+  await newcomer.fill('#nickname','새참가');
+  await host.waitForFunction(()=>document.querySelector('#roster').textContent.includes('새참가'));
+  assert.equal(await host.textContent('#count'),'1');
+  await phone.click('#returnLobby');
+  await host.waitForFunction(()=>document.querySelector('#count').textContent==='2');
+  assert.ok(await wall.isVisible('#outcome'));
+  await host.click('#manage');
+  await host.fill('#required','2');
+  await host.click('#manage');
+  await host.click('#back');
+  await host.waitForSelector('#command:visible');
+  assert.equal(await host.textContent('#command'),'게임 시작');
+  assert.equal(await host.textContent('#count'),'2');
+  assert.equal(await host.textContent('#roomNumber'),rooms[1].number);
+  await wall.waitForSelector('#lobby:visible');
+  await host.click('#command');
+  await host.click('#confirm');
+  await projected.locator('#roomCode').waitFor();
+  // Falling below the minimum during the countdown must restore the host UI.
+  await newcomer.fill('#nickname','');
+  await host.waitForSelector('#command:visible',{timeout:11000});
+  assert.ok(await host.isDisabled('#command'));
+  assert.ok(await host.isHidden('#liveWall'));
+  await newcomer.fill('#nickname','재등록');
+  await host.waitForFunction(()=>!document.querySelector('#command').disabled);
+  await host.click('#command');
+  await host.click('#confirm');
+  await projected.locator('#roomCode').waitFor();
+  assert.ok(await watcher.isVisible('#returnLobby'));
+  await watcher.click('#returnLobby');
+  await watcher.waitForSelector('#lobby:visible');
+  assert.ok(await watcher.isHidden('#nickname'));
+  await watcher.waitForSelector('#watch:visible',{timeout:10000});
+  await wall.close();
+  console.log('independent results, new admission, direct restart and late spectator OK');
   // The first host can start a bots-only fight while the second selects cards.
   const first=pages[0];
   await first.fill('#required','8');
   await first.click('#command');
   await first.waitForSelector('#wallLink:visible');
   const number=await first.textContent('#roomNumber');
-  const local=await browser.newPage();
+  const local=await openPage();
   await local.goto(game.screen.replace('ws:','http:').replace('/screen','/?room='+number));
   const [remote]=await Promise.all([first.waitForEvent('popup'),first.click('#wallLink')]);
   await remote.setViewportSize({width:1440,height:900});
@@ -293,6 +380,7 @@ async function concurrentHosts(browser,site,game) {
   await remote.screenshot({path:'Logs/host-remote-battle.png'});
   await remote.close();
   await local.close();
+  assert.deepEqual(errors,[]);
   console.log('parallel host logins, rendered QR, numbered entry, wall and reauthentication OK');
 }
 
@@ -304,7 +392,14 @@ async function local(multi) {
   let role;
   const env = {ARENA_OWNER_EMAIL:'owner@example.test',BUCKET:{get:async()=>({json:async()=>({url:'https://admin.trycloudflare.com/join/'+'0'.repeat(24),start:10,expires:Date.now()+30000,mode:multi?'rooms':'standby',grant:hostGrant(adminCode)})})}};
   const realFetch=globalThis.fetch;
-  globalThis.fetch=(url,opts)=>realFetch(url.replace('https://admin.trycloudflare.com/',game.local+'/'),opts);
+  const tunnel='https://admin.trycloudflare.com';
+  globalThis.fetch=async (url,opts)=>{
+    const response=await realFetch(url.replace(tunnel+'/',game.local+'/'),opts);
+    if (!multi || response.status!==200 || !url.startsWith(tunnel+'/host')) return response;
+    const data=await response.json();
+    if (data.wallUrl) data.wallUrl=data.wallUrl.replace(game.local,tunnel);
+    return Response.json(data);
+  };
   const server=createServer(async(req,res)=>{
     const body=[];
     for await (const chunk of req) body.push(chunk);
@@ -316,6 +411,14 @@ async function local(multi) {
     const response=await worker.fetch(request,env);
     if (response.status===302 && response.headers.get('location').startsWith('https://admin.trycloudflare.com/room/'))
       return res.writeHead(302,{location:game.local+new URL(response.headers.get('location')).pathname}).end();
+    // Map the signed tunnel to this test's loopback server on the browser side.
+    if (multi && req.url==='/api/admin' && response.status===200) {
+      const data=await response.json();
+      if (data.wallUrl) data.wallUrl=data.wallUrl.replace(tunnel,game.local);
+      return res.writeHead(200,Object.fromEntries(response.headers)).end(JSON.stringify(data));
+    }
+    if (multi && req.url==='/admin') response.headers.set('content-security-policy',
+      response.headers.get('content-security-policy').replace('https://*.trycloudflare.com',game.local));
     res.writeHead(response.status,Object.fromEntries(response.headers));
     res.end(Buffer.from(await response.arrayBuffer()));
   });
