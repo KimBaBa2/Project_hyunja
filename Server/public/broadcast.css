@@ -1,24 +1,23 @@
 /* Broadcast graphics. The game canvas reserves a clear top and bottom strip. */
 .wall.live,.wall.final,.wall.preview {
-  --line:#425775; --gold:#ffcf7d;
   padding:clamp(10px,1.25vw,24px); gap:clamp(9px,1vw,18px);
-  background:linear-gradient(120deg,#102640 0%,#070f1e 68%);
   grid-template-columns:minmax(0,1fr) clamp(230px,21.5vw,342px);
 }
-.wall.live header { border-bottom:1px solid var(--line); padding-bottom:10px }
+.wall.live header { border-bottom:1px solid var(--edge); padding-bottom:10px }
 .live .brand,.final .brand { display:flex;align-items:center;gap:14px }
-.live .brand small { font-size:14px;letter-spacing:.02em;color:#ff876f;white-space:nowrap }
+.live .brand small { font-size:14px;letter-spacing:.02em;color:var(--red);white-space:nowrap }
 .live h1,.final h1,.preview h1 { font-size:clamp(18px,1.65vw,30px) }
 .live #roomCodePanel,.preview #roomCodePanel { font-size:13px; gap:6px; padding:4px 9px; border-radius:6px }
 .live #roomCode,.preview #roomCode { font-size:clamp(18px,1.6vw,28px);letter-spacing:.02em }
 .live header .row {gap:12px}
 .live #count {font-size:clamp(17px,1.55vw,28px);white-space:nowrap}
-.live[data-act="1"] #stage {color:#ffb282}
-.live[data-act="2"] #stage {color:#95e1ef}
-.live[data-act="3"] #stage {color:#d5c3ff}
-.live[data-act="4"] #stage {color:#ff9980}
-.live[data-act="5"] #stage {font-family:Batang,serif;letter-spacing:.23em;text-shadow:0 0 18px #ffb04e55}
-#stage {color:var(--gold);font-size:clamp(20px,2vw,34px);font-weight:900;letter-spacing:.1em;white-space:nowrap}
+.live[data-act="1"] {--stage:var(--ochre)}
+.live[data-act="2"] {--stage:var(--teal)}
+.live[data-act="3"] {--stage:#663e78}
+.live[data-act="4"],.live[data-act="5"] {--stage:var(--red)}
+.live[data-act="5"] #stage {letter-spacing:.18em}
+#stage,#matchStage {color:var(--stage,var(--ink));font-family:var(--serif);font-weight:900;white-space:nowrap}
+#stage {font-size:clamp(20px,2vw,34px);letter-spacing:.1em}
 .live .arena {background:radial-gradient(ellipse,#203753,#081221);border-radius:8px}
 .live .overlay {top:10px;left:18px;right:18px;font-size:14px}
 .live #tick {font-size:0}
@@ -27,7 +26,7 @@
 .live aside,.preview aside {gap:10px}
 .live #invite {
   display:grid;grid-template-columns:min(14vh,42%) 1fr;gap:3px 10px;
-  border-radius:6px;flex:none;padding:10px;background:#101e32;text-align:left;
+  border-radius:6px;flex:none;padding:10px;text-align:left;
 }
 .live #qr {grid-row:1/4;width:100%;border-radius:4px}
 .live #join {font-size:clamp(14px,1.15vw,20px);margin:0}
@@ -35,29 +34,31 @@
 .live #link::after {content:'관전 링크 열기 ↗';font-size:13px}
 .live #spectators {font-size:13px;color:var(--dim)}
 #desk {display:flex;flex:1;flex-direction:column;gap:clamp(7px,1.3vh,16px);min-height:0;overflow:auto}
-#desk>div {background:linear-gradient(115deg,#172d47,#101f34);border:1px solid #31425c;border-radius:6px;padding:clamp(9px,1.6vh,18px)}
-#desk h2 {display:flex;align-items:center;gap:10px;color:#d9e7fb;font-size:clamp(15px,1.15vw,20px);font-weight:800;letter-spacing:.04em}
-#desk h2::before {content:'';width:4px;height:1em;background:var(--gold);transform:skew(-14deg)}
+#desk>div {background:var(--paper);border:1px solid var(--edge);border-radius:6px;padding:clamp(9px,1.6vh,18px)}
+#desk h2 {display:flex;align-items:center;gap:10px;color:var(--ink);font-size:clamp(15px,1.15vw,20px);font-weight:800;letter-spacing:.04em}
+#desk h2::before {content:'';width:4px;height:1em;background:var(--red);transform:skew(-14deg)}
 #standings {margin:6px 0 0;padding:0;list-style:none}
-#standings li {display:flex;gap:10px;align-items:center;position:relative;border-top:1px solid #30435d;
+#standings li {display:flex;gap:10px;align-items:center;position:relative;border-top:1px solid var(--rule);
   min-height:clamp(27px,4.4vh,52px);font-size:clamp(15px,1.22vw,22px)}
 #standings li:first-child {border:0}
 #standings span {font:700 .82em monospace;color:var(--dim)}
 #standings b,#support,#stories span,#duel b {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #standings b {flex:1;border-left:3px solid var(--sect);padding-left:8px;line-height:1.15}
 #standings small {font-size:.72em;font-weight:500;color:var(--dim)}
-#standings strong {color:var(--gold);font-size:.9em;white-space:nowrap}
-#standings .leading {color:var(--gold)}
+#standings strong {color:var(--red);font-size:.9em;white-space:nowrap}
+#standings .leading {color:var(--red)}
 #standings i {position:absolute;left:0;bottom:1px;height:2px;background:var(--sect)}
-.hwasan {--sect:#ff947e}.shaolin {--sect:#ffcf77}.tang {--sect:#64e6b9}
+#desk .hwasan {--sect:var(--hwasan)}
+#desk .shaolin {--sect:var(--shaolin)}
+#desk .tang {--sect:var(--tang)}
 #schoolCounts {display:flex;text-align:center;margin-top:8px}
-#schoolCounts>div {flex:1;color:var(--sect);border-right:1px solid var(--line)}
+#schoolCounts>div {flex:1;color:var(--sect);border-right:1px solid var(--edge)}
 #schoolCounts>div:last-child {border:none}
 #schoolCounts b {display:block;font-size:clamp(21px,2.1vw,36px);line-height:1.1}
 #schoolCounts small {font-size:clamp(12px,1vw,17px);font-weight:700}
 .preview .ladder,.preview #feed {display:none}
 .preview #desk {flex:none}
-#feed {flex:1;min-height:0;container:feed / size;font-size:14px;color:#a7b8cf}
+#feed {flex:1;min-height:0;container:feed / size;font-size:14px;color:var(--dim)}
 @container feed (height < 206px) {
   #stories div:nth-child(n+3) {display:none}
 }
@@ -78,12 +79,12 @@
 }
 #stories {margin-top:6px}
 #stories div {padding:5px 0}
-#stories b {display:block;color:var(--gold);font-size:clamp(14px,1.1vw,19px)}
+#stories b {display:block;color:var(--red);font-size:clamp(14px,1.1vw,19px)}
 #stories span {display:block;color:var(--ink);font-size:clamp(13px,1vw,17px)}
-#desk #support {flex:none;color:var(--sea);font-size:15px;font-weight:700;padding:8px 12px}
+#desk #support {flex:none;color:var(--teal);font-size:15px;font-weight:700;padding:8px 12px}
 #castName {
   position:absolute;bottom:0;left:0;right:0;line-height:44px;color:var(--sect);
-  font:900 clamp(16px,1.65vw,26px)/44px Batang,serif;
+  font:900 clamp(16px,1.65vw,26px)/44px var(--serif);
   text-align:center;text-shadow:0 2px 3px black;letter-spacing:.08em;
   background:linear-gradient(100deg,transparent 5%,#060b19e6 38% 62%,transparent 95%);
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap;pointer-events:none;
@@ -94,16 +95,16 @@
   text-align:center;color:#ffdf95;background:linear-gradient(90deg,transparent,#563527 44%,#563527 56%,transparent);
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis
 }
-#duel {position:absolute;inset:0 0 auto;display:grid;grid-template-columns:1fr auto 1fr;gap:2.3%;padding:8px 2% 5px;
+#duel {color:var(--paper);position:absolute;inset:0 0 auto;display:grid;grid-template-columns:1fr auto 1fr;gap:2.3%;padding:8px 2% 5px;
   align-items:center;background:linear-gradient(#0c1729,#101f36e0,transparent);animation:enter .4s ease-out}
-.wall.live.pair { grid-template-columns:minmax(0,1fr);background:#05070d }
+.wall.live.pair { grid-template-columns:minmax(0,1fr) }
 .pair aside { display:none }
 .pair .arena {
   border-color:#725833;
   background:linear-gradient(#030409 95px,#101a2b 95px calc(100% - 46px),#030409 calc(100% - 46px));
 }
 .pair #duel {height:95px;background:linear-gradient(90deg,#321e19,#05060c 46% 54%,#112438);border-bottom:1px solid #866639}
-#duel>b {color:var(--gold);font:italic 900 28px Georgia,serif}
+#duel>b {color:#ffcf7d;font:italic 900 28px Georgia,serif}
 #duel>div {--side:#ffaf79;min-width:0}
 #duel>div:last-child {--side:#7ad8ff;text-align:right}
 #duel>div>div:first-child {display:flex;justify-content:space-between;gap:10px;align-items:center;font-size:clamp(16px,1.55vw,26px)}
@@ -117,22 +118,22 @@
 .danger .gauge i:last-child {background:#ff5544;animation:pulse .65s ease-in-out infinite alternate}
 @keyframes pulse {to {box-shadow:0 0 14px 2px #ff614a}}
 @keyframes enter {from {opacity:0;transform:translateY(-7px)}}
-.wall.final #outcome {background:radial-gradient(ellipse at 50% 20%,#253346e8,#081423f5 75%);gap:clamp(5px,1.15vh,12px)}
-.wall.final #verdict {font-size:clamp(17px,1.6vw,28px);font-weight:900;letter-spacing:.12em;color:#ffdb9c}
-#prologue {font-size:clamp(15px,1.2vw,22px);color:#afc4dd}
-.final #winner {text-shadow:0 4px 22px #ed9f4244;overflow-wrap:anywhere;font-size:clamp(27px,4.4vw,72px)}
-.final #honours {width:min(700px,95%);display:grid;gap:10px;justify-items:center;color:var(--gold);font-size:clamp(13px,1.1vw,19px)}
+.wall.final #outcome {gap:clamp(5px,1.15vh,12px)}
+.wall.final #verdict {font-size:clamp(17px,1.6vw,28px);font-weight:900;letter-spacing:.12em;color:var(--ochre)}
+#prologue {font-size:clamp(15px,1.2vw,22px);color:var(--dim)}
+.final #winner {text-shadow:0 2px var(--paper);overflow-wrap:anywhere;font-size:clamp(27px,4.4vw,72px)}
+.final #honours {width:min(700px,95%);display:grid;gap:10px;justify-items:center;color:var(--red);font-size:clamp(13px,1.1vw,19px)}
 #journey {width:90%;color:var(--dim);font-size:14px}
-#chart {display:block;position:static;width:100%;height:clamp(32px,5vh,60px);margin-top:3px;background:#0a182a;border-bottom:1px solid var(--line)}
+#chart {display:block;position:static;width:100%;height:clamp(32px,5vh,60px);margin-top:3px;background:#0a182a;border-bottom:1px solid var(--edge)}
 #honours button,#review button {font-size:15px;padding:7px 16px}
-#history {background:#101e32;border:1px solid #40546d;border-radius:10px;max-height:75vh;color:var(--ink)}
+#history {max-height:75vh}
 #history li {text-align:left;padding:3px}
 #review {position:absolute;inset:0;background:#09182a;z-index:3}
 #review canvas {inset:0;object-fit:contain}
 #review:not([hidden]) {background:#030409}
 #review #stopReplay {top:auto;bottom:8px;right:10px;padding:6px 14px;background:#090b15df;border:1px solid #82633f}
 #review:not([hidden]) canvas {animation:enter .12s ease-out}
-#review button {position:absolute;right:10px;top:10px;color:var(--gold)}
+#review button {position:absolute;right:10px;top:10px;color:#ffcf7d}
 @keyframes closeUp {0% {filter:brightness(1.4)} 18% {filter:saturate(.3)} 100% {filter:saturate(.5);transform:scale(1.24)}}
 @keyframes reveal {from {opacity:0}to {opacity:1}}
 .ending #map {animation:closeUp 1s ease-out both}
@@ -192,18 +193,16 @@
 }
 
 .sound-actions {display:flex;gap:5px;flex:none}
-#mixOpen,#mixPanel button {padding:6px 10px;min-height:36px;border-radius:10px;font-size:14px}
-#mixPanel {color:var(--ink);background:#101f36;border:1px solid #425775;border-radius:18px;
-  width:min(390px,94vw);margin:auto;padding:24px;max-height:90dvh;overflow:auto}
-#mixPanel::backdrop {background:#060e1dcc}
+#mixOpen,#mixPanel button {padding:6px 10px;min-height:36px;font-size:14px}
+#mixPanel {width:min(390px,94vw);margin:auto;padding:24px;max-height:90dvh;overflow:auto}
 #mixPanel h2 {font-size:22px;margin:0}
-#mixPanel p {font-size:14px;color:#b3c8e1;line-height:1.6}
-#mixPanel #nowPlaying {color:var(--sea);margin:6px 0 18px}
+#mixPanel p {font-size:14px;color:var(--dim);line-height:1.6}
+#mixPanel #nowPlaying {color:var(--teal);margin:6px 0 18px}
 #mixPanel label {display:grid;grid-template-columns:70px 1fr 46px;gap:8px;align-items:center;
   font-size:15px;min-height:46px}
-#mixPanel input {width:100%;min-width:0;accent-color:var(--sea)}
+#mixPanel input {width:100%;min-width:0}
 #mixPanel output {text-align:right;font-variant-numeric:tabular-nums}
-#mixPanel details {font-size:14px;margin:14px 0 20px;border-top:1px solid #39516d;padding-top:16px}
-#mixPanel summary {color:var(--amber);cursor:pointer}
+#mixPanel details {font-size:14px;margin:14px 0 20px;border-top:1px solid var(--rule);padding-top:16px}
+#mixPanel summary {color:var(--red);cursor:pointer}
 #mixPanel details button {margin-top:10px}
-#mixPanel form button {width:100%;color:var(--sea);font-size:16px;padding:10px}
+#mixPanel form button {width:100%;color:var(--paper);background:var(--ink);font-size:16px;padding:10px}
