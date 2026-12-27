@@ -64,6 +64,70 @@ let animation = 0;
 const pending = new Map();
 const augments = new Map();
 let cheerReady = 0;
+
+const emojis = ['😂','❤️','🔥','😮','😭'];
+const bubbles = document.createElement('div');
+bubbles.className = 'reaction-layer';
+bubbles.setAttribute('aria-hidden','true');
+document.querySelector('.arena').append(bubbles);
+let reactionTimer;
+const taps = emojis.map(() => 0);
+
+function clearReactions() {
+  clearTimeout(reactionTimer);
+  reactionTimer = null;
+  taps.fill(0);
+  bubbles.replaceChildren();
+  if (!wall) $('reactions').hidden = true;
+}
+
+function floatReaction(i, x) {
+  const icon = document.createElement('span');
+  icon.textContent = emojis[i];
+  icon.style.left = x+'%';
+  bubbles.append(icon);
+  const drift = Math.random()*36-18;
+  const rise = wall ? 20+Math.random()*27 : 13;
+  const animation = icon.animate([
+    {transform:'translate(-50%, 50%) scale(.6)', opacity:0},
+    {opacity:1, offset:.12},
+    {opacity:.9, offset:.55},
+    {transform:'translate(calc(-50% + '+drift+'px), -'+rise+'vh) scale(1.15)', opacity:0}
+  ], {duration:wall ? 1400+Math.random()*800 : 700, easing:'ease-out'});
+  animation.onfinish = () => icon.remove();
+}
+
+// Draw a bounded sample in proportion to the crowd's taps. Never queue overflow.
+function showReactions(counts) {
+  let total = counts.reduce((a,b) => a+b,0);
+  while (total && bubbles.childElementCount < 40) {
+    let pick = Math.random()*total;
+    const i = counts.findIndex(n => (pick -= n) < 0);
+    counts[i]--;
+    total--;
+    floatReaction(i, 5+Math.random()*90);
+  }
+}
+
+if (!wall) emojis.forEach((emoji,i) => {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.textContent = emoji;
+  button.setAttribute('aria-label',['웃음','하트','불꽃','놀람','눈물'][i]);
+  button.onclick = () => {
+    if ($('reactions').hidden || ws?.readyState !== WebSocket.OPEN) return;
+    if (bubbles.childElementCount >= 40) bubbles.firstChild.remove();
+    floatReaction(i, 10+i*20);
+    taps[i] = Math.min(40,taps[i]+1);
+    reactionTimer ??= setTimeout(() => {
+      if (ws.readyState === WebSocket.OPEN && !ws.bufferedAmount)
+        ws.send(JSON.stringify({type:'react', counts:taps}));
+      taps.fill(0);
+      reactionTimer = null;
+    },200);
+  };
+  $('reactions').append(button);
+});
 let choosing = false, canAugment = false, allowBots = false;
 // Where each fighter was drawn when the newest state arrived, to glide from there.
 let glide = new Map(), arrived = 0, tickArrived = 0;
@@ -2205,6 +2269,9 @@ function showZones(state) {
 }
 
 function update(state) {
+  if (state.phase !== 'battle' || state.result || (!wall && !state.watching)) {
+    if (reactionTimer || bubbles.childElementCount || (!wall && !$('reactions').hidden)) clearReactions();
+  } else if (!wall) $('reactions').hidden = false;
   const previous = frame;
   // A new spectator target is a camera cut, not a movement.
   glide = new Map(previous && previous.phase !== 'zone' && previous.watching === state.watching ? previous.players.map(p => [p.id, {...position(p), walkFrame:p.walkFrame}]) : []);
@@ -2348,6 +2415,7 @@ function connect() {
   const screenPath = remoteWall ? location.pathname :
     roomNumber && /^\d{8}$/.test(roomNumber) ? '/screen/'+roomNumber : '/screen';
   const endpoint = new URL(wall ? screenPath : location.pathname + '/play', location.href);
+  if (wall) endpoint.search = '?reactions=1';
   endpoint.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
   const socket = ws = new WebSocket(endpoint, wall ? [] : globalThis.battleFrame?.protocol ?? []);
   socket.binaryType = 'arraybuffer';
@@ -2359,11 +2427,16 @@ function connect() {
       const state = decodeFrame(event.data, rules, info, nicknames);
       if (state.canReturn && state.result) {
         sound?.update(state);
+        clearReactions();
         showRecap({...state,lobbyId});
       } else update(state);
       return;
     }
     const msg = JSON.parse(event.data);
+    if (msg.type === 'reactions' && wall && frame?.phase === 'battle') {
+      showReactions(msg.counts);
+      return;
+    }
     if (msg.type === 'welcome') {
       rules = msg.rules;
       skillNames = [];
@@ -2458,6 +2531,7 @@ function connect() {
   socket.onclose = event => {
     if (socket !== ws) return;
     if (stopped) return;
+    clearReactions();
     studio?.disconnect();
     if (!wall && event.code === 4007) return location.reload();
     resetEffects();

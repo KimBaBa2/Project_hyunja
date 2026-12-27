@@ -171,3 +171,37 @@ test('phones keep images and revalidate code, but never store entry pages or err
   const missing = await get(origin + '/missing.png');
   assert.deepEqual([missing.status, missing.cache], [404, 'no-store']);
 });
+
+test('one spectator burst reaches only opted-in walls and is not replayed on reconnect', async t => {
+  const match = new Match();
+  match.join({nickname:'하나'});
+  match.join({nickname:'둘'});
+  const game = await start(t,{match});
+  const url = game.screen+'?reactions=1';
+  const walls = [peer(url),peer(url)];
+  const plain = peer(game.screen);
+  const guest = peer(game.url,await ticket(game.url));
+  await Promise.all([...walls,plain,guest].map(client=>client.ready));
+  await guest.until(m=>m.watching);
+  const unexpected = [];
+  function monitor(client) {
+    client.ws.on('message',(data,binary)=>{
+      if (!binary && JSON.parse(data).type==='reactions') unexpected.push(data.toString());
+    });
+  }
+  monitor(guest);
+  monitor(plain);
+  const counts = [3,0,1,0,0];
+  const received = walls.map(client=>client.until(m=>m.type==='reactions'));
+  guest.ws.send(JSON.stringify({type:'react',counts}));
+  for (const msg of await Promise.all(received)) assert.deepEqual(msg.counts,counts);
+  monitor(walls[0]);
+  await walls[1].close();
+  const back = peer(url);
+  monitor(back);
+  await back.ready;
+  await back.until(m=>m.type==='state' && m.tick>=match.tick-1);
+  const tick = match.tick;
+  await back.until(m=>m.type==='state' && m.tick>=tick+6);
+  assert.deepEqual(unexpected,[]);
+});
