@@ -1465,7 +1465,44 @@ function crowdCamera(living, world, w, h, top) {
 // The phone receives only nearby players. Use the match total on both views.
 const detailLimit = 16;
 const spriteSize = 32;
-function crowdMarkers(players, positions, focusId, w, h, top, focusColor, hideDetails, r) {
+// Grid assignments can jump by several cells as neighbours pass. Ease only
+// the displacement from the projected world point, so camera and gait stay live.
+const wallOffsets = new Map();
+let layoutTime = 0, layoutMoving = false;
+function followWallLayout(players, positions, markers, now, w, h, top, r) {
+  const dt = Math.min(50, Math.max(0, now-layoutTime));
+  layoutTime = now;
+  layoutMoving = false;
+  for (const p of players) {
+    const anchor = positions.get(p.id);
+    const target = markers ? markers.get(p.id) : anchor;
+    if (!p.hp || !target) { wallOffsets.delete(p.id); continue; }
+    const dx = target.x-anchor.x, dy = target.y-anchor.y;
+    const prev = wallOffsets.get(p.id);
+    if (prev) {
+      const distance = Math.hypot(dx-prev.x,dy-prev.y);
+      if (distance > .5) {
+        // Ease near the destination and cap long corrections at 6 px per 60 Hz frame.
+        const blend = Math.min(1-Math.exp(-dt/85), .36*dt/distance);
+        const margin = Math.ceil(r*34/32);
+        const startX = Math.max(margin,Math.min(w-margin,anchor.x+prev.x));
+        const startY = Math.max(top+margin,Math.min(h-46-margin,anchor.y+prev.y));
+        const x = startX+(target.x-startX)*blend;
+        const y = startY+(target.y-startY)*blend;
+        prev.x = x-anchor.x;
+        prev.y = y-anchor.y;
+        target.x = x;
+        target.y = y;
+        layoutMoving = true;
+        continue;
+      }
+    }
+    if (prev) { prev.x = dx; prev.y = dy; }
+    else wallOffsets.set(p.id,{x:dx,y:dy});
+  }
+}
+
+function crowdMarkers(players, positions, focusId, w, h, top, focusColor, hideDetails, r, now) {
   // Reserve the painted sprite including its one-pixel source border.
   const extra = Math.max(0, Math.ceil(r*34/32)-17);
   const bottom = h-46;
@@ -1505,10 +1542,9 @@ function crowdMarkers(players, positions, focusId, w, h, top, focusColor, hideDe
     if (overlaps(cx(n),cy(n))) { slots[n]=1; available--; }
   }
   const pack=wall && slots.length<visible.length*4;
-  if (pack) {
-    const distance = p=> (positions.get(p.id).x-w/2)**2+(positions.get(p.id).y-h/2)**2;
-    visible.sort((p,q)=>distance(p)-distance(q) || p.id-q.id);
-  }
+  // Keep allocation priority stable. Sorting by distance to the camera centre
+  // can reshuffle the entire grid when two fighters exchange ranks.
+  if (pack) visible.sort((p,q)=>p.id-q.id);
   for (const p of visible) {
     if (p===primary) continue;
     const anchor=positions.get(p.id);
@@ -1540,6 +1576,16 @@ function crowdMarkers(players, positions, focusId, w, h, top, focusColor, hideDe
     taken.push(box);
     markers.set(p.id,{x,y,anchor,box,extra});
   }
+  if (pack) for (const mark of markers.values()) {
+    if (!mark.anchor) continue;
+    const {x,y}=mark.anchor;
+    if (inside(Math.round(x),Math.round(y)) && !overlaps(Math.round(x),Math.round(y),mark.box)) {
+      mark.x=mark.box.x=Math.round(x);
+      mark.y=Math.round(y);
+      mark.box.y=mark.y-offset;
+    }
+  }
+  if (wall) followWallLayout(players,positions,markers,now,w,h,top,r);
   ctx.save();
   ctx.lineWidth=1;
   ctx.strokeStyle='#33476166';
@@ -1547,11 +1593,6 @@ function crowdMarkers(players, positions, focusId, w, h, top, focusColor, hideDe
   for (const mark of markers.values()) {
     if (!mark.anchor) continue;
     const {x,y}=mark.anchor;
-    if (pack && inside(Math.round(x),Math.round(y)) && !overlaps(Math.round(x),Math.round(y),mark.box)) {
-      mark.x=mark.box.x=Math.round(x);
-      mark.y=Math.round(y);
-      mark.box.y=mark.y-offset;
-    }
     if (Math.hypot(mark.x-x,mark.y-y)>16) {
       ctx.beginPath(); ctx.moveTo(x,y); ctx.lineTo(mark.x,mark.y); ctx.stroke();
       ctx.beginPath(); ctx.arc(x,y,2,0,Math.PI*2); ctx.fill();
@@ -1717,7 +1758,8 @@ function draw() {
   if (!wall) players.sort((a,b) =>
     Number(b.id === focusId) - Number(a.id === focusId));
   const focusColor = frame.watching ? '#75d6ff' : '#ffdf47';
-  const markers = dense || (compactFinal && !studio?.duel) ? crowdMarkers(players,positions,focusId,w,h,top,focusColor,hideDetails,r) : null;
+  const markers = dense || (compactFinal && !studio?.duel) ? crowdMarkers(players,positions,focusId,w,h,top,focusColor,hideDetails,r,now) : null;
+  if (wall && !markers) followWallLayout(players,positions,null,now,w,h,top,r);
   const tick = frame.tick + (now-tickArrived)/rules.tickMs;
   lighting.ground(ctx,players.filter(p=>p.hp && (!markers || markers.has(p.id))),markers || positions,r);
   drawPlumBlinks(tick,ox,oy,scale,crowded,false);
@@ -1999,7 +2041,7 @@ function draw() {
   const moving = frame.players.some(p => world.get(p.id).x !== p.x || world.get(p.id).y !== p.y);
   const effects = (inkSlashes.size || plumBlinks.size || frame.hazards.length || frame.cues?.length || frame.walls?.length) &&
     now-tickArrived < (frame.phase==='finished' ? 2000 : 150);
-  if ((studio?.tracking || moving || posing || feedback.active || dust.length || swingWarning || effects || plumActive || forceCombos.size || slashes.length || impacts.size || shake || lighting.lights.length) && !animation) {
+  if ((studio?.tracking || layoutMoving || moving || posing || feedback.active || dust.length || swingWarning || effects || plumActive || forceCombos.size || slashes.length || impacts.size || shake || lighting.lights.length) && !animation) {
     animation = requestAnimationFrame(() => {
       animation = 0;
       draw();
@@ -2009,6 +2051,7 @@ function draw() {
 
 new ResizeObserver(() => {
   const dpr = Math.min(2, window.devicePixelRatio || 1);
+  wallOffsets.clear();
   canvas.width = canvas.clientWidth * dpr;
   canvas.height = canvas.clientHeight * dpr;
   ctx.setTransform(dpr,0,0,dpr,0,0);
@@ -2281,6 +2324,8 @@ function update(state) {
     if (reactionTimer || bubbles.childElementCount || (!wall && !$('reactions').hidden)) clearReactions();
   } else if (!wall) $('reactions').hidden = false;
   const previous = frame;
+  if (!previous || previous.phase!=='battle' || state.phase!=='battle' || previous.tick>state.tick)
+    wallOffsets.clear();
   // A new spectator target is a camera cut, not a movement.
   glide = new Map(previous && previous.phase !== 'zone' && previous.watching === state.watching ? previous.players.map(p => [p.id, {...position(p), walkFrame:p.walkFrame}]) : []);
   arrived = performance.now();
@@ -2296,7 +2341,7 @@ function update(state) {
     if (!c.cuts) continue;
     // Teleport directly to the server landing position, without a 100 ms glide.
     const last = plumBlinks.get(c.owner);
-    if (c.kind==='HU3Bloom' && last?.kind!=='HU3Bloom') glide.delete(c.owner);
+    if (c.kind==='HU3Bloom' && last?.kind!=='HU3Bloom') { glide.delete(c.owner); wallOffsets.delete(c.owner); }
     plumBlinks.set(c.owner,{...c,anchors:last?.start===c.start ? last.anchors : []});
   }
   lighting.snapshot(previous,state);
