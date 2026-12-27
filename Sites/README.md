@@ -1,4 +1,4 @@
-# 현자 배틀로얄 홈페이지
+# 천하제일 현자대전 홈페이지
 
 [공개 주소](https://hyunja-arena.gywkd77.chatgpt.site) · [인터넷 경기 운영](../Server/README.md#고정-qr로-인터넷-경기-열기)
 

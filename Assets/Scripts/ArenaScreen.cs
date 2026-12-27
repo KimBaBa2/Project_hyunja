@@ -1226,7 +1226,7 @@ namespace Hyunja
                 Quaternion.identity, new Vector3(s,s,1));
             Box(-1440, -900, 4320, 2700, Navy);
             Label(46, 26, 300, "공용 전장", 17, Mint);
-            Label(44, 57, 800, "현자 배틀로얄", 43, Color.white);
+            Label(44, 57, 800, "천하제일 현자대전", 43, Color.white);
             if (!connected || state == null || room == null)
             {
                 Label(0, 390, 1440, "서버에 연결하는 중", 32, Gold, TextAnchor.MiddleCenter);
