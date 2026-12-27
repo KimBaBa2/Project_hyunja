@@ -160,7 +160,8 @@ async function run(game,browser) {
         delays.push(performance.now()-t);
         assert.deepEqual([ack.status,ack.mode,ack.seq],['applied',mode,u.seq]);
       }));
-      await wait(300);
+      if (i<4) await Promise.all(users.map(({client}) =>
+        client.until(m=>m.type==='state' && m.modeLeft===0)));
     }
     await wall.until(m=>m.players?.filter(p=>p.id>2).every(p=>p.seq===5));
     const group=users.slice(-15);

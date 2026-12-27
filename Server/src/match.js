@@ -74,7 +74,7 @@ export class Match {
       x, y,
       target:null, turn:1, windup:null, swing:null, blades:[], punch:null, thrust:null, poison:new Map(), sprayUntil:0, remainder:0,
       feedback:[], recentFeedback:[], previousFeedback:[], contacts:new Set(),
-      walkTicks: 0, ready: 0, watching: 0,
+      walkTicks: 0, ready: 0, modeReady: 0, watching: 0,
       joined: this.tick, ended: null, rank: 0, tied: false, kills: 0, dealt: 0, environment: 0, stunUntil: 0
     };
     this.players.push(player);
@@ -101,7 +101,7 @@ export class Match {
 
   assignSects() { assignSects(this.players); }
 
-  choose(player, message) {
+  choose(player, message, inBattle = this.tick > 0) {
     if (!message || message.type !== 'choose' || Object.keys(message).length !== 3 ||
         !Number.isSafeInteger(message.seq) || message.seq < 1 || !strategies.has(message.mode)) {
       return 'invalid';
@@ -112,6 +112,10 @@ export class Match {
     // Lobby choices can be revised freely. Only the final selection carries into tick zero.
     if (message.mode === 'evade' && this.tick < player.stunUntil) return 'stunned';
     const previous = player.mode;
+    if (inBattle && previous !== message.mode) {
+      if (this.tick < player.modeReady) return 'cooldown';
+      player.modeReady = this.tick + second;
+    }
     player.mode = message.mode;
     if (player.mode !== 'attack') {
       player.punch = null;

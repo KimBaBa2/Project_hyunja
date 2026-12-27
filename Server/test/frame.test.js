@@ -238,11 +238,13 @@ test('Diamond Body fades only on timeout and cancels immediately on mode change'
   }
   m.tick=29;
   assert.deepEqual(m.snapshot().cues,[]);
-  m.tick=200;
+  m.tick=180;
   m.choose(p,{type:'choose',mode:'attack',seq:1});
+  m.tick=200;
   m.choose(p,{type:'choose',mode:'guard',seq:2});
   m.step();
   assert.equal(m.snapshot().cues[0].start,201);
+  m.tick=220;
   m.choose(p,{type:'choose',mode:'attack',seq:3});
   assert.deepEqual(m.snapshot().cues,[]);
 });
@@ -279,7 +281,8 @@ test('all 13 visible whirlwinds survive the feedback cap, follow the camera and 
   assert.deepEqual(roundTrip(nearby(state,{watching:caster.id})),local.cues);
   assert.deepEqual(roundTrip(nearby(state,{watching:m.players.at(-1).id})),[]);
   for(let i=0;i<6;i++)m.step();
-  for(const mode of ['attack','evade'])m.choose(caster,{type:'choose',mode,seq:caster.seq+1});
+  caster.mode='attack'; // Stage an independent whirlwind at tick 8.
+  m.choose(caster,{type:'choose',mode:'evade',seq:caster.seq+1});
   m.step();
   const whirls=()=>m.snapshot().cues.filter(c=>c.kind==='H14');
   assert.deepEqual(whirls().filter(c=>c.owner===caster.id),[{kind:'H14',owner:caster.id,start:8}]);
@@ -690,6 +693,8 @@ test('S04 visible target bitmap preserves mark and break ticks independently',()
   const players=Array.from({length:150},(_,i)=>({id:300+i,mode:'attack',aim:-1}));
   const state={tick:50,alive:150,players,swings:[],hits:[{id:9,tick:49,from:300,to:449,damage:8,hp:60}]};
   const base=encodeFrame(state,self,RULES).byteLength;
+  self.modeReady=70;
+  assert.equal(encodeFrame(state,self,RULES).byteLength,base);
   players[7].mountainMark=1;
   players[8].mountainBreaks=3;
   Object.assign(players[149],{mountainMark:60,mountainBreaks:255});
@@ -697,6 +702,13 @@ test('S04 visible target bitmap preserves mark and break ticks independently',()
   assert.equal(bytes.byteLength,base+19+3+2);
   const copy=decodeFrame(bytes,RULES,{},{});
   assert.deepEqual(copy.hits,state.hits);
+  assert.equal(copy.modeLeft,20);
+  for (const left of [-1,0,1,31]) {
+    self.modeReady=state.tick+left;
+    assert.equal(decodeFrame(encodeFrame(state,self,RULES),RULES,{},{}).modeLeft,Math.max(0,left));
+  }
+  self.modeReady=state.tick+32;
+  assert.throws(()=>encodeFrame(state,self,RULES),RangeError);
   const read=p=>[p.id,p.mountainMark,p.mountainBreaks];
   assert.deepEqual(copy.players.map(read),players.map(read));
 });

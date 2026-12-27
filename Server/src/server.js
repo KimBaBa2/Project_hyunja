@@ -447,9 +447,11 @@ async function createArena({display, origin, openTunnel, portal, adminCode, stan
             return;
           }
           const strategy = match.fullRoster ? loadout : player;
-          const status = strategy ? match.choose(strategy, request) : 'invalid';
+          // The first battle snapshot can precede the first simulation step.
+          const inBattle = room.started && room.selectionEnd === null && room.zoneEnd === null;
+          const status = strategy ? match.choose(strategy, request, inBattle) : 'invalid';
           send(ws, {type:'ack', status, seq:strategy?.seq,
-            rejectedSeq:status==='stunned' ? request.seq : undefined, mode:strategy?.mode, tick:match.tick});
+            rejectedSeq:status==='stunned' || status==='cooldown' ? request.seq : undefined, mode:strategy?.mode, tick:match.tick});
         });
         send(ws, {type:'welcome', key:adminCode ? undefined : key, lobbyId, id:member.id, rules:RULES,
           nickname:member.nickname, victoryLine:member.victoryLine});
@@ -477,7 +479,7 @@ async function createArena({display, origin, openTunnel, portal, adminCode, stan
     if (info !== ws.info) ws.send(info);
     ws.info = info;
     const self = {id:rest.selfId, seq:ws.member.player?.seq ?? 0, kills:ws.member.player?.kills ?? 0,
-      stealthReady:ws.member.player?.stealthReady};
+      stealthReady:player?.stealthReady, modeReady:player?.hp && !state.result ? player.modeReady : 0};
     // A skipped broadcast leaves the owner's activations queued until the next writable frame.
     const skillCasts = player?.hp && !state.result ? player.skillCasts?.splice(0,255) : undefined;
     ws.send(globalThis.battleFrame.encodeFrame({tick, alive, players, hits, swings, cues, walls, images, feedback, gauge, skillCasts}, self, RULES));

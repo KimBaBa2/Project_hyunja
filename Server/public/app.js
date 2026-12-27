@@ -271,9 +271,12 @@ function setMode(player) {
   label('current', stunned ? '기절 중' : names[player.mode] + ' 중');
   for (const button of buttons) button.setAttribute('aria-pressed', String(button.dataset.mode === player.mode));
   label('killBonus', frame.kills ? frame.kills + '킬 · 공격력 +' + frame.kills * rules.attackPerKill : '');
+  const remaining = frame.modeLeft || 0;
+  const countdown = remaining ? (Math.ceil(remaining*rules.tickMs/100)/10).toFixed(1)+'초' : '';
   for(const button of buttons){
+    button.disabled = !active || remaining > 0 || (button.dataset.mode==='evade' && stunned);
+    button.querySelector('.mode-time').textContent = countdown;
     if(button.dataset.mode==='evade'){
-      button.disabled = !active || stunned;
       const seconds=Math.ceil(frame.stealthLeft*rules.tickMs/1000);
       button.querySelector('small').textContent=player.augment==='tang' && frame.cards?.length
         ? (seconds>0?'은신 '+seconds+'초':'은신 준비') : '거리 확보';
@@ -2245,12 +2248,17 @@ function connect() {
       if (!msg.accepted) label('watchHint','선택한 현자를 관전할 수 없습니다.');
     } else if (msg.type === 'ack' && msg.status !== 'applied') {
       if (msg.status !== 'stale') sound?.play('error');
+      if (msg.status === 'cooldown') {
+        pending.delete(msg.rejectedSeq);
+        label('latency','전환 요청 거절 · 재사용 대기');
+      }
       if (msg.status === 'stunned') {
         pending.delete(msg.rejectedSeq);
         label('current','기절 중');
       }
     } else if (msg.type === 'ack' && msg.status === 'applied' && active) {
       const mine = frame.loadout || frame.players.find(p => p.id === me);
+      if (frame.phase === 'battle' && mine.mode !== msg.mode) frame.modeLeft = 1000 / rules.tickMs;
       mine.mode = msg.mode;
       mine.seq = msg.seq;
       setMode(mine);

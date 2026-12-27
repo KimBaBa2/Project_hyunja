@@ -38,12 +38,20 @@ try {
   console.log('PASS: distinct opening activations on two phones');
   await a.locator('[data-mode="guard"]').tap();
   await expectTitle(a,'반전매화');
+  const locked = a.locator('[data-mode]:disabled .mode-time');
+  const times = await locked.allTextContents();
+  assert.equal(times.length,3);
+  assert.ok(times.every(t=>t===times[0] && /^(1\.0|0\.[1-9])초$/.test(t)));
+  assert.equal(await b.locator('[data-mode]:disabled').count(),0);
+  await a.waitForFunction(t=>document.querySelector('.mode-time').textContent!==t,times[0]);
+  assert.ok(await a.locator('[data-mode=attack]').isDisabled());
+  await a.screenshot({path:'../Logs/skill-title/cooldown.png'});
   assert.notEqual(await title(b).textContent(),'반전매화');
   await a.locator('[data-mode="evade"]').tap();
   await expectTitle(a,'회풍검');
   await a.locator('[data-mode="guard"]').tap(); // Guard still cooling down.
   await a.locator('[data-mode="evade"]').tap();
-  await expectTitle(a,'회풍검 ×2');
+  await expectTitle(a,'회풍검'); // Two switches take longer than the 1.1 s title.
   await a.screenshot({path:'../Logs/skill-title/chain.png'});
   await a.reload();
   await a.waitForFunction(()=>frame?.phase==='battle' && skillNames.length===3);
@@ -51,7 +59,7 @@ try {
   await a.locator('[data-mode="guard"]').tap();
   await a.locator('[data-mode="evade"]').tap();
   await expectTitle(a,'회풍검');
-  console.log('PASS: cooldown, repeated casts, fresh title after reconnect');
+  console.log('PASS: shared cooldown, repeated casts, fresh title after reconnect');
 
   // Place the opponent in HU2 range, then check the real button and the longest title.
   for (const [i,p] of match.players.entries()) Object.assign(p,{x:500+35*i,y:450,root:match.tick+60});

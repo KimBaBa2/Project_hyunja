@@ -139,13 +139,13 @@ try {
   const evadeTick = await wall.evaluate(()=>frame.tick);
   await b.reload();
   await see(b, 'current', '회피');
-  // Wait beyond the former three-second return, then switch away and back immediately.
+  // Wait beyond the former three-second return, then switch away and back after the shared cooldown.
   await wall.waitForFunction(t=>(frame.tick-t)*rules.tickMs>3000,evadeTick);
   assert.equal(await wall.evaluate(()=>frame.players.find(p=>p.id===2).mode),'evade');
   assert.equal(await evade.getAttribute('aria-pressed'),'true');
   await b.locator('[data-mode=attack]').tap();
   await see(b, 'current', '공격');
-  assert.ok(await evade.isEnabled());
+  assert.ok(await evade.isDisabled());
   await evade.tap();
   await see(b, 'current', '회피');
   await wall.waitForFunction(()=>frame.players.some(p=>p.id===2 && p.mode==='evade'));
