@@ -4,7 +4,7 @@ import { distance2, tickMs } from './combat.js';
 
 const second = 1000/tickMs;
 const idle = 3*second, radius = 120, rockRadius = 36;
-const rockDelay = 1.5*second, rockWait = 10*second;
+const rockDelay = 1.5*second, rockInterval = 10*second;
 const weaponDelay = second, weaponWait = 10*second;
 const speed = 360/second, range = 144, hitRadius = 14;
 const inside = (p,g) => distance2(p,g) <= radius**2;
@@ -16,23 +16,10 @@ const unit = (x,y) => {
 const directions = [[1,0],[-1,0],[0,1],[0,-1],[1,1],[-1,1],[1,-1],[-1,-1]]
   .map(([x,y])=>unit(x,y));
 
-// Spread three zones over the crowd instead of stacking them on the first IDs.
-function dropSites(group) {
-  const candidates = [...group.members.keys()];
-  const picks = [];
-  while (candidates.length && picks.length<3) {
-    let best = 0, gap = -1;
-    for (const [index,p] of candidates.entries()) {
-      const separation = picks.length ? Math.min(...picks.map(q=>distance2(p,q))) : distance2(p,group);
-      if (separation > gap) { gap = separation; best = index; }
-    }
-    picks.push(candidates.splice(best,1)[0]);
-  }
-  return picks.map(p=>{
-    const other = p.target || group;
-    const back = unit(p.x-other.x,p.y-other.y);
-    return {x:p.x+18*back.x,y:p.y+18*back.y};
-  });
+function dropSite(p,group) {
+  const other = p.target || group;
+  const back = unit(p.x-other.x,p.y-other.y);
+  return {x:p.x+18*back.x,y:p.y+18*back.y};
 }
 
 function weaponPath(target,random,rules) {
@@ -96,12 +83,12 @@ export class Hazards {
         this.membership.delete(p);
         g.members.delete(p);
       }
-      if (g.members.size<3) g.count = 0;
+      if (g.members.size<3) g.rockAt = Infinity;
       if (!g.members.size) this.groups.delete(g);
     }
   }
 
-  action(p,targets,tick,wave) {
+  action(p,targets,tick) {
     let g = this.membership.get(p);
     if (!g) {
       if (!targets.length) return;
@@ -111,7 +98,7 @@ export class Hazards {
         if (existing && inside(p,existing)) { g = existing; break; }
       }
       if (!g) {
-        g = {x:p.x,y:p.y,members:new Map(),count:0,rockReady:0,weaponReady:0};
+        g = {x:p.x,y:p.y,members:new Map(),rockAt:Infinity,rockReady:0,weaponReady:0};
         this.groups.add(g);
       }
       this.membership.set(p,g);
@@ -122,7 +109,7 @@ export class Hazards {
       const other = this.membership.get(q);
       if (other && other!==g) {
         // A direct attack can connect two local fights, but never import
-        // distant fighters or pool separate attack counts.
+        // distant fighters or add separate combat durations.
         if (![...other.members.keys()].every(member=>inside(member,g))) continue;
         for (const [member,last] of other.members) {
           g.members.set(member,last);
@@ -130,31 +117,32 @@ export class Hazards {
         }
         this.groups.delete(other);
         g.rockReady = Math.max(g.rockReady,other.rockReady);
-        g.count = tick<g.rockReady ? 0 : Math.max(g.count,other.count);
+        g.rockAt = Math.max(g.rockReady,Math.min(g.rockAt,other.rockAt));
         g.weaponReady = Math.max(g.weaponReady,other.weaponReady);
         for (const event of this.active) if (event.owner===other) event.owner=g;
       }
       this.membership.set(q,g);
       g.members.set(q,tick);
     }
-    if (g.members.size<3 || tick<g.rockReady) return;
-    // A thrust can meet new fighters across three ticks, but counts only once.
-    if (wave?.counted) return;
-    if (wave) wave.counted = true;
-    g.count++;
-    if (g.count<12) return;
-    g.count = 0;
+    if (g.members.size>=3 && g.rockAt===Infinity) {
+      g.rockAt = Math.max(g.rockReady,tick+rockInterval);
+    }
+  }
+
+  warnRocks(g,tick) {
     const due = tick+rockDelay;
-    g.rockReady = due+rockWait;
+    g.rockAt = g.rockReady = due+rockInterval;
     const batch = this.nextId+1;
-    for (const site of dropSites(g)) {
+    for (const p of g.members.keys()) {
+      const site = dropSite(p,g);
       const data = {id:++this.nextId,batch,kind:'rock',start:tick,due,...site,radius:rockRadius};
       this.active.push({data,owner:g,center:g});
     }
   }
 
-  warnGuards(tick,rules) {
+  warn(tick,rules) {
     for (const g of this.groups) {
+      if (tick>=g.rockAt) this.warnRocks(g,tick);
       if (g.members.size!==2 || tick<g.weaponReady) continue;
       const batch = this.nextId+1;
       for (const p of g.members.keys()) {

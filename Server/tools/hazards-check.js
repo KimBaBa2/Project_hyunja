@@ -26,7 +26,7 @@ try {
   const wall=await open(false), left=await open(true), right=await open(true);
   const views=[wall,left,right];
   const capture=(page,name)=>page.screenshot({path:dir+name+'.png'});
-  const see=fn=>Promise.all(views.map(p=>p.waitForFunction(fn)));
+  const see=(fn,options)=>Promise.all(views.map(p=>p.waitForFunction(fn,undefined,options)));
   const same=async fn=>{
     const rows=await Promise.all(views.map(p=>p.evaluate(fn)));
     for (const row of rows) assert.deepEqual(row,rows[0]);
@@ -73,7 +73,7 @@ try {
   console.log('Two guards, two simultaneous swords, reload and first impacts',strikes.map(h=>h.tick));
 
   c.x=430; // enter both spray areas, without changing server clocks or counters
-  await see(()=>frame.hazards.some(h=>h.kind==='rock' && frame.tick<h.due));
+  await see(()=>frame.hazards.some(h=>h.kind==='rock' && frame.tick<h.due),{timeout:15000});
   const rocks=await same(()=>frame.hazards.filter(h=>h.kind==='rock'));
   assert.equal(rocks.length,3);
   assert.ok(rocks.every(h=>h.due-h.start===30));

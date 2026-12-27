@@ -14,86 +14,137 @@ function fixture(n=3,random=()=>0.4) {
 const advance = (game,count) => { for (let i=0; i<count; i++) game.step(); };
 const choose = (m,p,mode) => m.choose(p,{type:'choose',mode,seq:p.seq+1});
 const active = m => m.snapshot().hazards;
-function brawl(m,count=12) {
+// Start impact and avoidance tests at the warning, independent of scheduling.
+function brawl(m) {
   const [a,b,c] = m.players;
-  for (let i=0;i<count;i++) m.hazards.action(a,[b,c],m.tick);
-  return m.hazards.membership.get(a);
+  m.hazards.action(a,[b,c],m.tick);
+  const g=m.hazards.membership.get(a);
+  m.hazards.warnRocks(g,m.tick);
+  return g;
 }
 
-test('separate contacts, not proximity, form fights; the third player starts a new count',()=>{
+test('a third contact starts ten seconds; extra attacks and nearby pairs do not accelerate it',()=>{
   const [m,a,b,c,d,e] = fixture(5), h=m.hazards;
-  for (let i=0; i<12; i++) h.action(a,[b],1);
+  for (let i=0;i<12;i++) h.action(a,[b],1);
+  d.mode=e.mode='attack';
   h.action(d,[e],1);
-  const fight=h.membership.get(a);
   assert.equal(h.groups.size,2);
   assert.ok(!h.membership.has(c));
-  assert.equal(fight.count,0);
   h.action(b,[a,c],2);
-  assert.equal(fight.count,1);
-  for (let i=0;i<10;i++) h.action(c,[b],3);
-  assert.equal(fight.count,11);
-  assert.equal(h.active.length,0);
-  h.action(d,[e],3);
-  assert.equal(fight.count,11);
-  h.action(b,[a],4);
+  for (let i=0;i<20;i++) h.action(c,[b],3);
+  for (let t=3;t<=202;t++) {
+    h.prune(t);
+    if (t%50===0) h.action(a,[b,c],t);
+    h.warn(t,RULES);
+    if (t<202) assert.equal(h.active.length,0);
+  }
   assert.equal(h.active.length,3);
-  assert.ok(h.active.every(e=>e.data.kind==='rock' && e.data.due===34));
+  assert.ok(h.active.every(e=>e.data.kind==='rock' && e.data.due===232));
 });
 
-test('radius 120 is inclusive, inactivity expires at 60 ticks; 4→3 keeps 11, 3→2 resets',()=>{
+test('five fighters get five fixed warnings on both screens, even with a late replacement',()=>{
+  const [m,a,b,c,d,e,f]=fixture(6), h=m.hazards;
+  f.x=415;
+  a.target=b;
+  for (let t=0;t<200;t+=40) {
+    h.action(a,t<160?[b,c,d,e]:[b,d,e,f],t);
+    if (t===160) c.x=600;
+    advance(m,40);
+  }
+  const zones=active(m);
+  assert.deepEqual(zones.map(z=>z.x),[382,448,472,538,433]);
+  assert.deepEqual(nearby(m.snapshot(),a).hazards,zones);
+  assert.ok(zones.every(z=>z.start===200 && z.due===230));
+  c.x=420;
+  h.action(a,[b,c,d,e],200);
+  f.x=600;
+  advance(m,29);
+  assert.deepEqual(active(m),zones);
+});
+
+test('merged fights retain the earlier deadline without bypassing a pending drop',()=>{
+  const [m,a,b,c,d,e,f]=fixture(6), h=m.hazards;
+  d.x=410; e.x=420; f.x=430;
+  h.action(a,[b,c],0);
+  h.action(d,[e,f],30);
+  h.action(d,[a],40);
+  const group=h.membership.get(d);
+  assert.equal(group.rockAt,200);
+  assert.equal(group.members.size,6);
+  for (let t=80;t<=200;t+=40) {
+    h.prune(t);
+    h.action(d,[a,b,c,e,f],t);
+    h.warn(t,RULES);
+  }
+  assert.equal(h.active.length,6);
+  for (const p of [a,b,c,d]) p.x=700;
+  h.prune(210);
+  assert.equal(group.rockAt,Infinity);
+  a.x=400;
+  h.action(e,[a],215);
+  assert.equal(group.rockAt,430);
+  a.x=700;
+  h.prune(240);
+  a.x=400;
+  h.action(e,[a,f],265);
+  assert.equal(group.rockAt,465);
+});
+
+test('radius 120 is inclusive, inactivity expires at 60 ticks; 4→3 keeps the deadline, 3→2 resets',()=>{
   const [m,a,b,c,d]=fixture(4), h=m.hazards;
-  const g=brawl(m,10);
+  h.action(a,[b,c],0);
+  const g=h.membership.get(a);
   d.x=520;
   h.action(d,[a],0);
-  assert.equal(g.count,11);
+  assert.equal(g.rockAt,200);
   h.prune(59);
   assert.equal(g.members.size,4);
   d.x+=0.01;
   h.prune(59);
   assert.equal(g.members.size,3);
-  assert.equal(g.count,11);
+  assert.equal(g.rockAt,200);
   c.x=540;
   h.prune(59);
-  assert.equal(g.count,0);
+  assert.equal(g.rockAt,Infinity);
   c.x=490;
   h.action(c,[b],59);
-  assert.equal(g.count,1);
+  assert.equal(g.rockAt,259);
   h.prune(60);
   assert.deepEqual([...g.members.keys()],[b,c]);
-  assert.equal(g.count,0);
+  assert.equal(g.rockAt,Infinity);
   h.prune(119);
   assert.equal(h.groups.size,0);
 });
 
-test('one real action per poison pulse, slash or released punch, even when it misses',()=>{
+test('activity refreshes on poison pulse, slash or released punch, even when it misses',()=>{
   const [m,a,b,c]=fixture();
   Object.assign(a,{augment:'tang',ready:0});
   m.step();
   const g=m.hazards.membership.get(a);
-  assert.equal(g.count,1);
+  assert.equal(g.members.get(a),1);
   assert.equal(m.hits.length,0);
   a.ready=0;
   m.step();
   a.ready=0;
   m.step();
   assert.equal(m.tickHits.length,2);
-  assert.equal(g.count,3);
+  assert.equal(g.members.get(a),3);
   Object.assign(a,{augment:'hwasan',mode:'attack',ready:0});
   m.step();
-  assert.equal(g.count,3);
+  assert.equal(g.members.get(a),3);
   advance(m,2);
-  assert.equal(g.count,4);
+  assert.equal(g.members.get(a),6);
   Object.assign(a,{augment:'shaolin',ready:0,x:400,y:300});
   m.step();
   assert.ok(a.punch);
   choose(m,a,'guard');
-  assert.equal(g.count,4);
+  assert.equal(g.members.get(a),6);
   Object.assign(a,{mode:'attack',ready:0});
   m.step();
   b.y=c.y=350;
   advance(m,6);
   assert.equal(m.tickHits.length,0);
-  assert.equal(g.count,5);
+  assert.equal(g.members.get(a),12);
 });
 
 test('fixed red sites survive departures, hit bystanders once and disperse by 72 with 1s stun',()=>{
@@ -161,24 +212,22 @@ test('a rock warning, two guard shots and their independent cooldowns may overla
   assert.equal(m.event,2);
 });
 
-test('no stored attacks during warning or wait, restart exactly at impact + 200 ticks',()=>{
+test('continuous combat warns at 200 and 430, with impacts at 230 and 460',()=>{
   const [m,a,b,c]=fixture(), h=m.hazards;
-  const g=brawl(m);
-  // Stay in the encounter but move off each of the fixed circles.
-  a.y=b.y=c.y=370;
-  for (let tick=1;tick<230;tick++) {
+  for (let t=0;t<460;t++) {
+    if (t%40===0) h.action(a,[b,c],t);
+    if (t===200) a.y=b.y=c.y=370;
     m.step();
-    h.action(a,[b,c],tick);
-    assert.equal(g.count,0);
+    const zones=active(m);
+    const start=m.tick>=430 ? 430 : 200;
+    const visible=m.tick>=start && m.tick<start+36;
+    assert.equal(zones.length,visible ? 3 : 0);
+    assert.ok(zones.every(z=>z.start===start && z.due===start+30));
+    if (m.tick<460) assert.equal(a.hp,300);
   }
-  assert.equal(a.hp,300);
-  assert.equal(active(m).length,0);
-  m.step();
-  h.action(a,[b,c],m.tick);
-  assert.equal(g.count,1);
-  brawl(m,11);
-  assert.equal(active(m).length,3);
+  assert.equal(a.hp,280);
 });
+
 test('0/1/2 guarded fighters, not attack count; a shot blocked by C is consumed once',()=>{
   const [m,a,b,c]=fixture(3,()=>0.9);
   a.y=b.y=c.y=RULES.height/2;
@@ -381,7 +430,7 @@ test('three simultaneous evades leave the whole set of overlapping circles',()=>
 test('a landing scatters survivors instead of counting deaths as dispersal',()=>{
   function compare(withDrop) {
     const [m,a,b,c]=fixture();
-    brawl(m,withDrop ? 12 : 11);
+    if (withDrop) brawl(m);
     advance(m,50);
     assert.equal(m.snapshot().alive,3);
     return [a,b,c].filter(p=>Math.hypot(p.x-400,p.y-300)<=120).length;
@@ -390,14 +439,14 @@ test('a landing scatters survivors instead of counting deaths as dispersal',()=>
   assert.equal(compare(true),2);
 });
 
-test('one piercing wave joins fighters on successive ticks without multiplying actions',()=>{
+test('one piercing wave joins fighters on successive ticks without restarting the timer',()=>{
   const [m,a,b,c,d]=fixture(4);
   d.x=480; // Stay inside 120 even after the 36-unit push.
   Object.assign(a,{mode:'attack',augment:'shaolin',punch:{x:1,y:0,due:1}});
   advance(m,4);
   const g=m.hazards.membership.get(a);
   assert.equal(g.members.size,4);
-  assert.equal(g.count,1);
+  assert.equal(g.rockAt,203);
   assert.deepEqual([b.hp,c.hp,d.hp],[290,290,290]);
 });
 

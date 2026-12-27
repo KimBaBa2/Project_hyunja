@@ -189,13 +189,13 @@ export class Match {
       advanceThrust(p,alive,this.tick,attacks,pushes);
       if (p.hp && attacks.length>start) {
         const targets = attacks.slice(start).map(row=>row[1]);
-        this.hazards.action(p,targets,this.tick,wave);
+        this.hazards.action(p,targets,this.tick);
       }
     }
     for (const p of alive) {
       if (!p.returning && p.mode !== 'evade' && this.tick>=p.stunUntil) {
         const contacts = resolveAttack(p,alive,this.tick,attacks,pushes,this.poisonThreshold);
-        if (contacts) this.hazards.action(p,contacts,this.tick,p.thrust);
+        if (contacts) this.hazards.action(p,contacts,this.tick);
       }
       if (p.lastMove !== this.tick) p.walkTicks = 0;
     }
@@ -208,7 +208,7 @@ export class Match {
     if (!attacks.length && !alive.some(p=>p.counter>=18)) {
       fx.finish(alive);
       for(const p of this.players)finishFeedback(p);
-      this.hazards.warnGuards(this.tick,RULES);
+      this.hazards.warn(this.tick,RULES);
       return;
     }
     // No elimination or victory decision until every simultaneous hit has landed.
@@ -253,7 +253,7 @@ export class Match {
     applyPushes(pushes);
     applyHazardPushes(attacks,RULES);
     this.hazards.prune(this.tick);
-    this.hazards.warnGuards(this.tick,RULES);
+    this.hazards.warn(this.tick,RULES);
     this.walls=this.walls.filter(w=>alive.some(p=>p.id===w.owner&&p.hp));
     const out = alive.filter(p => !p.hp);
     if (!out.length) return;
