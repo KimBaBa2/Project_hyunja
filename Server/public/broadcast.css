@@ -274,3 +274,6 @@ main.wall:not(.live):not(.preview):not(.final) {
 .wall.preview #invite #join { color:#762813 }
 .wall.preview #invite #link,.wall.preview #invite #spectators { color:#204d42; overflow-wrap:anywhere }
 .wall.final #outcome :is(#journey,#highlight,#quote) { color:#ffe3b2 }
+
+.wall:is(.live,.preview,.final) #desk { --dim:#f4d69e; --ink:#fff0d1; --sea:#8de2c2; --amber:#ffc069 }
+.wall.final #outcome #verdict { color:#ffe3a1 }

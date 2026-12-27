@@ -339,6 +339,7 @@ namespace Hyunja
                 start = now;
             }
 
+            public float AimProgress(double now) => Mathf.Clamp01((float)((now-start)/.2));
             public float Charge(double now) => kind == Motion.Aim ? Mathf.SmoothStep(0, 1, (float)((now-start)/.3)) : 0;
 
             // Local presentation only. Keep the battle position and the UI anchored.
@@ -381,6 +382,7 @@ namespace Hyunja
         GUIStyle text, numberStyle;
         readonly Dictionary<int,(GUIContent label, float width)> numbers = new();
         Font font;
+        bool ownsFont;
         bool connected;
         bool previousRunInBackground;
 
@@ -470,7 +472,9 @@ namespace Hyunja
             forceCombo = LoadSheet("SkillForceCombo.png");
             feed = new ArenaFeed(new Uri("ws://127.0.0.1:8788/screen"));
             if (!Application.isBatchMode) StartCoroutine(CaptureDuel());
-            font = Font.CreateDynamicFontFromOSFont(new[] {"Gungsuh", "궁서", "GungsuhChe", "궁서체", "Batang", "Malgun Gothic", "Apple SD Gothic Neo", "Arial"}, 20);
+            font = Resources.Load<Font>("HyeanGungseo-Regular");
+            ownsFont = !font;
+            if (ownsFont) font = Font.CreateDynamicFontFromOSFont(new[] {"Gungsuh", "궁서", "GungsuhChe", "궁서체", "Batang", "Malgun Gothic", "Apple SD Gothic Neo", "Arial"}, 20);
         }
 
         void OnDisable()
@@ -537,7 +541,7 @@ namespace Hyunja
             ResetEffects();
             fighters.Clear();
             if (qr) Destroy(qr);
-            if (font) Destroy(font);
+            if (ownsFont && font) Destroy(font);
             text = null;
             numberStyle = null;
             numbers.Clear();
@@ -1676,9 +1680,9 @@ namespace Hyunja
             Label(810, 63, 586, $"참가 확정  {total}명    ·    입력 중  {state.entering}명",
                 24, Jade, TextAnchor.MiddleRight);
             GUI.DrawTexture(new Rect(44, 150, 1008, 700), lobbyPaper);
-            Label(80, 178, 930, counting ? $"선택 마감까지 {state.remaining}초" : "참가자 명단",
+            Label(80, 178, 930, counting ? $"문파 선택 마감 {state.remaining}초" : "참가자 명단",
                 36, counting ? Vermilion : Ink);
-            string hint = counting ? "신규 참가 마감  ·  닉네임과 승리 대사 입력을 마쳐 주세요." :
+            string hint = counting ? "신규 참가 마감  ·  문파와 외형을 확인하세요." :
                 !string.IsNullOrEmpty(state.notice) ? state.notice :
                 state.count < state.required ? $"참가자가 {state.required}명 이상 모이면 진행자가 시작할 수 있습니다." :
                 "모두 모이면 진행자가 PC 브라우저에서 게임 시작을 누릅니다.";
@@ -1718,8 +1722,15 @@ namespace Hyunja
             }
             GUI.DrawTexture(new Rect(1102, 195, 268, 268), qr, ScaleMode.ScaleToFit);
             bool internet = room.url.StartsWith("https://", StringComparison.Ordinal);
+            if (internet)
+            {
+                Box(1224, 470, 24, 16, Vermilion);
+                Box(1230, 467, 12, 4, Vermilion);
+                Disc(new Vector2(1236, 478), 6, Color.white);
+                Disc(new Vector2(1236, 478), 4, Vermilion);
+            }
             string action = state.canJoin ? "참가하기" : "관전하기";
-            Label(1076, 490, 320, (internet ? "QR로 " : "이 PC에서 ") + action,
+            Label(1076, 490, 320, internet ? "휴대폰으로 QR을 스캔하세요" : "이 PC에서 " + action,
                 21, Vermilion, TextAnchor.MiddleCenter);
             Label(1076, 536, 320, state.canJoin ? "닉네임을 입력하면 자동 참가" : "휴대폰에서 생존자를 선택하세요",
                 16, Ink, TextAnchor.MiddleCenter);
@@ -1812,10 +1823,29 @@ namespace Hyunja
             foreach (var swing in state.swings)
             {
                 if (swing.tick <= tick || !fighters.TryGetValue(swing.from, out var source)) continue;
-                var seal = source.augment == "hwasan" ? plumSeal : source.augment == "shaolin" ? lotusSeal :
-                    source.augment == "tang" ? leafSeal : null;
-                DrawCharge(498, 1 - (swing.tick - tick) / Mathf.Max(1, room.rules.windup), seal, "劍");
+                var seal = SchoolSeal(source.augment);
+                DrawCharge(498, 1 - (swing.tick - tick) / Mathf.Max(1, room.rules.windup), seal, "검");
                 break;
+            }
+            foreach (var p in state.players)
+            {
+                if (p.hp <= 0 || p.aim < 0 || !motions.TryGetValue(p.id, out var motion) || motion.kind != Motion.Aim) continue;
+                DrawCharge(448, motion.AimProgress(Time.unscaledTimeAsDouble), lotusSeal, "권");
+                break;
+            }
+            bool plum = false, poison = false;
+            foreach (var c in state.cues)
+            {
+                if (!plum && c.kind == "HU1" && tick < c.start + 8)
+                {
+                    DrawCharge(648, (tick-c.start)/8f, plumSeal, "검");
+                    plum = true;
+                }
+                if (!poison && c.kind == "TU3" && tick < c.start + 12)
+                {
+                    DrawCharge(698, (tick-c.start)/12f, leafSeal, "독");
+                    poison = true;
+                }
             }
             Hazard rock = null, arrow = null;
             if (state.hazards == null) return;
@@ -1828,8 +1858,8 @@ namespace Hyunja
                 }
                 else if (arrow == null || hazard.due < arrow.due) arrow = hazard;
             }
-            if (rock != null) DrawCharge(548, Mathf.InverseLerp(rock.start, rock.due, tick), null, "石");
-            if (arrow != null) DrawCharge(598, Mathf.InverseLerp(arrow.start, arrow.due, tick), null, "矢");
+            if (rock != null) DrawCharge(548, Mathf.InverseLerp(rock.start, rock.due, tick), fallingRock, "");
+            if (arrow != null) DrawCharge(598, Mathf.InverseLerp(arrow.start, arrow.due, tick), arrowShot, "");
         }
 
         void DrawCharge(float x, float progress, Texture2D seal, string symbol)
@@ -1843,7 +1873,15 @@ namespace Hyunja
                 Box(x - 1.8f, y - 21, 3.6f, 21, i < progress * 40 ? Gold : new Color32(158, 140, 111, 255));
                 GUI.matrix = matrix;
             }
-            if (seal) GUI.DrawTexture(new Rect(x - 14, y - 14, 28, 28), seal, ScaleMode.ScaleToFit);
+            if (seal == fallingRock) SkillFrame(fallingRock, 9, 6, 28, pivot, 54, .5f, .6f, 0, 1);
+            else if (seal == arrowShot)
+            {
+                Disc(pivot, 15, Navy);
+                GUIUtility.RotateAroundPivot(-45, pivot);
+                GUI.DrawTexture(new Rect(x-14, y-5, 28, 10), arrowShot);
+                GUI.matrix = matrix;
+            }
+            else if (seal) GUI.DrawTexture(new Rect(x - 14, y - 14, 28, 28), seal, ScaleMode.ScaleToFit);
             else Label(x - 20, y - 17, 40, symbol, 20, Ink, TextAnchor.MiddleCenter);
         }
 
@@ -1901,6 +1939,21 @@ namespace Hyunja
             return At(x,y-33-height/2);
         }
 
+        Texture2D SchoolSeal(string sect) => sect == "hwasan" ? plumSeal : sect == "shaolin" ? lotusSeal :
+            sect == "tang" ? leafSeal : null;
+
+        void FighterTag(float x, float y, float width, string tag, int size, Color color, Texture2D seal)
+        {
+            if (!seal) { BattleText(x, y, width, tag, size, color); return; }
+            text.fontSize = size;
+            float nameWidth = Mathf.Min(width-16, text.CalcSize(new GUIContent(tag)).x+6);
+            float left = x+(width-nameWidth-16)/2;
+            BattleText(left, y, nameWidth, tag, size, color);
+            var center = new Vector2(left+nameWidth+8, y+size*.5f+7);
+            Disc(center, 8, new Color32(255, 238, 201, 255));
+            GUI.DrawTexture(new Rect(center.x-7, center.y-7, 14, 14), seal, ScaleMode.ScaleToFit);
+        }
+
         void FighterLabel(Fighter p, float x, float y, string mode, Color color)
         {
             string tag = string.IsNullOrEmpty(p.nickname) ? $"#{p.id}" : p.nickname;
@@ -1909,7 +1962,9 @@ namespace Hyunja
             foreach (var option in room.rules.augments)
                 if (option.id == p.augment) augment = option.name;
             text.fontSize = 15;
-            float width = text.CalcSize(new GUIContent(tag)).x + 8;
+            var seal = SchoolSeal(p.augment);
+            var schoolColor = p.augment == "hwasan" ? Red : p.augment == "tang" ? Mint : Gold;
+            float width = Mathf.Max(84, text.CalcSize(new GUIContent(tag)).x + (seal ? 24 : 8));
             float head = y-EffectGap(p)-(bodyRadius-19);
             float feet = y + (bodyRadius-19) + (qiLabels.Contains(p.id) ? 14 : 0);
             var top = new Rect(Mathf.Clamp(x-width/2, 68, 1028-width), head-67, width, 36);
@@ -1918,10 +1973,10 @@ namespace Hyunja
             {
                 occupied.Add(top);
                 occupied.Add(bottom);
-                BattleText(top.x, head-54, width, tag, 15, Color.white);
+                FighterTag(top.x, head-54, width, tag, 15, Color.white, seal);
                 BattleText(x-40, head-71, 80, p.hp.ToString(), 14, color);
                 BattleText(x-50, feet+19, 100, mode, 15, color);
-                if (augment.Length > 0) BattleText(x-38, feet+41, 76, augment, 15, Gold);
+                if (augment.Length > 0) FighterTag(x-46, feet+41, 92, augment, 15, schoolColor, seal);
                 return;
             }
 
@@ -1941,9 +1996,9 @@ namespace Hyunja
             }
             occupied.Add(slot);
             Box(slot.x, slot.y, width, height, Navy);
-            Label(slot.x, slot.y-5, width, tag, 14, Color.white, TextAnchor.MiddleCenter);
+            FighterTag(slot.x, slot.y-5, width, tag, 14, Color.white, seal);
             Label(slot.x, slot.y+13, width, detail, 13, color, TextAnchor.MiddleCenter);
-            if (augment.Length > 0) Label(slot.x, slot.y+31, width, augment, 13, Gold, TextAnchor.MiddleCenter);
+            if (augment.Length > 0) FighterTag(slot.x, slot.y+31, width, augment, 13, schoolColor, seal);
         }
 
         Vector2 Position(Fighter p)
@@ -2552,6 +2607,11 @@ namespace Hyunja
             {
                 GUI.EndGroup();
                 GUI.EndGroup();
+            }
+            if (state.phase == "selection" && state.remaining >= 58)
+            {
+                GUI.DrawTexture(new Rect(303, 437, 490, 138), lobbyPaper);
+                Label(303, 470, 490, "문파 선택", 56, Vermilion, TextAnchor.MiddleCenter);
             }
             if (state.phase == "battle") DrawCharges();
             DrawDamage(dense);

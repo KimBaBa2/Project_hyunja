@@ -131,6 +131,7 @@ if (!wall) emojis.forEach((emoji,i) => {
   };
   $('reactions').append(button);
 });
+let awaitingEntrance = false;
 let choosing = false, canAugment = false, allowBots = false;
 // Where each fighter was drawn when the newest state arrived, to glide from there.
 let glide = new Map(), arrived = 0, tickArrived = 0;
@@ -347,6 +348,19 @@ const cardCategories = [
   {category:'필살기', condition:'경기당 한 번 직접 사용'}
 ];
 
+// A short seal identifies each move even while its animated example loads.
+const cardMarks = {
+  H01:'돌진', H02:'속검', H03:'분광', H04:'강검', H05:'유운', H06:'장검',
+  H07:'검막', H08:'반전', H09:'차력', H10:'잔향', H11:'청심', H12:'호신',
+  H13:'낙영', H14:'회풍', H15:'잔영', HU1:'일섬', HU2:'연참', HU3:'무영',
+  S01:'속발', S02:'개산', S03:'백보', S04:'파산', S05:'연권', S06:'정심',
+  S07:'금강', S08:'반탄', S09:'천근', S10:'역근', S11:'파벽', S12:'강기',
+  S13:'포효', S14:'도강', S15:'강보', SU1:'나한', SU2:'회생', SU3:'복마',
+  T01:'쌍독', T02:'확산', T03:'추혼', T04:'오독', T05:'잔독', T06:'전이',
+  T07:'독무', T08:'반혼', T09:'독막', T10:'지독', T11:'경신', T12:'해독',
+  T13:'연막', T14:'잠영', T15:'봉독', TU1:'귀원', TU2:'천리', TU3:'화우'
+};
+
 function cardPicker(state,previous) {
   const round=state.round;
   const done=state.cards.length===round;
@@ -357,7 +371,12 @@ function cardPicker(state,previous) {
     $('picker').close();
     $('picker').classList.toggle('final-choice', round === 6);
     $('picker').dataset.sect=state.players.find(p=>p.id===state.selfId)?.augment || document.body.dataset.sect || '';
-    label('pickerTitle',[augments.get($('picker').dataset.sect)?.name,title,category].filter(Boolean).join(' · '));
+    const school=document.createElement('span');
+    school.className='picker-school';
+    school.textContent=augments.get($('picker').dataset.sect)?.name || '';
+    const type=document.createElement('small');
+    type.textContent=category;
+    $('pickerTitle').replaceChildren(school, ' '+title, type);
     const sword=round===1&&state.options?.[0]?.sect==='hwasan';
     label('pickerCondition',sword?'같은 적 연속 검격 시 처치 보너스 +2까지 매 타격, 초과분은 초당 1회':condition);
     $('picker').querySelector('.eyebrow').textContent=round+' / '+cardCategories.length;
@@ -366,6 +385,7 @@ function cardPicker(state,previous) {
       button.dataset.choice=c.id;
       const preview=document.createElement('span');
       preview.className='preview';
+      preview.dataset.mark=cardMarks[c.id] || c.name[0];
       preview.setAttribute('aria-hidden','true');
       const img=new Image();
       img.alt='';
@@ -613,6 +633,12 @@ if (wall) {
     if(active&&ws.readyState===1)ws.send(JSON.stringify({type:'ultimate'}));
   };
   $('augment').addEventListener('click', () => $('picker').showModal());
+  $('previewArena').onclick=()=>{
+    if (!awaitingEntrance) return $('arenaPreview').showModal();
+    awaitingEntrance=false;
+    try { sessionStorage.setItem('hyunja.watched',location.pathname); } catch {}
+    update(frame);
+  };
   $('later').addEventListener('click', () => $('picker').close());
   for (const input of [$('nickname'), $('victoryLine')]) {
     input.addEventListener('input', event => {
@@ -690,6 +716,7 @@ if (!wall) {
     }
     if (!nearest) return closeInspection();
     inspected = nearest.id;
+    $('inspectName').dataset.sect=nearest.augment||'';
     label('inspectName',nearest.nickname+' · 증강');
     $('inspectCards').replaceChildren();
     label('inspectEffect','증강 불러오는 중…');
@@ -1616,13 +1643,14 @@ function phoneLabels(players, positions, focusId, r, w, h, top, focusColor) {
     if (x < -r || x > w+r || y < top-r || y > h-46+r) continue;
     const primary = p.id === focusId;
     const color = primary ? focusColor : '#f1f7ff';
-    const font = primary ? 'bold 15px Gungsuh, 궁서, serif' : 'bold 12px Gungsuh, 궁서, serif';
+    const font = primary ? 'bold 15px HyeanGungseo, Gungsuh, 궁서, serif' : 'bold 12px HyeanGungseo, Gungsuh, 궁서, serif';
     ctx.font = font;
+    const seal = clanIcons[p.augment];
     const number = '#' + p.id;
     let text = p.nickname || number;
     let cy = Math.max(top+10, y-r-effectGap(p)-(primary ? 32 : 22));
     const bounds = () => {
-      const half = Math.min(w/2-4, ctx.measureText(text).width/2+5);
+      const half = Math.min(w/2-4, ctx.measureText(text).width/2+(seal ? 14 : 5));
       const cx = Math.max(half+3, Math.min(w-half-3, x));
       return {half,cx};
     };
@@ -1655,9 +1683,18 @@ function phoneLabels(players, positions, focusId, r, w, h, top, focusColor) {
       }
     }
     occupied.push({cx,cy,half,height:10});
-    labels.push({text,font,color,half,cx,cy,primary,x,y});
+    labels.push({text,font,color,half,cx,cy,primary,x,y,seal});
   }
   return labels;
+}
+
+function drawSeal(seal,x,y) {
+  if (!seal?.naturalWidth) return;
+  ctx.save();
+  ctx.fillStyle='#ffefcb';
+  ctx.beginPath(); ctx.arc(x,y,7,0,Math.PI*2); ctx.fill();
+  ctx.drawImage(seal,x-6,y-6,12,12);
+  ctx.restore();
 }
 
 function battleText(text,x,y) {
@@ -1676,7 +1713,19 @@ function chargeIcon(hazard, x, y, sect, now) {
   const tick = frame.tick + Math.min(2, (now-tickArrived)/rules.tickMs);
   const amount = Math.max(0, Math.min(1, (tick-hazard.start)/Math.max(1,hazard.due-hazard.start)));
   const icon = clanIcons[sect];
-  const weapon = {rock:'石',arrow:'矢',sword:'劍',club:'棍',stun:'暈'}[hazard.kind] || '';
+  const environmental = hazard.kind==='rock' || hazard.kind==='arrow';
+  function hazardMark(cx,cy,size) {
+    if (hazard.kind==='arrow') {
+      // The 144×16 projectile has a pale one-pixel shaft. Keep it readable at badge size.
+      ctx.save();
+      ctx.translate(cx,cy);
+      ctx.rotate(-Math.PI/4);
+      ctx.scale(1,3);
+      ctx.imageSmoothingEnabled=true;
+      if (skills.arrow.image.naturalWidth) ctx.drawImage(skills.arrow.image,-size/2,-size/18,size,size/9);
+      ctx.restore();
+    } else skillFrame(skills.fallingRock,28,cx,cy,size*1.8,.5,.6,0,ctx.globalAlpha);
+  }
   const angle = -Math.PI/2;
   ctx.save();
   ctx.translate(x,y);
@@ -1690,35 +1739,38 @@ function chargeIcon(hazard, x, y, sect, now) {
   function stamp() {
     if (icon?.naturalWidth) {
       ctx.drawImage(icon,-13,-13,26,26);
+    } else if (environmental) {
+      hazardMark(0,0,29);
     } else {
       ctx.fillStyle='#442312';
-      ctx.font='bold 20px Gungsuh, 궁서, serif';
+      ctx.font='bold 20px HyeanGungseo, Gungsuh, 궁서, serif';
       ctx.textAlign='center';
       ctx.textBaseline='middle';
-      ctx.fillText(weapon,0,1);
+      ctx.fillText(hazard.kind==='stun'?'★':'◆',0,1);
     }
   }
-  ctx.fillStyle='#827259';
+  ctx.fillStyle='#5c5140';
   ctx.beginPath(); ctx.arc(0,0,16,0,2*Math.PI); ctx.fill();
+  ctx.save();
+  ctx.globalAlpha=.32;
   stamp();
+  ctx.restore();
   ctx.save();
   ctx.beginPath(); ctx.moveTo(0,0);
   ctx.arc(0,0,17,angle,angle+amount*2*Math.PI);
   ctx.clip();
-  ctx.fillStyle='#ffedbf'; ctx.fillRect(-17,-17,34,34);
+  ctx.fillStyle=!icon && hazard.kind==='arrow'?'#173f48':'#ffedbf'; ctx.fillRect(-17,-17,34,34);
   stamp();
   ctx.restore();
   ctx.strokeStyle=hazard.kind==='rock'?'#ff604b':'#ffce50';
   ctx.lineWidth=3;
   ctx.beginPath(); ctx.arc(0,0,18,angle,angle+amount*2*Math.PI); ctx.stroke();
-  if (icon && weapon) {
-    ctx.fillStyle='#8c2419';
-    ctx.fillRect(9,6,16,16);
-    ctx.fillStyle='#fff2cd';
-    ctx.font='bold 12px Gungsuh, 궁서, serif';
-    ctx.textAlign='center';
-    ctx.textBaseline='middle';
-    ctx.fillText(weapon,17,14);
+  if (icon && environmental) {
+    ctx.fillStyle=hazard.kind==='arrow'?'#173f48':'#ffe9af';
+    ctx.strokeStyle='#efbc70';
+    ctx.lineWidth=1.5;
+    ctx.beginPath(); ctx.arc(15,13,10,0,Math.PI*2); ctx.fill(); ctx.stroke();
+    hazardMark(15,13,17);
   }
   ctx.restore();
 }
@@ -1848,7 +1900,7 @@ function crowdMarkers(players, positions, focusId, w, h, top, focusColor, hideDe
   if (primary) {
     const {x,y} = positions.get(primary.id);
     const name = hideDetails ? '' : primary.nickname || '#'+primary.id;
-    ctx.font = 'bold 14px Gungsuh, 궁서, serif';
+    ctx.font = 'bold 14px HyeanGungseo, Gungsuh, 궁서, serif';
     const half = Math.min(w/2-4,ctx.measureText(name).width/2+6);
     markers.set(primary.id,{x,y,name,half,color:focusColor});
     // Reserve space for the arrow even when all labels are hidden.
@@ -1954,7 +2006,7 @@ function drawMarker(p, mark, color, r, now) {
     ctx.beginPath();
     ctx.roundRect(x-width/2,y-39-lift,width,22,4);
     ctx.fill();
-    ctx.font='bold 13px Gungsuh, 궁서, serif';
+    ctx.font='bold 13px HyeanGungseo, Gungsuh, 궁서, serif';
     ctx.fillStyle='#f1f7ff';
     ctx.fillText(title,x,y-30-lift,width-6);
     healthBars.marker(ctx,p,x-width/2+2,y-22-lift,width-4,3,color,rules.maxHp,now);
@@ -1978,7 +2030,7 @@ function drawMarker(p, mark, color, r, now) {
     ctx.fillRect(x-bar/2-1,barY,bar+2,3);
     healthBars.marker(ctx,p,x-bar/2,barY+1,bar,2,color,rules.maxHp,now);
   }
-  ctx.font=primary ? 'bold 14px Gungsuh, 궁서, serif' : 'bold 10px Gungsuh, 궁서, serif';
+  ctx.font=primary ? 'bold 14px HyeanGungseo, Gungsuh, 궁서, serif' : 'bold 10px HyeanGungseo, Gungsuh, 궁서, serif';
   ctx.fillStyle=mark.color || '#f1f7ff';
   ctx.fillText(name || '#'+p.id,x,labelY,radius*2-2);
 }
@@ -2313,7 +2365,7 @@ function draw() {
     if (p.hp) studio?.mark(ctx,p,x,y,r);
     const head = y-r-effectGap(p);
     if (studio?.duel) {
-      studio.identify(ctx,p,x,head);
+      studio.identify(ctx,p,x,head,clanIcons[p.augment]);
       continue;
     }
     if (hideDetails) {
@@ -2337,16 +2389,18 @@ function draw() {
     }
     if (crowded && wall) {
       ctx.fillStyle = '#f1f7ff';
-      ctx.font = 'bold 9px Gungsuh, 궁서, serif';
+      ctx.font = 'bold 9px HyeanGungseo, Gungsuh, 궁서, serif';
       battleText(tag, x, head-18);
     } else if (!crowded) {
-      ctx.font = 'bold ' + (wall ? 14 : 12) + 'px Gungsuh, 궁서, serif';
+      ctx.font = 'bold ' + (wall ? 14 : 12) + 'px HyeanGungseo, Gungsuh, 궁서, serif';
       ctx.fillStyle = '#f1f7ff';
       if (wall) {
         const title = tag;
         const half = ctx.measureText(title).width/2 + 3;
+        const tagX = Math.max(half,Math.min(w-half-16,x-8));
         const labelY = Math.max(top+8,head-38);
-        battleText(title, Math.max(half, Math.min(w-half,x)), labelY);
+        battleText(title,tagX,labelY);
+        drawSeal(clanIcons[p.augment],tagX+half+6,labelY);
         ctx.fillStyle = color;
         battleText(String(p.hp), x, labelY+16);
       }
@@ -2358,15 +2412,16 @@ function draw() {
       battleText(caption,Math.max(margin,Math.min(w-margin,x)),feet+16);
       const selected = augments.get(p.augment);
       if (p.hp && selected) {
-        ctx.fillStyle = '#ffd380';
-        battleText(selected.name, x, feet+34);
+        ctx.fillStyle = {hwasan:'#ff917f',shaolin:'#ffd380',tang:'#72e6be'}[p.augment] || '#ffd380';
+        battleText(selected.name,x-7,feet+34);
+        drawSeal(clanIcons[p.augment],x+ctx.measureText(selected.name).width/2+3,feet+34);
       }
     }
   }
   drawScent(players,markers || positions,r,true);
   drawPlumBlinks(tick,ox,oy,scale,crowded,true,markers);
   feedback.world(now,positions,markers,ox,oy,scale,r,self,dense);
-  for (const {text,font,color,half,cx,cy,primary,x,y} of labels.reverse()) {
+  for (const {text,font,color,half,cx,cy,primary,x,y,seal} of labels.reverse()) {
     if (!crowded && Math.abs(cx-x) > r) {
       const a = Math.atan2(cy-y,cx-x);
       ctx.beginPath();
@@ -2382,7 +2437,8 @@ function draw() {
     ctx.fill();
     ctx.fillStyle = color;
     ctx.font = font;
-    ctx.fillText(text,cx,cy,half*2-8);
+    ctx.fillText(text,cx-(seal?8:0),cy,half*2-(seal?24:8));
+    drawSeal(seal,cx+half-11,cy);
     if (primary) {
       ctx.beginPath();
       ctx.moveTo(x-6,cy+11);
@@ -2392,24 +2448,35 @@ function draw() {
     }
   }
   ctx.restore();
+  // Show windups, never the recovery portion of an already resolved effect.
   const swing = frame.swings.find(s=>s.tick>frame.tick && (wall || s.from===focusId));
-  const y = wall ? top+21 : 25;
+  const charges=[];
   if (swing) {
     const source = wall ? frame.players.find(p=>p.id===swing.from) : self;
-    chargeIcon({kind:'sword',start:swing.tick-rules.windup,due:swing.tick},w/2-46,y,source?.augment,now);
-  } else if (self?.hp && self.aim>=0) {
-    const pose = attacks.get(self.id);
-    if (pose?.kind==='aim') {
-      // A fist telegraph is 200ms. Reuse its existing pose clock.
-      const start = frame.tick - (tickArrived-pose.start)/rules.tickMs;
-      chargeIcon({start,due:start+200/rules.tickMs},w/2-46,y,self.augment,now);
-    }
+    charges.push([{kind:'sword',start:swing.tick-rules.windup,due:swing.tick},source?.augment]);
   }
-  threats.forEach((threat,i)=>chargeIcon(threat,w/2+i*46,y,self?.augment,now));
+  const aiming = wall ? frame.players.find(p=>p.hp && p.aim>=0) : self;
+  if (aiming?.hp && aiming.aim>=0) {
+    const pose = attacks.get(aiming.id);
+    const start = pose?.kind==='aim' ? frame.tick - (tickArrived-pose.start)/rules.tickMs : frame.tick;
+    charges.push([{start,due:start+200/rules.tickMs},aiming.augment]);
+  }
+  for (const cue of frame.cues || []) {
+    if (!wall && cue.owner!==focusId) continue;
+    const windup = cue.kind==='HU1' ? 8 : cue.kind==='TU3' ? 12 : 0;
+    if (!windup || frame.tick>=cue.start+windup || charges.some(([h])=>h.kind===cue.kind)) continue;
+    charges.push([{kind:cue.kind,start:cue.start,due:cue.start+windup},cue.kind==='HU1'?'hwasan':'tang']);
+  }
+  for (const threat of threats) charges.push([threat,self?.augment]);
   if (self?.stunUntil>frame.tick) {
     const due = self.stunUntil;
-    chargeIcon({kind:'stun',start:due-1000/rules.tickMs,due},w/2+46*Math.max(1,threats.length),y,null,now);
-  } else if (!threats.length) feedback.status(frame,self,now,w,positions,markers,r);
+    charges.push([{kind:'stun',start:due-1000/rules.tickMs,due},null]);
+  }
+  if (charges.length && frame.phase==='battle') {
+    const stride=Math.min(48,(w-12)/charges.length);
+    const y=wall || inDuel || frame.spectating ? top+22 : 26;
+    charges.forEach(([h,sect],i)=>chargeIcon(h,w/2+stride*(i-(charges.length-1)/2),y,sect,now));
+  } else feedback.status(frame,self,now,w,positions,markers,r);
   const moving = frame.players.some(p => world.get(p.id).x !== p.x || world.get(p.id).y !== p.y);
   const effects = (rockTails.size || fanTails.size || inkSlashes.size || plumBlinks.size || frame.hazards.length || frame.cues?.length || frame.walls?.length) &&
     now-tickArrived < (frame.phase==='finished' ? 2000 : 150);
@@ -2520,7 +2587,7 @@ function showLoadout(state) {
       if (!option.hidden) {
         // Six 34px cells per row, including a one-pixel lighting gutter.
         const portrait = option.firstElementChild;
-        portrait.style.backgroundPositionY = -row * 34 + 'px';
+        portrait.style.backgroundPositionY = -row * 68 + 'px';
       }
     }
   }
@@ -2663,11 +2730,12 @@ function showRecord(state) {
     return p ? (p.nickname || nicknames[p.id] || '#'+p.id)+' '+p.value : '–';
   };
   $('details').hidden = !record && !board && !state.spectating;
-  label('summaryRanks',state.result ? (record ? '순위와 내 기록' : '경기 순위') : state.alive===2 ? '순위와 기록' :
+  $('details').classList.toggle('victory', !!record && !!me && state.result?.winner===me);
+  label('summaryRanks',state.result ? (record ? (state.result.winner === me ? '나의 우승 기록' : '순위와 내 기록') : '경기 순위') : record ? '나의 전투 기록 · '+record.rank+'위' : state.alive===2 ? '순위와 기록' :
     '킬  '+first('kills')+'　·　딜  '+first('damage'));
   $('stats').hidden = !record;
   if (record) {
-    label('personal', state.result?.winner && state.result.winner === me ? '나의 우승 기록' : '나의 전투 기록 · ' + state.kills + '킬');
+    label('personal', '나의 전투 기록 · ' + state.kills + '킬');
     label('rank', (record.tied ? '공동 ' : '') + record.rank + '위');
     label('duration', record.seconds + '초');
     label('dealt', record.dealt);
@@ -2773,7 +2841,6 @@ function updateStudio(state, previous) {
   }
   studio ??= globalThis.createBroadcast(canvas,true);
   state.nicknames=nicknames;
-  if (state.board) standings=state.board;
   if (state.spectating) state.broadcast={...state.broadcast,...standings,...stories};
   studio.update(state,previous,rules);
   const counts=state.broadcast.counts;
@@ -2868,7 +2935,19 @@ function update(state) {
     document.querySelector('.log').hidden = lobby || zoning;
   } else {
     me = state.selfId;
-    updateStudio(state,previous);
+    // Only the first visit during an ongoing match needs an entrance screen.
+    // A participant who died, a returning watcher and a countdown guest keep their camera.
+    if (me || state.record || state.result || state.phase!=='battle') awaitingEntrance=false;
+    else if (!previous && !state.manual && !studio) {
+      awaitingEntrance=true;
+      try { awaitingEntrance=sessionStorage.getItem('hyunja.watched')!==location.pathname; } catch {}
+    }
+    const waiting = awaitingEntrance || (lobby ? !state.editable : !me && !state.watching && !state.result && state.phase!=='battle');
+    $('previewArena').hidden = !waiting;
+    if (!waiting && $('arenaPreview').open) $('arenaPreview').close();
+    if (waiting) $('previewArena').setAttribute('aria-haspopup',awaitingEntrance?'false':'dialog');
+    if (state.board) standings=state.board;
+    if (!awaitingEntrance) updateStudio(state,previous);
     document.querySelector('.phone').classList.toggle('result-visible', !!state.result);
     document.querySelector('.arena').hidden = lobby || zoning;
     document.querySelector('.vitals').hidden = lobby || zoning;
@@ -2882,7 +2961,7 @@ function update(state) {
   }
   if (wall && previous?.phase === 'finished' && state.phase !== 'finished') sound?.reset();
   sound?.update(state);
-  if (!wall && !lobby && !me && !state.watching && !state.result && state.phase!=='battle') {
+  if (!wall && !lobby && !$('previewArena').hidden) {
     const seconds = Math.floor((state.tick || 0) * rules.tickMs / 1000);
     document.querySelector('.phone').classList.add('waiting-watch');
     $('watchOnly').hidden = true;
@@ -2898,7 +2977,7 @@ function update(state) {
     label('joined','생존 ' + (state.alive ?? state.count) + '명');
     label('editing','진행시간 ' + Math.floor(seconds/60) + ':' + String(seconds%60).padStart(2,'0'));
     label('countdown','관전 대기');
-    label('lobbyHint','전투가 시작되면 자동으로 관전합니다.');
+    label('lobbyHint',awaitingEntrance?'경기가 진행 중입니다.':'전투가 시작되면 자동으로 관전합니다.');
     return;
   }
   if (zoning) {
@@ -2926,7 +3005,7 @@ function update(state) {
   const selecting = state.phase === 'selection';
   if (!wall) {
     document.querySelector('.phone').classList.remove('waiting-watch');
-    $('watchOnly').hidden = !!me || !!state.result;
+    $('watchOnly').hidden = !state.watching || !!state.result;
   }
   label('tick', selecting ? (wall ? '선택 완료 '+state.picked+'/'+state.selecting+'명' :
     me ? '카드 '+state.round+'/'+rules.selectionRounds : '카드 선택') + ' · ' + state.remaining + '초' : '진행 ' + Math.floor(state.tick * rules.tickMs / 1000) + '초' +
@@ -2941,6 +3020,7 @@ function update(state) {
     const sect = focus?.augment || '';
     if (document.body.dataset.sect !== sect) document.body.dataset.sect = sect;
     const observing = !me || !!state.record || !!state.result;
+    if (!state.result) $('returnLobby').hidden = $('endWatch').hidden = true;
     if (state.result) {
       // Only a hosted room's canReturn frame provides a valid next destination.
       $('returnLobby').hidden = false;
@@ -3009,7 +3089,8 @@ function showRecap({result,record,selfId,kills,lobbyId,broadcast,nicknames:roste
   resetEffects();
   $('credits').close();
   enable(false);
-  zonePanel.hidden = $('lobby').hidden = true;
+  $('arenaPreview').close();
+  $('previewArena').hidden = zonePanel.hidden = $('lobby').hidden = true;
   document.querySelector('.phone').classList.remove('waiting-watch');
   document.querySelector('.phone').classList.add('recap');
   $('watchOnly').hidden = true;
@@ -3203,6 +3284,8 @@ function connect() {
         saved(reason);
         if (event.code === 4006 || event.code === 4001) {
           document.querySelector('.phone').classList.add('detached');
+          $('arenaPreview').close();
+          $('previewArena').hidden = true;
           $('credits')?.close();
           $('picker').close();
           if (event.code === 4006) rememberName('');

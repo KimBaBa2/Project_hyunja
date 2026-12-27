@@ -185,6 +185,12 @@ try {
   }));
   console.table(stats);
   await capture(a,'phone-last');
+  await a.setViewportSize({width:1280,height:720});
+  await capture(a,'pc-battle');
+  assert.ok(await a.evaluate(()=>{
+    const rect=selector=>document.querySelector(selector).getBoundingClientRect();
+    return rect('.vitals').bottom<=rect('#strategyPanel').top && rect('#strategyPanel').bottom<=innerHeight;
+  }));
   await a.setViewportSize({width:740,height:360});
   await capture(a,'phone-landscape');
   assert.deepEqual(errors, []);

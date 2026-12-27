@@ -21,6 +21,8 @@ const previews = cards.map(c=>'previews/'+c.id+'.webp')
   .filter(file=>existsSync(new URL('../public/'+file,import.meta.url)));
 const uiImages = readdirSync(new URL('../public/', import.meta.url)).filter(file => /^UI_\w+\.png$/.test(file));
 const pages = new Map([
+  ['/HyeanGungseo-Regular.woff2',['HyeanGungseo-Regular.woff2','font/woff2']],
+  ['/HyeanGungseo-OFL.txt',['HyeanGungseo-OFL.txt','text/plain']],
   ...uiImages.map(file => ['/' + file, [file, 'image/png']]),
   ...previews.map(file=>['/'+file,[file,'image/webp']]),
   ...soundBanks.map(({file}) => [file,[file.slice(1),'audio/mpeg']]),
@@ -296,7 +298,7 @@ async function createArena({display, origin, openTunnel, portal, adminCode, stan
     const fromSite = !screen && portal && adminCode && openTunnel && req.url === path;
     const assets = fromSite ? ' '+assetRoot : '';
     res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'"+assets+
-      "; style-src 'self'"+assets+"; img-src 'self' data:"+assets+"; connect-src 'self' " +
+      "; style-src 'self'"+assets+"; font-src 'self'"+assets+"; img-src 'self' data:"+assets+"; connect-src 'self' " +
       wsOrigin + "; frame-ancestors " + (remoteWall ? parent : "'none'") + "; base-uri 'none'; object-src 'none'");
     res.setHeader('Referrer-Policy', 'no-referrer');
     res.setHeader('X-Content-Type-Options', 'nosniff');

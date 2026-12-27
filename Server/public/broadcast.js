@@ -108,7 +108,7 @@ globalThis.createBroadcast = function createBroadcast(map, mobile = false) {
     ctx.fillRect(0,0,w,h);
     ctx.drawImage(map,0,0,w,h);
     if (duelIds.length && (!state.result || state.replayTarget)) {
-      ctx.font='bold '+Math.max(12,Math.round(w*.021))+'px Gungsuh, 궁서, serif';
+      ctx.font='bold '+Math.max(12,Math.round(w*.021))+'px HyeanGungseo, Gungsuh, 궁서, serif';
       duelIds.forEach((id,i)=>{
         const p=state.players.find(p=>p.id===id);
         ctx.fillStyle=paint[i];
@@ -197,7 +197,7 @@ globalThis.createBroadcast = function createBroadcast(map, mobile = false) {
     ctx.beginPath();ctx.ellipse(x,y+r*.8,r+4,6,0,0,Math.PI*2);ctx.stroke();
     if (p.id===defender) {
       ctx.fillStyle='#ffdb88';
-      ctx.font='bold 15px Gungsuh, 궁서, serif';
+      ctx.font='bold 15px HyeanGungseo, Gungsuh, 궁서, serif';
       ctx.fillText('♛',x+r+4,y-2);
     }
     if (p.id===focus) {
@@ -205,15 +205,22 @@ globalThis.createBroadcast = function createBroadcast(map, mobile = false) {
     }
     ctx.restore();
   }
-  function identify(ctx,p,x,y){
+  function identify(ctx,p,x,y,seal){
     const i=duelIds.indexOf(p.id);
     if (i<0) return;
     ctx.save();
-    ctx.font='900 14px Gungsuh, 궁서, serif';
+    ctx.font='900 14px HyeanGungseo, Gungsuh, 궁서, serif';
     ctx.fillStyle=paint[i];
     ctx.lineWidth=4;
     const tag=p.nickname || '#'+p.id;
-    ctx.strokeText(tag,x,y-8);ctx.fillText(tag,x,y-8);
+    const half=ctx.measureText(tag).width/2;
+    const tagX=Math.max(half+2,Math.min(map.clientWidth-half-18,x-8));
+    ctx.strokeText(tag,tagX,y-8);ctx.fillText(tag,tagX,y-8);
+    if (seal?.naturalWidth) {
+      ctx.beginPath(); ctx.arc(tagX+half+9,y-8,7,0,Math.PI*2);
+      ctx.fillStyle='#ffefcb';ctx.fill();
+      ctx.drawImage(seal,tagX+half+3,y-14,12,12);
+    }
     ctx.restore();
   }
 

@@ -61,6 +61,13 @@
       <div class="row lobby-total"><span id="joined"></span><span id="editing"></span></div>
       <button id="openCredits" aria-haspopup="dialog" aria-controls="credits">크레딧</button>
     </section>
+    <button id="previewArena" type="button" aria-haspopup="dialog" hidden>전장 보기</button>
+    <dialog id="arenaPreview" aria-labelledby="previewTitle">
+      <h2 id="previewTitle">전장 미리보기</h2>
+      <div role="img" aria-label="전장 전체 지도"></div>
+      <p>전투가 시작되면 자동으로 관전합니다.</p>
+      <form method="dialog"><button>관전 대기로</button></form>
+    </dialog>
     <section class="vitals" hidden>
       <div class="row"><h2 id="name">현자 배정 중</h2><b id="hp"></b></div>
       <div class="track"><div id="healthTrail"></div><div id="health"></div></div>

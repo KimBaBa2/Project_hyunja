@@ -1,3 +1,5 @@
+/* HYEAN Co., Ltd. · SIL OFL 1.1 · HyeanGungseo-OFL.txt */
+@font-face { font-family:HyeanGungseo; src:url("HyeanGungseo-Regular.woff2") format("woff2"); font-display:swap }
 :root {
   color-scheme:dark;
   font:16px/1.55 "Malgun Gothic","Apple SD Gothic Neo",system-ui,sans-serif;
@@ -32,4 +34,4 @@ h1 { font-family:"Noto Serif KR",serif }
 p { color:#634522 }
 button { background:transparent url("UI_S04_Arena_Default_2x.png") center/210px 100% no-repeat;color:#fff2cd;padding-right:22px }
 
-:root,body,button,input,select,h1,header,header b { font-family:Gungsuh,"궁서",GungsuhChe,"궁서체",Batang,serif }
+:root,body,button,input,select,h1,header,header b { font-family:HyeanGungseo,Gungsuh,"궁서",GungsuhChe,"궁서체",Batang,serif }

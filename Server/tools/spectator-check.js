@@ -38,6 +38,7 @@ try {
       const screen=await browser.newPage();
       await screen.goto(arena.screen.replace('ws:', 'http:').replace('/screen','/'));
       await page.goto(arena.url);
+      await page.tap('#previewArena');
       for (const [n,title] of stages) {
         small.players.forEach((p,i)=>p.hp=i<n?250:0);
         small.tick+=2;
@@ -65,7 +66,19 @@ try {
     assert.equal(await page.evaluate(()=>frame.alive),n);
     if(n<=16) assert.equal(await page.evaluate(()=>frame.players.length),n);
   };
-  await page.waitForFunction(()=>frame?.spectating && frame.broadcast.leaders.length===5);
+  await page.waitForSelector('#previewArena');
+  assert.equal(await page.textContent('#countdown'),'관전 대기');
+  match.tick=4940;
+  await page.waitForFunction(()=>$('editing').textContent==='진행시간 4:07');
+  for (const [width,height] of [[1280,720],[360,800]]) {
+    await page.setViewportSize({width,height});
+    await page.evaluate(()=>document.fonts.ready);
+    assert.ok(await page.evaluate(()=>$('previewArena').getBoundingClientRect().top >= $('lobby').getBoundingClientRect().bottom));
+    await page.screenshot({path:dir+'late-'+width+'.png'});
+  }
+  await page.setViewportSize({width:360,height:640});
+  await page.tap('#previewArena');
+  await page.waitForFunction(()=>frame?.spectating && frame.broadcast.leaders?.length===5);
   await next(51,'천하대전');
   await next(50,'강호의 고수');
   await next(17,'강호의 고수');

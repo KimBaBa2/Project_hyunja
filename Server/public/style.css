@@ -1,3 +1,5 @@
+/* HYEAN Co., Ltd. · SIL OFL 1.1 · HyeanGungseo-OFL.txt */
+@font-face { font-family:HyeanGungseo; src:url("HyeanGungseo-Regular.woff2") format("woff2"); font-display:swap }
 :root {
   color-scheme: dark;
   --ink:#edf6ff; --dim:#9eb3ca; --sea:#59e3ba; --amber:#ffd380; --edge:#283e59;
@@ -396,7 +398,7 @@ dd { font-weight:700; font-size:18px; margin:2px 0 0 }
 #hairOptions:not([hidden]) { display:grid; grid-template-columns:repeat(auto-fit,minmax(54px,1fr)); gap:6px; margin-top:10px }
 #hairOptions button { --accent:var(--amber); padding:5px 0; font-size:13px }
 #hairOptions span { display:block; width:68px; height:68px; margin:auto; image-rendering:pixelated;
-  background-image:var(--characters,url("characters.png?v=23")); background-size:600% auto; background-repeat:no-repeat }
+  background-image:var(--characters,url("characters.png?v=23")); background-size:408px auto; background-repeat:no-repeat }
 
 
 #zones { display:flex; flex-direction:column; justify-content:center; text-align:center; gap:14px; min-width:0 }
@@ -453,7 +455,7 @@ dd { font-weight:700; font-size:18px; margin:2px 0 0 }
   color-scheme:light;
   --ink:#30281e; --dim:#705335; --sea:#125844; --amber:#8c480e;
   --edge:#b98648; --hot:#a32414; --sky:#204c70;
-  --writing:Gungsuh,"궁서",GungsuhChe,"궁서체",Batang,serif;
+  --writing:HyeanGungseo,Gungsuh,"궁서",GungsuhChe,"궁서체",Batang,serif;
   --display:var(--writing);
   --handles:url("UI_C03_Handle_Original_2x.png"); --scroll-paper:url("UI_C03_Paper_Original_2x.png");
   --land:url("UI_C01_Landscape_Source_1x.png");
@@ -639,7 +641,7 @@ body { background:linear-gradient(#16342a12,#08282547),var(--land) center/cover 
 .phone #lobby:has(#appearance:not([hidden])) #profile input { margin:0 0 3px; padding-block:7px }
 .phone #appearance { margin-inline:2%; border:0; padding:6px 2%; background:none }
 #appearanceTitle,#appearanceTime,#lobby.counting #countdown,#lobby.counting .eyebrow { color:#713619 }
-#hairOptions span { width:34px; height:34px; background-size:204px auto; background-position-x:0; margin:10px auto; transform:scale(1.5) }
+
 #hairOptions:not([hidden]) { grid-template-columns:repeat(auto-fit,minmax(48px,1fr)) }
 #hairOptions button { font-size:12px }
 #appearance #sects button { min-height:48px; padding-block:6px }
@@ -694,8 +696,8 @@ body { background:linear-gradient(#16342a12,#08282547),var(--land) center/cover 
 [data-sect=hwasan] { --seal:url("UI_S03_Emblem_Hwasan_2x.png"); --school:#962714 }
 [data-sect=shaolin] { --seal:url("UI_S03_Emblem_Shaolin_2x.png"); --school:#884008 }
 [data-sect=tang] { --seal:url("UI_S03_Emblem_Tang_2x.png"); --school:#11593e }
-:is(#name,#pickerTitle,#appearanceTitle,#schoolCounts div small,.ladder b,.duelist b):is([data-sect=hwasan],[data-sect=shaolin],[data-sect=tang])::after,
-:is([data-sect=hwasan],[data-sect=shaolin],[data-sect=tang]) :is(#pickerTitle,#appearanceTitle,#augmentName)::after,
+:is(#name,#inspectName,#pickerTitle,#appearanceTitle,#schoolCounts div small,.ladder b,.duelist b):is([data-sect=hwasan],[data-sect=shaolin],[data-sect=tang])::after,
+:is([data-sect=hwasan],[data-sect=shaolin],[data-sect=tang]) :is(.picker-school,#appearanceTitle,#augmentName)::after,
 #schoolCounts [data-sect] small::after,#sectTotals [data-sect]::after {
   content:""; display:inline-block; width:1.4em; height:1.4em; vertical-align:middle; margin-left:.35em;
   background:#ffefcb var(--seal) center/82% auto no-repeat; border-radius:50%
@@ -821,7 +823,7 @@ body { background:linear-gradient(#16342a12,#08282547),var(--land) center/cover 
   .phone #lobby:has(#profile[hidden]) { max-width:840px }
   .phone #lobby #appearance #hairOptions button { padding-block:10px }
   .phone:not(.recap) .arena:not([hidden]) { height:100%; min-height:240px }
-  .phone .skills #augment { display:none }
+  .phone[data-phase=battle] .skills #augment { display:none }
   .phone .controls .actions { gap:12px }
   .phone .controls .actions button { padding:clamp(10px,2vh,22px) 8px }
   .phone .records #watch { order:-1 }
@@ -848,7 +850,7 @@ body { background:linear-gradient(#16342a12,#08282547),var(--land) center/cover 
 .phone:has(#lobby:not([hidden])) #connection.online { color:#155343 }
 .phone:has(#lobby:not([hidden])) #plan { font-size:16px }
 .phone #lobby #profile #saveStatus { font-size:13px }
-.phone #lobby #hairOptions span { width:34px; height:34px; margin-block:10px }
+
 .phone #lobby.spectating .lobby-title .row { justify-content:center }
 .phone #lobby:has(#profile[hidden]) #countdown { text-align:center }
 @media (orientation:landscape) {
@@ -918,4 +920,79 @@ body { background:linear-gradient(#16342a12,#08282547),var(--land) center/cover 
 @keyframes perilPulse { 0%,28%,100% {opacity:.52} 10% {opacity:1} 40% {opacity:.83} 64% {opacity:.45} }
 @media(prefers-reduced-motion:reduce) {
   .phone .arena[data-peril]::before { animation:none }
+}
+
+/* Spectators may inspect the board before the first live camera frame. */
+#previewArena,#arenaPreview button {
+  justify-self:center; align-self:center; flex:none; padding:9px 34px; min-height:44px;
+  background:#154842; color:#fff2ce; border:3px double #edc688; border-radius:5px; font-size:18px
+}
+.phone:has(#previewArena:not([hidden])) #lobby { margin-bottom:0 }
+.phone #previewArena { margin:6px auto auto }
+.phone:has(#previewArena:not([hidden])) { grid-template-rows:auto 1fr 1fr }
+#arenaPreview { width:min(94vw,100dvh,880px); background:var(--panel); color:#562c14; text-align:center; border:4px double #b67732; padding:16px }
+#arenaPreview::backdrop { background:#031b24d9 }
+#arenaPreview [role=img] { width:100%; aspect-ratio:16/9; margin:14px auto; background:#152b30 url("BG.webp") center/contain no-repeat; border:2px solid #874a1b }
+#arenaPreview form { margin-top:12px }
+#arenaPreview p { color:#56331f }
+.phone #lobby #hairOptions button { display:grid; justify-items:center; justify-content:center; align-content:center }
+.phone #lobby #hairOptions span { margin:0 }
+.phone .controls .actions button:not([aria-pressed=true]) { color:#4c2916 }
+.phone .controls .actions button:not([aria-pressed=true]) small { color:inherit }
+.phone .controls .actions button .mode-time { background:#3e26161a; box-shadow:inset 0 -5px #ab631a }
+.phone .controls .actions button[aria-pressed=true] .mode-time { box-shadow:inset 0 -5px #ffd881 }
+.phone .vitals .row { gap:10px }
+.phone .vitals #name { min-width:0; overflow-wrap:anywhere; flex-wrap:wrap }
+.phone .vitals #hp { flex:none; white-space:nowrap }
+.phone[data-phase=selection] .controls .skills { grid-template-columns:1fr }
+.phone[data-phase=selection] .controls #ultimate,.phone[data-phase=selection] .controls .metrics { display:none }
+.phone .controls #augment,.phone .controls #ultimate { padding-inline:5% 9%; line-height:1.35; text-shadow:0 1px 3px #301807 }
+.phone #appearanceTitle { color:var(--school,#713619) }
+/* Keep navigation outside the scroll's scrolling list. */
+#picker[open] { display:flex; flex-direction:column; overflow:hidden; padding:10px clamp(9px,3vw,32px); max-height:95dvh }
+#picker[open]>:not(#choices) { flex:none }
+#picker #pickerTitle { margin:6px 0; line-height:1.35; color:#683618; text-align:center }
+#pickerTitle .picker-school { color:var(--school) }
+#pickerTitle small { display:block; font-size:.78em; margin-top:3px; color:#73431f }
+#picker #pickerHint { text-align:center; margin:2px auto 7px; font-size:13px; line-height:1.5 }
+#picker #pickerCondition { display:block; margin:0 }
+#picker #choices { overflow:auto; min-height:0; gap:10px; padding:3px 5px 6px; margin:0; scrollbar-width:thin; scroll-padding:5px }
+#picker #choices button { gap:12px; padding:14px 6%; color:var(--school); font-size:20px; font-weight:700; text-wrap:balance; word-break:keep-all }
+#picker #choices button small { margin-top:7px; font-size:13px; line-height:1.5; font-weight:400; text-wrap:pretty; overflow-wrap:anywhere }
+#picker #choices button .preview { overflow:visible; position:relative; margin-bottom:23px }
+#picker .preview::after { content:attr(data-mark); position:absolute; top:100%; margin-top:4px; white-space:nowrap; font-size:12px; line-height:1.4; letter-spacing:.12em; background:var(--school); color:#fff1cf; border-radius:3px; padding:1px 7px }
+#picker #later { padding:8px 12px; margin:8px auto 0; font-size:17px; border:3px double #ecd19d; width:min(76%,230px) }
+@media (orientation:landscape) {
+  #picker[open] { width:min(90vw,1200px); padding:1.3vh 3vw; border-width:28px }
+  #picker #choices { gap:1.6vw; align-items:stretch }
+  #picker #choices button { padding:2.4vh 9%; font-size:clamp(20px,1.7vw,29px); gap:16px; text-align:center }
+  #picker #choices button small { font-size:clamp(14px,1.12vw,20px); margin-top:10px }
+  #picker #choices button .preview { width:min(100%,19vh) }
+  #pickerTitle small { display:inline; margin-left:1em }
+  #picker #pickerHint { font-size:clamp(14px,1.1vw,18px) }
+  .phone:has(#lobby:not([hidden])) header { grid-area:1/1; justify-self:end }
+  .phone:has(#lobby:not([hidden])) #lobby { grid-area:2/1 }
+  .phone:has(#previewArena:not([hidden])) { grid-template-rows:auto minmax(0,1fr) auto; align-content:center; padding-bottom:4vh }
+  .phone:has(#previewArena:not([hidden])) #previewArena { grid-area:3/1; align-self:start; margin:0 auto }
+  .phone:has(#previewArena:not([hidden])) #lobby { margin:auto auto 14px; padding-block:4vh }
+  .phone .vitals #name { font-size:clamp(16px,1.4vw,24px) }
+}
+@media (orientation:portrait) and (max-height:850px) {
+  #picker[open] { border-width:17px; padding-block:5px }
+  #picker #choices button { padding:12px 5%; gap:10px; font-size:18px }
+  #picker #choices button small { margin-top:6px; font-size:13px; line-height:1.45 }
+  #picker #pickerHint { font-size:12px }
+  #picker #pickerTitle { margin:4px auto }
+}
+
+@media (orientation:landscape) {
+  .phone:not(.live) > #strategyPanel { max-height:100%; overflow-y:auto; min-height:0; padding-inline:3px }
+  .phone:not(.live) > #strategyPanel #current { display:none }
+  .phone:not(.live) > #strategyPanel #killBonus:empty { display:none }
+}
+@media (orientation:landscape) and (max-height:510px) {
+  .phone:not(.live) > #strategyPanel .actions { grid-template-columns:repeat(3,minmax(0,1fr)); gap:5px }
+  .phone:not(.live) > #strategyPanel .actions button { padding:6px 1px; font-size:15px }
+  .phone:not(.live) > #strategyPanel .actions small { font-size:11px }
+  .phone:not(.live) > #strategyPanel .metrics { display:none }
 }

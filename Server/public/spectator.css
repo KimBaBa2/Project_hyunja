@@ -260,3 +260,23 @@
 .phone.result-visible #returnLobby:disabled { background:#553b2c; color:#ffe4ae; border-color:#aa8859; opacity:1; cursor:wait }
 .phone.result-visible #returnLobby:disabled::after { content:"진행자 시작 대기 중"; display:block; font-size:12px; font-weight:400 }
 .phone.result-visible #endWatch { order:-2 }
+
+.phone.live #watchHint { color:#ffe5aa }
+.phone.live #details:has(#stats:not([hidden])) summary { background:var(--panel); color:#622810; border:1px solid #c28844; margin-left:8px }
+.phone.live #details #personal { margin-left:8px; color:#622810 }
+.phone #details.victory:not([open]),.phone #details.victory summary { background:none; border:none }
+.phone #details.victory summary { color:#ff6956; font-size:19px; text-shadow:0 1px 3px #370a06 }
+.phone.recap #details.victory #stats #personal { color:#ffe5ac }
+.phone.waiting-watch .lobby-title #countdown { color:#762813 }
+.phone.waiting-watch:not(.detached):has(#lobby:not([hidden])) { background:none }
+.phone.result-visible:not(.recap) #details[open] { position:fixed; inset:auto 4vw 3dvh; width:92vw; max-height:88dvh; z-index:10 }
+.phone.result-visible:not(.recap) #details.victory[open] summary { color:#ff806e }
+@media (orientation:landscape) {
+  .phone.live:has(#watchOnly:not([hidden])) .arena { height:calc(100% - 26px); align-self:start }
+  .phone.live:has(#watchOnly:not([hidden])) #watchOnly { margin-bottom:0; height:26px }
+  .phone.live .records #watch { margin-top:0 }
+}
+
+.phone #inspection { background:var(--panel); color:#432615; border:3px double #ad783d; border-radius:7px }
+.phone #inspection #inspectName { color:var(--school,#6f2d15) }
+.phone #inspection #inspectCards [aria-pressed=true] { color:#fff0cb; background:#782d1b }
