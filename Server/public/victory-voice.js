@@ -22,9 +22,14 @@ globalThis.createVictoryVoice = function createVictoryVoice() {
     return name + '님의 승리를 축하합니다!';
   }
 
+  function localVoice() {
+    try { return synth.getVoices().find(v => v.localService && /^ko(?:[-_]KR)?$/i.test(v.lang)); }
+    catch { return null; }
+  }
+
   function speak(frame) {
     try {
-      const voice = synth.getVoices().find(v => v.localService && /^ko(?:[-_]KR)?$/i.test(v.lang));
+      const voice = localVoice();
       if (!voice) return;
       const line = new SpeechSynthesisUtterance(announcement(frame));
       line.voice = voice;
@@ -43,5 +48,5 @@ globalThis.createVictoryVoice = function createVictoryVoice() {
     try { synth.cancel(); } catch { /* The voice may have become unavailable. */ }
   }
 
-  return {speak, cancel};
+  return {speak, cancel, available: () => !!localVoice()};
 };

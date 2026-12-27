@@ -109,6 +109,7 @@ async function createArena({display, origin, openTunnel, portal, adminCode, stan
   let lobbyId = randomBytes(12).toString('hex');
   let key, path, adminRound, rotating = false;
   let displayedResult, previousRound;
+  let voiceRound = 0, spokenRound;
   let admission = adminCode && !standby ? createAdmission() : undefined;
   let room = new Room(match);
   let desk = new Broadcast(RULES);
@@ -150,6 +151,7 @@ async function createArena({display, origin, openTunnel, portal, adminCode, stan
   }
 
   function setRoundPath(nextKey) {
+    voiceRound++;
     if (path) retired.add(path);
     key = nextKey;
     adminRound = randomBytes(12).toString('hex');
@@ -166,7 +168,7 @@ async function createArena({display, origin, openTunnel, portal, adminCode, stan
 
   function wallState(state) {
     if (displayedResult) return displayedResult;
-    return {...state,...(roomNumber && !standby && {roomNumber}),
+    return {...state,...(state.result?.winner && {voiceRound}),...(roomNumber && !standby && {roomNumber}),
       ...(state.players.length && {broadcast:desk.view(match)})};
   }
 
@@ -384,12 +386,21 @@ async function createArena({display, origin, openTunnel, portal, adminCode, stan
           send(ws, {type:'welcome', key:adminCode ? undefined : key, qr, url:roomUrl || origin + path, roomNumber, rules:RULES, allowBots,
             botCards:allowBots ? cards.map(({id,name,sect,round}) => ({id,name,sect,round})) : undefined});
           send(ws, wallState(snapshot()));
-          if (adminCode) return; // Display sockets never accept commands in hosted games.
           ws.on('message', (data, binary) => {
             if (standby || binary || ws.readyState !== WebSocket.OPEN) return;
             let message;
             try { message = JSON.parse(data.toString()); }
             catch { return ws.close(1007, 'Bad JSON'); }
+            // Hosted rooms open the next roster while the previous result is still on screen.
+            if (message?.type === 'claimVoice') {
+              const round = displayedResult ? displayedResult.voiceRound : match.result?.winner ? voiceRound : undefined;
+              if (round && message.round === round && spokenRound !== round) {
+                spokenRound = round;
+                send(ws, {type:'playVoice', round});
+              }
+              return;
+            }
+            if (adminCode) return; // Hosted displays cannot control the match.
             if (message?.type === 'fill' && allowBots && message.key === key && !rotating) {
               room.fillWithBots();
             }
