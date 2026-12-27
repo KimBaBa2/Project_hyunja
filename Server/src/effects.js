@@ -255,7 +255,7 @@ function skill(p,id,list,hits,game){
         hair:p.hair??0,walkFrame:game.walkFrame(p),right:!!p.bladeRight});
       for(const v of list)if(v.target===p){v.target=null;v.ignore=p;v.ignoreUntil=t+16;}
       break;
-    case 'S07':p.iron=t+20;break;
+    case 'S07':p.iron=t+20;p.ironHit=null;break;
     case 'S08':counter(p,list);break;
     case 'S09':
       p.anchor=t+40;
@@ -404,7 +404,14 @@ export function damage(hit,list,cues){
   let value=n;
   if(p.mode==='guard'){
     if(source&&p.charge>t&&p.stored<3){p.stored++;note(p,'charge',p,p.stored);}
-    if(source&&p.iron>t){note(p,'S07',p,n);p.iron=0;if(t>=p.counterReady)p.counter+=n;value*=.1;hit[6]=true;}
+    if(source&&p.iron>t){
+      note(p,'S07',p,n);
+      p.iron=0;
+      p.ironHit=t;
+      if(t>=p.counterReady)p.counter+=n;
+      value*=.1;
+      hit[6]=true;
+    }
     else value*=p.augment==='tang'?.85:.6;
   }
   if(source&&p.veil>t){
