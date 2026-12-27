@@ -590,3 +590,19 @@ test('세 문파의 모든 외형은 이동 프레임, 문파와 함께 16바이
   for (const [i,p] of players.entries())
     for (const key of Object.keys(p)) assert.equal(result[i][key],p[key]);
 });
+
+test('S04 visible target bitmap preserves mark and break ticks independently',()=>{
+  const self={id:300,seq:0};
+  const players=Array.from({length:150},(_,i)=>({id:300+i,mode:'attack',aim:-1}));
+  const state={tick:50,alive:150,players,swings:[],hits:[{id:9,tick:49,from:300,to:449,damage:8,hp:60}]};
+  const base=encodeFrame(state,self,RULES).byteLength;
+  players[7].mountainMark=1;
+  players[8].mountainBreaks=3;
+  Object.assign(players[149],{mountainMark:60,mountainBreaks:255});
+  const bytes=encodeFrame(state,self,RULES);
+  assert.equal(bytes.byteLength,base+19+3+2);
+  const copy=decodeFrame(bytes,RULES,{},{});
+  assert.deepEqual(copy.hits,state.hits);
+  const read=p=>[p.id,p.mountainMark,p.mountainBreaks];
+  assert.deepEqual(copy.players.map(read),players.map(read));
+});

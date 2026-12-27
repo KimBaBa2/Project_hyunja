@@ -33,6 +33,7 @@ namespace Hyunja
 
     [Serializable] internal class Fighter
     {
+        public int mountainMark = 0, mountainBreaks = 0;
         public int id = 0, x = 0, y = 0, hp = 0, impact = 0, walkFrame = 0, hair = 0;
         public string mode = "", augment = "", nickname = "";
         public SwordCut cut;
@@ -147,11 +148,12 @@ namespace Hyunja
         Welcome room;
         BattleState state;
         Texture2D qr, characters, attack, attackStrong, dustSheet, thrust, background;
-        Texture2D skillFist, quickFist, hundredStep, skillGold, skillMint, skillWall, skillFan, skillRain, skillInk, skillPlum, skillPlumBlink;
+        Texture2D skillFist, quickFist, hundredStep, mountainMarkSheet, skillGold, skillMint, skillWall, skillFan, skillRain, skillInk, skillPlum, skillPlumBlink;
         Texture2D qiGuard, qiGuardHit;
         readonly HashSet<int> qiLabels = new();
         Texture2D veilBack, veilFront, parry, forceStack, forceCombo, whirlBack, whirlFront;
         const int ForceFrames = 33;
+        readonly Dictionary<int, List<double>> mountainBursts = new();
         readonly Dictionary<int, double[]> forceMarks = new();
         readonly List<(Swing blade, double start)> forceCombos = new();
         readonly List<(Swing swing, double start)> specialPunches = new();
@@ -334,6 +336,7 @@ namespace Hyunja
             thrust = LoadSheet("Thrust.png");
             skillFist = LoadSheet("SkillFist.png");
             quickFist = LoadSheet("SkillQuickFist.png");
+            mountainMarkSheet = LoadSheet("SkillMountainBreakFistMark.png");
             hundredStep = LoadSheet("SkillHundredStepFist.png");
             skillGold = LoadSheet("SkillGold.png");
             skillMint = LoadSheet("SkillMint.png");
@@ -372,6 +375,7 @@ namespace Hyunja
             if (thrust) Destroy(thrust);
             if (skillFist) Destroy(skillFist);
             if (quickFist) Destroy(quickFist);
+            if (mountainMarkSheet) Destroy(mountainMarkSheet);
             if (hundredStep) Destroy(hundredStep);
             if (skillGold) Destroy(skillGold);
             if (skillMint) Destroy(skillMint);
@@ -549,6 +553,7 @@ namespace Hyunja
             forceCombos.Clear();
             specialPunches.Clear();
             forceMarks.Clear();
+            mountainBursts.Clear();
             impacts.Clear();
             contacts.Clear();
             sprayOrigins.Clear();
@@ -616,6 +621,15 @@ namespace Hyunja
             // An initial snapshot restores mature blossoms. Only animate newly gained stacks.
             foreach (var p in next.players)
             {
+                // Bit zero is the current tick. Never replay history after a cut.
+                if (lastTick >= 0 && p.mountainBreaks != 0 && fighters.ContainsKey(p.id))
+                    for (int age = 0; age < 8 && next.tick - age > lastTick; age++)
+                    {
+                        if ((p.mountainBreaks & (1 << age)) == 0) continue;
+                        if (!mountainBursts.TryGetValue(p.id, out var bursts))
+                            mountainBursts[p.id] = bursts = new List<double>();
+                        bursts.Add(now - age * room.rules.tickMs / 1000.0);
+                    }
                 if (p.force == 0) { forceMarks.Remove(p.id); continue; }
                 if (!forceMarks.TryGetValue(p.id, out var starts))
                     forceMarks[p.id] = starts = new double[3];
@@ -818,7 +832,7 @@ namespace Hyunja
                 "counter" or "S13" or "T07" or "T15" => Accent.Wave,
                 "heal" or "S10" or "SU2" or "T12" => Accent.Heal,
                 "stack" => Accent.Stack,
-                "T08" or "mark" => Accent.Mark,
+                "T08" => Accent.Mark,
                 "H08" or "H15" or "S01" or "S02" or "S14" or "T13" or "T06" => Accent.Step,
                 "hit" when cue.value >= 16 || next.alive <= DetailLimit => Accent.Contact,
                 _ => Accent.None
@@ -997,6 +1011,7 @@ namespace Hyunja
         {
             foreach (var punch in specialPunches)
                 if (punch.swing.quick && punch.swing.from == p.id) return 38;
+            if (p.mountainMark > 0 || mountainBursts.ContainsKey(p.id)) return 24;
             if (p.force > 0 || qiLabels.Contains(p.id)) return 16;
             foreach (var combo in forceCombos)
                 if (combo.blade.from == p.id) return 16;
@@ -1564,6 +1579,28 @@ namespace Hyunja
             GUI.DrawTexture(rect, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0, color, edge, radius);
         }
 
+        // The source graph is baked at 30 fps. Break=0 occupies frames 0..89,
+        // Break=1 occupies 90..106. Restore the longest remaining mark after a burst.
+        void DrawMountainMark(Fighter p, Vector2 center, int r)
+        {
+            double now = Time.unscaledTimeAsDouble;
+            if (mountainBursts.TryGetValue(p.id, out var bursts))
+            {
+                for (int i = bursts.Count - 1; i >= 0; i--)
+                {
+                    int frame = (int)((now - bursts[i]) * 30);
+                    if (frame >= 17) bursts.RemoveAt(i);
+                    else SkillFrame(mountainMarkSheet, 12, 9, 90+frame, center, 4.4f*r, .5f, .5f, 0, 1);
+                }
+                if (bursts.Count > 0) return;
+                mountainBursts.Remove(p.id);
+            }
+            if (p.mountainMark <= 0) return;
+            double elapsed = (60-p.mountainMark)*room.rules.tickMs/1000.0 + now-receivedAt;
+            SkillFrame(mountainMarkSheet, 12, 9, Mathf.Clamp((int)(elapsed*30), 0, 89),
+                center, 4.4f*r, .5f, .5f, 0, 1);
+        }
+
         void DrawHazards()
         {
             if (state.hazards == null || state.hazards.Length == 0) return;
@@ -1882,7 +1919,11 @@ namespace Hyunja
             int augmented = 0;
             foreach (var p in state.players)
             {
-                if (p.hp <= 0) continue;
+                if (p.hp <= 0)
+                {
+                    if (mountainBursts.ContainsKey(p.id)) DrawMountainMark(p, ScreenPoint(p.x,p.y), 16);
+                    continue;
+                }
                 var pose = impacts.TryGetValue(p.id, out var impact) ? impact.Pose(p, Time.unscaledTimeAsDouble) : p;
                 bool hasAugment = !string.IsNullOrEmpty(p.augment);
                 if (hasAugment) augmented++;
@@ -1898,6 +1939,7 @@ namespace Hyunja
                     y = mark.y;
                 }
                 int r = crowded ? 16 : 19;
+                DrawMountainMark(p, new Vector2(x,y), r);
                 if (forceMarks.TryGetValue(p.id, out var starts))
                     for (int i = 0; i < p.force; i++)
                     {
