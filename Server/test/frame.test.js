@@ -9,6 +9,59 @@ import { peer, ticket } from '../tools/peer.js';
 
 const {encodeFrame, decodeFrame} = globalThis.battleFrame;
 
+test('two impulse ticks coexist with sects, action bits, health and hair at 16 bytes per fighter',()=>{
+  const players=Array.from({length:150},(_,i)=>({id:i+300,mode:'attack',knockback:i%4,
+    augment:['','shaolin','hwasan','tang'][i>>2&3],hair:i>>4&3,actionMask:i%4,
+    force:i%4,walkFrame:i%6,impact:i%16,hp:300}));
+  const healthEvents=new Map(players.map(p=>[p.id,13]));
+  const pack=motion=>encodeFrame({tick:12,alive:150,players,hits:[],swings:[],healthEvents},
+    players[0],RULES,true,true,true,true,motion);
+  for(const motion of [true,false]){
+    const bytes=pack(motion);
+    assert.equal(bytes.byteLength,19+16*150);
+    const copy=decodeFrame(bytes,RULES,{},{},motion);
+    for(const [i,p] of copy.players.entries()){
+      const original=players[i];
+      for (const key of ['augment','hair','impact','walkFrame','actionMask','force'])
+        assert.equal(p[key]??0,original[key]);
+      assert.equal(p.healthEvents,13);
+      assert.equal(p.knockback??0,motion ? original.knockback : 0);
+      if(!motion) assert.equal(new DataView(bytes).getUint16(19+i*16+8)>>8&15,
+        RULES.augments.findIndex(a=>a.id===original.augment)+1);
+    }
+  }
+  players[0].knockback=4;
+  assert.throws(()=>pack(true),RangeError);
+});
+
+test('wall landing identifies only a visible caster on the new protocol without extra bytes',()=>{
+  const players=Array.from({length:16},(_,i)=>({id:300+i,mode:'attack',augment:'shaolin'}));
+  const coords={x:1440,y:900,until:159};
+  for (const owner of [300,315,500]) for(const motion of [true,false]){
+    const bytes=encodeFrame({tick:100,alive:16,players,swings:[],hits:[],walls:[{...coords,owner}]},
+      players[0],RULES,true,true,true,true,motion);
+    assert.equal(bytes.byteLength,19+16*16+4);
+    const result=decodeFrame(bytes,RULES,{},{},motion);
+    assert.deepEqual(result.walls,[motion && owner!==500 ? {...coords,owner} : coords]);
+  }
+});
+
+test('a phone negotiates motion and reconnects on the legacy health protocol',async t=>{
+  const game=await serve({port:0,screenPort:0});
+  t.after(game.close);
+  const cookie=await ticket(game.url);
+  const {protocol,protocols,healthProtocol}=globalThis.battleFrame;
+  assert.equal(protocols[0],'arena-health-v1'); // an older server echoes the first proposal
+  for(const [offer,expected] of [[protocols,protocol],[healthProtocol,healthProtocol],[protocols,protocol]]){
+    const client=peer(game.url,cookie,offer);
+    await client.ready;
+    assert.equal(client.ws.protocol,expected);
+    const state=await client.until(s=>s.type==='state');
+    assert.equal(state.phase,'waiting');
+    await client.close();
+  }
+});
+
 test('health flags share the HP word without affecting poison, legacy phones or frame size',()=>{
   const players=Array.from({length:150},(_,i)=>({id:i+1,hp:i ? 300 : 511,mode:'attack',
     impact:10,poisonStrong:true,poisonStage:5,poisonAge:5}));
@@ -589,7 +642,9 @@ test('card ranges, shields, ultimates, walls and afterimages travel in the binar
       assert.deepEqual(view.cues,local.cues.map(({until,...c})=>({
         ...c,...(c.x!=null && spot(c)),...(c.angle!=null && {angle:round(c.angle,100)})
       })));
-      assert.deepEqual([view.walls,view.images],[local.walls.map(w=>({...spot(w),until:w.until})),local.images.map(({owner,...image})=>image)]);
+      assert.deepEqual(view.walls,local.walls.map(w=>({...spot(w),until:w.until,
+        ...(w.until-local.tick>=59 && local.players.some(p=>p.id===w.owner) && {owner:w.owner})})));
+      assert.deepEqual(view.images,local.images.map(({owner,...image})=>image));
       for (const c of view.cues) seen.add(c.kind);
       if (view.walls.length) seen.add('wall');
       if (view.images.length) seen.add('image');

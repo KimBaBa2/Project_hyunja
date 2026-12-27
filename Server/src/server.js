@@ -135,7 +135,12 @@ async function createArena({display, origin, openTunnel, portal, adminCode, stan
     return portal?.update(origin + path, {...state,multi,full:seats().used >= phoneLimit}, !!adminCode);
   }
   let screens = 0;
-  const sockets = new WebSocketServer({noServer: true, maxPayload: 512, perMessageDeflate: false});
+  const sockets = new WebSocketServer({noServer: true, maxPayload: 512, perMessageDeflate: false,
+    handleProtocols(offered) {
+      const {protocol} = globalThis.battleFrame;
+      return offered.has(protocol) ? protocol : offered.values().next().value;
+    }
+  });
   let qr, timer, heartbeat, disposed = false;
   const roomUrl = roomNumber && (portal ? portalUrl : origin) + '/room/' + lobbyId;
   // Only the authenticated host receives this room-scoped display link.
@@ -545,7 +550,8 @@ async function createArena({display, origin, openTunnel, portal, adminCode, stan
     // A skipped broadcast leaves the owner's activations queued until the next writable frame.
     const skillCasts = player?.hp && !state.result ? player.skillCasts?.splice(0,255) : undefined;
     // Pages opened before an update keep the format that they can read.
-    const withHealth = ws.protocol === globalThis.battleFrame.protocol;
+    const withMotion = ws.protocol === globalThis.battleFrame.protocol;
+    const withHealth = withMotion || ws.protocol === globalThis.battleFrame.healthProtocol;
     const withPalette = withHealth || ws.protocol === 'arena-ranking-v2';
     const withRanking = withPalette || ws.protocol === 'arena-ranking-v1';
     const withStrong = withRanking || ws.protocol === 'arena-scent-v2';
@@ -559,7 +565,7 @@ async function createArena({display, origin, openTunnel, portal, adminCode, stan
     }
     ws.send(globalThis.battleFrame.encodeFrame({tick, alive, players, hits, swings, cues, walls, images,
       healthEvents:withHealth ? match.healthEvents : undefined,
-      feedback:withPoison ? feedback?.filter(e=>e.kind!=='stack') : feedback, gauge, skillCasts, ranking}, self, RULES, withPoison, withScent, withStrong, withPalette));
+      feedback:withPoison ? feedback?.filter(e=>e.kind!=='stack') : feedback, gauge, skillCasts, ranking}, self, RULES, withPoison, withScent, withStrong, withPalette, withMotion));
   }
 
   function broadcast() {

@@ -15,7 +15,7 @@ namespace Hyunja
 
     [Serializable] internal class ArenaRules
     {
-        public int width = 0, height = 0, maxHp = 0, tickMs = 0, reach = 0, halfArc = 0;
+        public int width = 0, height = 0, maxHp = 0, speed = 5, tickMs = 0, reach = 0, halfArc = 0;
         public AugmentOption[] augments = Array.Empty<AugmentOption>();
     }
 
@@ -37,7 +37,7 @@ namespace Hyunja
         public bool scentMoving = false, fivePoisons = false;
         public bool poisonStrong = false;
         public int poisonAge = 0, poisonStage = 0, mountainMark = 0, mountainBreaks = 0;
-        public int id = 0, x = 0, y = 0, hp = 0, impact = 0, walkFrame = 0, hair = 0;
+        public int id = 0, x = 0, y = 0, hp = 0, impact = 0, knockback = 0, walkFrame = 0, hair = 0;
         public string mode = "", augment = "", nickname = "";
         public SwordCut cut;
         public int actionMask = 0, aim = -1, stunUntil = 0, force = 0;
@@ -202,6 +202,62 @@ namespace Hyunja
         readonly Dictionary<int, (double start, double duration, bool repeat)> attackPoses = new();
         readonly HashSet<int> facingRight = new();
 
+        // Sample position, shadow, labels and attached effects on the same clock.
+        // A snapshot only carries the endpoint. Never integrate velocity beyond it.
+        readonly Dictionary<int, Travel> travel = new();
+        readonly HashSet<int> landings = new();
+        double motionTime, travelUntil;
+        bool settling;
+
+        readonly struct Travel
+        {
+            readonly Vector2 from, initial, stride;
+            readonly float brake;
+            readonly double start, hold;
+            readonly bool pushed;
+
+            public Travel(Vector2 from, Vector2 delta, Vector2 weight, float speed,
+                          bool pushed, double now, double hold)
+            {
+                this.from = from;
+                this.pushed = pushed;
+                start = now;
+                this.hold = pushed ? .017 : hold;
+                initial = pushed ? delta.normalized * 1.8f : Vector2.ClampMagnitude(weight, 1);
+                stride = pushed || speed <= 0 ? Vector2.zero : Vector2.ClampMagnitude(delta / speed, 1);
+                // Only brake when over a quarter of the previous forward speed is lost.
+                float retained = initial.sqrMagnitude > 0 ? Vector2.Dot(initial, stride) / initial.sqrMagnitude : 1;
+                brake = pushed ? 0 : Mathf.Clamp01((.75f - retained) * 2);
+            }
+
+            public float Progress(double now)
+            {
+                float t = Mathf.Clamp01((float)((now - start - hold) / (.1 - hold)));
+                return pushed ? t * (2 - t) : t;
+            }
+
+            public Vector2 Position(Vector2 target, double now) => Vector2.Lerp(from, target, Progress(now));
+
+            // Match the phone's foot pivot, braking pulse and idle recovery.
+            public Vector2 Weight(double now)
+            {
+                float t = Mathf.Max(0, (float)((now - start) * 10));
+                if (t >= 1) return stride * Mathf.SmoothStep(1, 0, (t - 1) / .8f);
+                float blend = Mathf.SmoothStep(0, 1, t);
+                float carry = 1 - blend + brake * 16 * t * t * (1 - t) * (1 - t);
+                return initial * carry + stride * blend;
+            }
+        }
+
+        void ApplyStride(Fighter actor, ref Vector2 scale, ref float lean)
+        {
+            if (actor.hp <= 0 || attackPoses.ContainsKey(actor.id) || !travel.TryGetValue(actor.id, out var path)) return;
+            var tilt = path.Weight(motionTime);
+            lean = tilt.x * 4;
+            scale.x += .015f * Mathf.Abs(tilt.y);
+            scale.y -= .026f * Mathf.Abs(tilt.y) + .009f * Mathf.Abs(tilt.x);
+        }
+
         readonly struct Impact
         {
             readonly Fighter previous;
@@ -237,6 +293,7 @@ namespace Hyunja
 
             double Age(double now) => now - (now >= last ? last : start);
             int Kind(double now) => second != 0 && now >= last ? second : first;
+            public double Hold => first == 1 ? .05 : firstBand.hold;
             public bool Finished(double now) => now - last >= ImpactSeconds;
             public Fighter Pose(Fighter p, double now) => Age(now) < (Kind(now) == 1 ? .05 : Strength(now).hold) ? previous : p;
 
@@ -480,6 +537,7 @@ namespace Hyunja
             for (int i = damageLabels.Count - 1; i >= 0; i--)
                 if (now - damageLabels[i].start >= .5) damageLabels.RemoveAt(i);
 
+            motionTime = now;
             connected = feed.Read(out string greeting, out string frame);
             if (!connected)
             {
@@ -505,20 +563,26 @@ namespace Hyunja
             if (frame != null)
             {
                 var next = JsonUtility.FromJson<BattleState>(frame);
+                // Finish sampling the old layout at the packet time, even between render frames.
+                if (state?.phase == "battle" && state.alive > DetailLimit && state.tick != next.tick)
+                    SampleCrowd();
                 UpdateDust(next, now);
                 lighting.Snapshot(state, next, fighters);
                 UpdateEffects(next, now);
                 UpdateBroadcast(next, now);
+                bool relayout = state == null || state.tick != next.tick || state.phase != next.phase;
                 state = next;
-                if (state.phase == "battle" && state.alive > DetailLimit) LayoutCrowd();
+                if (state.phase == "battle" && state.alive > DetailLimit && relayout) LayoutCrowd();
                 arrived = now;
                 compact = CompactLabels();
             }
             if (state == null || room == null || state.phase == "waiting" || state.phase == "countdown")
                 return;
             // Populate the camera before URP renders. IMGUI draws its texture later in this frame.
-            bool updateBodies = frame != null || impacts.Count > 0 || motions.Count > 0 || attackPoses.Count > 0;
+            bool updateBodies = frame != null || settling || impacts.Count > 0 || motions.Count > 0 || attackPoses.Count > 0;
+            settling = now < travelUntil;
             bool dense = state.phase == "battle" && state.alive > DetailLimit;
+            if (dense && updateBodies) SampleCrowd();
             UpdateCamera(Time.unscaledDeltaTime);
             updateBodies |= following;
             lighting.Begin(updateBodies, ArenaScale * boardZoom, boardOffset);
@@ -540,11 +604,14 @@ namespace Hyunja
                     else
                     {
                         impacts.Remove(p.id);
-                        if (motions.TryGetValue(p.id, out var motion) && !motion.Apply(now, ref scale, ref offset, ref lean))
-                            motions.Remove(p.id);
+                        if (motions.TryGetValue(p.id, out var motion))
+                        {
+                            if (!motion.Apply(now, ref scale, ref offset, ref lean)) motions.Remove(p.id);
+                        }
+                        else ApplyStride(p, ref scale, ref lean);
                     }
                     if (p.hp <= 0 && (dense || pose == p)) continue;
-                    var center = dense ? markers[p.id] - new Vector2(68,215) : Project(Position(pose));
+                    var center = dense ? markers[p.id] - new Vector2(68,215) : Project(Position(p.hp > 0 ? p : pose));
                     int cutFrame = -1;
                     if (attackPoses.TryGetValue(p.id, out var cut))
                     {
@@ -579,8 +646,9 @@ namespace Hyunja
             {
                 // Frames 1 and 4 touch the ground. Frame 0 also represents idle.
                 if (p.hp <= 0 || (p.walkFrame != 1 && p.walkFrame != 4)) continue;
-                if (fighters.TryGetValue(p.id, out var previous) && previous.walkFrame != p.walkFrame)
-                    dust.Add((Position(p), now));
+                if ((p.knockback & (next.tick - state.tick > 1 ? 3 : 1)) == 0 &&
+                    fighters.TryGetValue(p.id, out var previous) && previous.walkFrame != p.walkFrame)
+                    dust.Add((Position(previous), now));
             }
         }
 
@@ -616,6 +684,11 @@ namespace Hyunja
             forceMarks.Clear();
             mountainBursts.Clear();
             impacts.Clear();
+            travel.Clear();
+            markers.Clear();
+            markerPaths.Clear();
+            travelUntil = 0;
+            settling = false;
             contacts.Clear();
             winds.Clear();
             accents.Clear();
@@ -681,13 +754,16 @@ namespace Hyunja
 
             // The server sends the landing only briefly. Keep its frozen points for the tail.
             blinking.Clear();
+            landings.Clear();
             plumBlinks.RemoveAll(c => c.kind == "HU3" || next.tick - c.start >= 60);
             foreach (var cue in next.cues)
             {
+                if (cue.kind == "SU3" && cue.start > lastTick) landings.Add(cue.owner);
                 if (cue.kind == "HU3") blinking.Add(cue.owner);
                 else if (cue.kind != "HU3Bloom" ||
                          plumBlinks.Exists(c => c.owner == cue.owner && c.start == cue.start)) continue;
                 plumBlinks.Add(cue);
+                landings.Add(cue.owner);
             }
 
             if (plumBlinks.Count == 0) plumAnchors.Clear();
@@ -790,6 +866,8 @@ namespace Hyunja
 
             CollectDamage(next, now);
 
+            int elapsedTicks = next.tick - state.tick;
+            travelUntil = now + .18;
             // Older bits describe the preceding tick. Never replay it on overlapping snapshots.
             foreach (var previous in state.players)
             {
@@ -810,6 +888,8 @@ namespace Hyunja
                 }
                 else if (p.augment == "hwasan" && p.mode == "evade" && previous.mode != "evade") attackPoses.Remove(p.id);
 
+                bool pushed = (p.knockback & (elapsedTicks > 1 ? 3 : 1)) != 0;
+                double hold = 0;
                 int older = next.tick - state.tick > 1 ? p.impact >> 2 : 0;
                 int current = p.impact & 3;
                 int first = older != 0 ? older : current;
@@ -822,7 +902,20 @@ namespace Hyunja
                     contacts.TryGetValue((next.tick, p.id), out var b);
                     impacts[p.id] = new Impact(previous, first, second, now, room.rules.tickMs / 1000.0,
                         a.damage > 0 ? a.damage : previous.hp - p.hp, b.damage,
-                        Push(p, a.attacker, first), Push(p, b.attacker, second));
+                        pushed ? Vector2.zero : Push(p, a.attacker, first),
+                        pushed ? Vector2.zero : Push(p, b.attacker, second));
+                    hold = impacts[p.id].Hold;
+                }
+
+                if (landings.Contains(p.id) || blinking.Contains(p.id) || p.hp <= 0)
+                    travel.Remove(p.id);
+                else if (elapsedTicks > 0)
+                {
+                    var delta = new Vector2(p.x - previous.x, p.y - previous.y);
+                    var inertia = elapsedTicks <= 2 && travel.TryGetValue(p.id, out var old)
+                        ? old.Weight(now) : Vector2.zero;
+                    float speed = elapsedTicks <= 2 && next.phase == "battle" ? room.rules.speed * elapsedTicks : 0;
+                    travel[p.id] = new Travel(Position(previous), delta, inertia, speed, pushed, now, hold);
                 }
 
                 if (next.phase != "battle" || p.hp <= 0 || p.hidden || p.mode == "evade" ||
@@ -1118,8 +1211,8 @@ namespace Hyunja
                 if (p.scentTarget == 0 || (front ? p.scentAge >= 18 : !p.scentMoving) ||
                     !fighters.TryGetValue(p.scentTarget, out var target) ||
                     blinking.Contains(p.id) || blinking.Contains(target.id)) continue;
-                Vector2 a = dense ? markers[p.id] : FighterPoint(p.x, p.y);
-                Vector2 b = dense ? markers[target.id] : FighterPoint(target.x, target.y);
+                Vector2 a = dense ? markers[p.id] : FighterPoint(p);
+                Vector2 b = dense ? markers[target.id] : FighterPoint(target);
                 var delta = b - a;
                 if (delta.sqrMagnitude < 1) continue;
                 var feet = a + Vector2.up * (radius * .8f);
@@ -1158,7 +1251,7 @@ namespace Hyunja
                 if (owner.hp <= 0 && cue.kind != "H12Hit") continue;
                 // A lethal overflow removes the crowd marker before the break finishes.
                 var center = dense && markers.TryGetValue(cue.owner, out var marker)
-                    ? marker : FighterPoint(owner.x, owner.y);
+                    ? marker : FighterPoint(owner);
                 int i = (int)(((state.tick - cue.start) * room.rules.tickMs * .001f + elapsed) * 30);
                 if (cue.kind is "S09" or "S09Eye")
                 {
@@ -1172,7 +1265,7 @@ namespace Hyunja
                 {
                     bool shield = cue.kind == "S12";
                     if (i < (shield ? 90 : 27))
-                        DrawBodySheet(owner, center, r, dense, shield ? guarding : step,
+                        DrawBodySheet(owner, center, r, shield ? guarding : step,
                             shield ? (cue.guards-1)*90+i : 26+i);
                     continue;
                 }
@@ -1197,7 +1290,7 @@ namespace Hyunja
                 {
                     bool hit = cue.kind == "S07Hit";
                     if (i < (hit ? 31 : 41))
-                        DrawBodySheet(owner, center, r, dense, diamondBody, hit ? 41+i : i);
+                        DrawBodySheet(owner, center, r, diamondBody, hit ? 41+i : i);
                     continue;
                 }
                 if (cue.kind == "H14")
@@ -1220,7 +1313,7 @@ namespace Hyunja
         }
 
         // Match the body pose and foot pivot during hit stop and recoil.
-        void DrawBodySheet(Fighter owner, Vector2 center, float radius, bool dense, Texture2D sheet, int frame)
+        void DrawBodySheet(Fighter owner, Vector2 center, float radius, Texture2D sheet, int frame)
         {
             double now = Time.unscaledTimeAsDouble;
             var pose = owner;
@@ -1231,10 +1324,10 @@ namespace Hyunja
             {
                 pose = impact.Pose(owner, now);
                 scale = impact.Sample(now, out _, out offset);
-                if (pose != owner && !dense) center = FighterPoint(pose.x, pose.y);
             }
             else if (motions.TryGetValue(owner.id, out var motion))
                 motion.Apply(now, ref scale, ref offset, ref lean);
+            else ApplyStride(owner, ref scale, ref lean);
             int stride = sheet == guarding ? 360 : sheet == step ? 53 : 72;
             int index = (owner.hair * 6 + pose.walkFrame) * stride + frame;
             var saved = GUI.matrix;
@@ -1779,7 +1872,11 @@ namespace Hyunja
             if (augment.Length > 0) Label(slot.x, slot.y+31, width, augment, 13, Gold, TextAnchor.MiddleCenter);
         }
 
-        Vector2 Position(Fighter p) => ArenaPoint(p.x, p.y);
+        Vector2 Position(Fighter p)
+        {
+            var target = ArenaPoint(p.x, p.y);
+            return travel.TryGetValue(p.id, out var path) ? path.Position(target, motionTime) : target;
+        }
 
         void DrawAttackAreas(bool crowded)
         {
@@ -2005,6 +2102,7 @@ namespace Hyunja
         int bodyRadius = 19;
 
         Vector2 Project(Vector2 point) => point * boardZoom + boardOffset;
+        Vector2 FighterPoint(Fighter actor) => new Vector2(68,215) + Project(Position(actor));
         Vector2 FighterPoint(float x, float y) => new Vector2(68,215) + Project(ArenaPoint(x,y));
 
         FeatureEvent feature;
@@ -2069,7 +2167,7 @@ namespace Hyunja
             if (!casting && weight <= 0) return;
             int id = casting ? castId : feature.id;
             if (!fighters.TryGetValue(id, out var p) || (casting && p.hp <= 0)) return;
-            var point = ScreenPoint(p.x,p.y);
+            var point = new Vector2(68,215) + Position(p);
             if (dense && markers.TryGetValue(id, out var mark))
                 point = new Vector2(68,215) + (mark - new Vector2(68,215) - boardOffset) / boardZoom;
             if (casting) weight = Mathf.Clamp01(Mathf.Min(age/.12f,(1-age)/.34f));
@@ -2133,6 +2231,20 @@ namespace Hyunja
         static Vector2 Cell(int index) => new Vector2(
             21 + index % CrowdColumns * MarkerWidth, 28 + index / CrowdColumns * MarkerHeight);
 
+        // Assign cells only once per packet. Interpolate the packed endpoints
+        // together so every layer uses the same center even inside a crowd.
+        readonly Dictionary<int, (Vector2 from, Vector2 to)> markerPaths = new();
+
+        void SampleCrowd()
+        {
+            foreach (var entry in markerPaths)
+            {
+                var path = entry.Value;
+                float t = travel.TryGetValue(entry.Key, out var movement) ? movement.Progress(motionTime) : 1;
+                markers[entry.Key] = Vector2.Lerp(path.from, path.to, t);
+            }
+        }
+
         void LayoutCrowd()
         {
             var min = new Vector2(960,600);
@@ -2140,7 +2252,7 @@ namespace Hyunja
             foreach (var p in state.players)
             {
                 if (p.hp <= 0) continue;
-                var point = Position(p);
+                var point = ArenaPoint(p.x, p.y);
                 min = Vector2.Min(min, point);
                 max = Vector2.Max(max, point);
             }
@@ -2148,14 +2260,14 @@ namespace Hyunja
                                                    534 / Mathf.Max(1,max.y-min.y)));
             var center = (min+max)/2;
             boardOffset = new Vector2(480,300) - center*boardZoom;
-            markers.Clear();
+            markerPaths.Clear();
             occupied.Clear();
             Array.Clear(reserved, 0, reserved.Length);
             int available = reserved.Length, remaining = state.alive;
             foreach (var p in state.players)
             {
                 if (p.hp <= 0) continue;
-                var point = Project(Position(p));
+                var point = Project(ArenaPoint(p.x, p.y));
                 var rect = new Rect(point.x-17,point.y-17,MarkerWidth,MarkerHeight);
                 bool overlaps = false;
                 foreach (var other in occupied)
@@ -2193,8 +2305,10 @@ namespace Hyunja
                 }
                 remaining--;
                 occupied.Add(rect);
-                markers[p.id] = point + new Vector2(68,215);
+                point += new Vector2(68,215);
+                markerPaths[p.id] = (markers.TryGetValue(p.id, out var from) ? from : point, point);
             }
+            markers.Clear();
         }
 
         void DrawCrowdLinks()
@@ -2203,7 +2317,7 @@ namespace Hyunja
             foreach (var p in state.players)
             {
                 if (!markers.TryGetValue(p.id, out var point)) continue;
-                var anchor = FighterPoint(p.x,p.y);
+                var anchor = FighterPoint(p);
                 var delta = point-anchor;
                 if (delta.sqrMagnitude <= 256) continue;
                 GUIUtility.RotateAroundPivot(Mathf.Atan2(delta.y,delta.x)*Mathf.Rad2Deg, anchor);
@@ -2271,7 +2385,7 @@ namespace Hyunja
                 else if (cue.kind is "TU1" or "TU2" or "TU3" or "HU3")
                 {
                     if (fighters.TryGetValue(cue.owner, out var caster))
-                        center = ScreenPoint(caster.x, caster.y);
+                        center = new Vector2(68,215) + Position(caster);
                     float radius = cue.kind == "TU2" ? 172.8f : cue.kind == "HU3" ? 108 : 144;
                     Disc(center,radius*ArenaScale,cue.kind == "HU3" ? Gold : rangeColor,2);
                 }
@@ -2313,7 +2427,7 @@ namespace Hyunja
                 foreach (var fighter in state.players)
                 {
                     if (fighter.hp <= 0) continue;
-                    var center = FighterPoint(fighter.x, fighter.y);
+                    var center = FighterPoint(fighter);
                     occupied.Add(new Rect(center.x-bodyRadius-5, center.y-bodyRadius-12, 2*bodyRadius+10, 2*bodyRadius+17));
                 }
             }
@@ -2322,14 +2436,13 @@ namespace Hyunja
             {
                 if (p.hp <= 0)
                 {
-                    if (mountainBursts.ContainsKey(p.id)) DrawMountainMark(p, FighterPoint(p.x,p.y), bodyRadius);
+                    if (mountainBursts.ContainsKey(p.id)) DrawMountainMark(p, FighterPoint(p), bodyRadius);
                     continue;
                 }
-                var pose = impacts.TryGetValue(p.id, out var impact) ? impact.Pose(p, Time.unscaledTimeAsDouble) : p;
                 bool hasAugment = !string.IsNullOrEmpty(p.augment);
                 if (hasAugment) augmented++;
                 if (blinking.Contains(p.id)) continue;
-                var point = FighterPoint(pose.x, pose.y);
+                var point = FighterPoint(p);
                 float x = point.x, y = point.y;
                 Color color = p.mode == "attack" ? Red : p.mode == "guard" ? Mint : Blue;
                 string mode = p.mode == "attack" ? "공격" : p.mode == "guard" ? "수비" : "회피";

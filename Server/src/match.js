@@ -89,7 +89,7 @@ export class Match {
     const [x,y] = spawn(index,this.fullRoster,RULES.capacity);
     const player = {
       id: id ?? index + 1, nickname, victoryLine, maxHp:RULES.maxHp, hp: RULES.maxHp, mode: 'attack', augment: '', cards:[], pendingSkills:[], jobs:[], marks:new Map(), retaliated:new Map(),
-      shoves:[], extra:[], heals:[], impact:0, shield:0, counter:0, counterReady:0, recover:0,
+      shoves:[], extra:[], heals:[], impact:0, knockback:0, shield:0, counter:0, counterReady:0, recover:0,
       lastCombat:0, regenTicks:0, received:0, combo:0, speedStacks:0, count:0, seq: 0, online: true,
       x, y,
       target:null, turn:1, windup:null, swing:null, blades:[], punch:null, thrust:null, poison:new Map(), poisonBurstUntil:0, strongBurstUntil:0, sprayUntil:0, remainder:0,
@@ -174,6 +174,7 @@ export class Match {
     for (const p of this.players) {
       p.actionMask = (p.actionMask & 1) << 1; // Tang spray or Shaolin counter, previous tick.
       p.impact = (p.impact & 3) << 2;
+      p.knockback = (p.knockback & 1) << 1;
       p.startHp = p.hp;
       p.tickLoss = 0;
       // Retain eight ticks of distinct breaks across delayed broadcasts.
@@ -405,6 +406,7 @@ export class Match {
     }
     const players = this.players.map(p => ({
       id:p.id, nickname:p.nickname, x:Math.round(p.x), y:Math.round(p.y), hp:p.hp, impact:p.impact, mode:p.mode, augment:p.augment, hair:p.hair ?? 0, online:p.online, seq:p.seq,
+      ...(p.knockback && {knockback:p.knockback}),
       ...(p.augment==='tang' && p.cards.includes('T04') && {fivePoisons:true}),
       ...(p.scent && !this.result && p.hp && p.mode==='attack' && p.scent.target===p.target &&
         p.target.hp && !fx.hidden(p.target) && p.poison.get(p.target)?.until>this.tick &&

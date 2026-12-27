@@ -263,6 +263,93 @@ async function checkRebound(page, state, own) {
   }
 }
 
+// Drive the phone decoder and the public JSON renderer with the same positions.
+// Measure the actor's actual transform, not just the target in the packet.
+async function checkTravel(page,phone) {
+  const m=new Match();
+  for(const x of [500,580]) Object.assign(m.join(),{x,y:450,augment:'shaolin',ready:999});
+  const baseline=m.snapshot();
+  const result=await page.evaluate(base=>{
+    let now=0, angle;
+    performance.now=()=>now;
+    const sprite=lighting.sprite;
+    lighting.sprite=function(c,row,index,at,...args){
+      if (at.x>=500 && at.x<570) {
+        const t=c.getTransform();
+        angle=t.c===0 ? 0 : Math.atan2(-t.c,t.d)*180/Math.PI;
+      }
+      return sprite.call(this,c,row,index,at,...args);
+    };
+    const send=state=>{
+      if (wall) return update(state);
+      const self=state.players.find(p=>p.id===1);
+      const bytes=globalThis.battleFrame.encodeFrame(state,self,rules);
+      update(decodeFrame(bytes,rules,state,{}));
+    };
+    const set=(time,tick,x,knockback=0,extras={})=>{
+      now=time;
+      const state=structuredClone(base);
+      state.tick=tick;
+      Object.assign(state.players.find(p=>p.id===1),{x,knockback});
+      send(Object.assign(state,extras));
+    };
+    const sample=time=>{
+      now=time; angle=null; draw();
+      return [position(frame.players.find(p=>p.id===1)).x,angle];
+    };
+    try {
+      frame=null;
+      set(0,2,500);
+      sizeMap(); // The phone canvas was hidden until this first battle state.
+      set(100,4,510);
+      const run=sample(200);
+      set(200,6,510);
+      const stop=sample(250), settled=sample(300);
+      set(300,8,520);
+      set(400,10,510);
+      const turn=[sample(440),sample(500)];
+      set(500,12,546,2);
+      const push=[sample(516),sample(540)];
+      set(550,12,546,2);
+      push.push(sample(560),sample(580),sample(600));
+      set(600,13,541,2);
+      const overlap=sample(650);
+      const pull=structuredClone(base);
+      pull.tick=15;
+      pull.players.find(p=>p.id===2).x=400; // pull toward the attacker on the left
+      const actor=pull.players.find(p=>p.id===1);
+      Object.assign(actor,{x:505,hp:273,knockback:1,impact:2});
+      pull.hits=[{id:1,tick:15,to:1,from:2,damage:27,hp:273}];
+      now=700;send(pull);
+      const hit=[sample(716),sample(760),sample(800)];
+      if (impactPose(impacts.get(1),716).x!==0) throw new Error('recoil opposes pull');
+      set(800,17,555,0,{walls:[{x:555,y:450,owner:1,until:77}]});
+      const landing=sample(800);
+      set(900,19,505,1,{watching:2});
+      const cut=sample(900);
+      frame=null;
+      set(910,19,550,1);
+      const rejoin=sample(910);
+      set(1010,21,555);
+      set(1110,23,560);
+      return {run,stop,settled,turn,push,overlap,hit,landing,cut,rejoin,slow:sample(1160)};
+    } finally { lighting.sprite=sprite; }
+  },phone?cardView([baseline])[0]:baseline);
+  const {run,stop,settled,turn,push,overlap,hit,landing,cut,rejoin}=result;
+  assert.ok(run[1]>3.9 && run[1]<4.1 && stop[1]>run[1] && stop[0]===510,JSON.stringify(result));
+  assert.deepEqual(settled,[510,0]);
+  assert.ok(Math.abs(result.slow[1]-2)<.01,'a slow, steady stride must not brake each packet');
+  assert.ok(turn[0][1]>4 && turn[1][1]<-3.9);
+  const xs=push.map(([x])=>x);
+  assert.equal(xs[0],510);
+  assert.equal(xs[4],546);
+  const steps=xs.slice(1).map((x,i)=>x-xs[i]);
+  assert.ok(steps.every((d,i)=>d>0 && (!i || d<steps[i-1])),JSON.stringify(xs));
+  assert.equal(overlap[0],543.5);
+  assert.ok(hit[0][0]===541 && hit[1][0]<523 && hit[2][0]===505,JSON.stringify(hit));
+  assert.deepEqual([landing,cut,rejoin],[[555,0],[505,0],[550,0]]);
+}
+
 // Read the sprite's foot pivot and local axes on the phone. The camera stays on the caster.
 async function checkMotion(page, states, expected) {
   const poses = await page.evaluate(([states,times])=>{
@@ -579,6 +666,8 @@ try {
       skills.forceCombo.image.naturalWidth && skills.forceStack.image.naturalWidth);
     await page.evaluate(()=>{ ws.onmessage = null; });
   }
+  await checkTravel(wall,false);
+  await checkTravel(phone,true);
   await checkHealth(wall,fan[0]);
   await checkHealth(phone,view(fan,1)[0]);
   await checkSectFrames(wall,false);
