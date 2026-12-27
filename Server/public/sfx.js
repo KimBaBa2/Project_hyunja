@@ -76,8 +76,12 @@ globalThis.createSfx = function createSfx({wall}) {
   }
 
   let intensity=1, featured;
-  function mix(alive,focus,tick) {
-    intensity=focus ? .34 : alive<=2 ? .42 : alive<=8 ? .7 : 1;
+  function mix(alive,focus,tick,peril,casting) {
+    if (!wall) {
+      intensity=peril==='last' ? .22 : casting ? .3 : peril==='critical' ? .6 : 1;
+      return;
+    }
+    intensity=focus || casting ? .34 : alive<=2 ? .42 : alive<=8 ? .7 : 1;
     if (focus && focus.seq!==featured && tick-focus.tick<2) play('finish');
     featured=focus?.seq;
   }
@@ -134,7 +138,7 @@ globalThis.createSfx = function createSfx({wall}) {
     if (priority <= 2) source.playbackRate.value = clip.rate ?? (.955 + Math.random() * .09);
     const accent = wall && priority < 3 && [...active.values()].some(rank => rank >= 4);
     const trim = key === 'step' ? .52 : wall && ['heal','warn','down'].includes(key) ? .66 : 1;
-    gain.gain.value = levels[priority] * (wall && ['step','fist','sword','poison','hit'].includes(key) ? intensity : 1) * (clip.trim ?? trim) * (accent ? .48 : 1);
+    gain.gain.value = levels[priority] * ((wall ? ['step','fist','sword','poison','hit'] : ['step','dodge','dash','stealth']).includes(key) ? intensity : 1) * (clip.trim ?? trim) * (accent ? .48 : 1);
     source.connect(gain).connect(output);
     if (key==='HU2') flurries.set(source,gain.gain);
     source.onended = () => {
