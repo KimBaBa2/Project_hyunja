@@ -22,28 +22,34 @@ try {
   page.setDefaultTimeout(5000);
   const errors=[];
   page.on('pageerror',e=>errors.push(e.stack));
-  const small=new Match();
-  small.required=10;
-  small.fillWithBots();
-  small.assignSects();
-  small.step=()=>{};
-  small.tick=1;
-  const arena=await serve({port:0,screenPort:0,match:small});
-  try {
-    const screen=await browser.newPage();
-    await screen.goto(arena.screen.replace('ws:', 'http:').replace('/screen','/'));
-    await page.goto(arena.url);
-    for (const [n,title] of [[10,'10명 생존'],[9,'9명 생존'],[8,'최후의 8인']]) {
-      small.players.forEach((p,i)=>p.hp=i<n?250:0);
-      small.tick+=2;
-      for (const [view,id] of [[screen,'#stage'],[page,'#matchStage']]) {
-        await view.waitForFunction(t=>frame?.tick===t,small.tick);
-        assert.equal(await view.textContent(id),title);
+  for (const [initial,stages] of [
+    [3,[[3,'3명 생존'],[2,'최후의 결투']]],
+    [4,[[4,'사강 결전'],[3,'사강 결전']]],
+    [10,[[10,'10명 생존'],[9,'9명 생존'],[8,'최후의 8인']]]
+  ]) {
+    const small=new Match();
+    small.required=initial;
+    small.fillWithBots();
+    small.assignSects();
+    small.step=()=>{};
+    small.tick=1;
+    const arena=await serve({port:0,screenPort:0,match:small});
+    try {
+      const screen=await browser.newPage();
+      await screen.goto(arena.screen.replace('ws:', 'http:').replace('/screen','/'));
+      await page.goto(arena.url);
+      for (const [n,title] of stages) {
+        small.players.forEach((p,i)=>p.hp=i<n?250:0);
+        small.tick+=2;
+        for (const [view,id] of [[screen,'#stage'],[page,'#matchStage']]) {
+          await view.waitForFunction(t=>frame?.tick===t,small.tick);
+          assert.equal(await view.textContent(id),title);
+        }
       }
+      await screen.close();
+    } finally {
+      arena.close();
     }
-    await screen.close();
-  } finally {
-    arena.close();
   }
   await page.goto(game.url);
   const capture=async name=>{
