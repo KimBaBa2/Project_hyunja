@@ -46,7 +46,8 @@ test('serve only the web mixes, cache by content and revalidate the cue index', 
     const request = route => fetch(new URL(route,base));
     const page = await fetch(base);
     assert.match(page.headers.get('content-security-policy'),/connect-src 'self' ws:\/\//);
-    await page.arrayBuffer();
+    const html = await page.text();
+    assert.equal(html.includes('/victory-voice.js'),base !== game.url);
     const index = await request('/sfx.json');
     assert.equal(index.headers.get('cache-control'),'no-cache');
     assert.deepEqual(await index.json(),banks);
@@ -150,4 +151,22 @@ test('mute during decode discards old playback, high priority wins and a failed 
   assert.equal(started.size,2);
   audio.mute();
   assert.equal(started.size,0);
+
+  // stop() also fires ended, but speech must follow natural completion only.
+  const wall = globalThis.createSfx({wall:true});
+  assert.equal(await wall.enable(),true);
+  let spoken = 0;
+  const announce = () => spoken++;
+  wall.play('victory',announce);
+  wall.reset();
+  wall.play('victory',announce);
+  wall.mute();
+  assert.equal(spoken,0);
+  assert.equal(await wall.enable(),true);
+  wall.play('victory',announce);
+  const [victory] = started;
+  assert.equal(victory.offset,banks.wall.clips.victory[0]/1000);
+  assert.equal(spoken,0);
+  victory.onended();
+  assert.equal(spoken,1);
 });

@@ -84,6 +84,7 @@ function setupSound() {
     events = globalThis.createSfxEvents?.(play);
   } catch { return; }
 
+  const voice = wall ? globalThis.createVictoryVoice?.() : null;
   let enabled = wall, waitingForGesture = wall, generation = 0;
   let disconnected = false;
   function showSetting(on) {
@@ -95,11 +96,13 @@ function setupSound() {
   function mute() {
     generation++;
     showSetting(false);
+    voice?.cancel();
     try { audio.mute(); } catch { /* The audio device may be unavailable. */ }
   }
-  function play(key) {
+  function play(key, victoryFrame) {
     if (!enabled || waitingForGesture || (!wall && document.hidden)) return;
-    try { audio.play(key); } catch { mute(); }
+    const onComplete = voice && key === 'victory' ? () => voice.speak(victoryFrame) : undefined;
+    try { audio.play(key, onComplete); } catch { mute(); }
   }
   async function unlock(feedback) {
     const request = ++generation;
@@ -111,6 +114,7 @@ function setupSound() {
     else if (feedback) play('confirm');
   }
   function reset() {
+    voice?.cancel();
     try { audio.reset(); events?.reset(); } catch { mute(); }
   }
   function update(state) {
@@ -2132,6 +2136,7 @@ function update(state) {
     document.querySelector('.arena').hidden = lobby || zoning;
     document.querySelector('.vitals').hidden = lobby || zoning;
   }
+  if (wall && previous?.phase === 'finished' && state.phase !== 'finished') sound?.reset();
   sound?.update(state);
   if (zoning) {
     if (wall) label('count','참가 '+state.count+'명');

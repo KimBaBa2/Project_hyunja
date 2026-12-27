@@ -86,7 +86,7 @@ globalThis.createSfx = function createSfx({wall}) {
     reset();
   }
 
-  function play(key) {
+  function play(key, onComplete) {
     if (!enabled || ctx.state !== 'running') return;
     const clip = clips.get(key);
     if (!clip) return;
@@ -122,9 +122,11 @@ globalThis.createSfx = function createSfx({wall}) {
     if (key==='HU2') flurries.set(source,gain.gain);
     source.onended = () => {
       flurries.delete(source);
-      active.delete(source);
+      // stop() removes the source first. A cancelled clip also fires ended.
+      const completed = active.delete(source);
       source.disconnect();
       gain.disconnect();
+      if (completed) onComplete?.();
     };
     source.start(0, start, duration);
     active.set(source, priority);
