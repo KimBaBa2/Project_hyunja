@@ -63,7 +63,8 @@ namespace Hyunja
     {
         public int id, batch, start, due;
         public float x, y, radius, endX, endY, travel, angle;
-        public int owner, target, until, guards;
+        public int owner, target, until, guards, pose;
+        public bool right;
         public PlumCut[] cuts;
         public string kind = "";
     }
@@ -158,6 +159,7 @@ namespace Hyunja
         readonly List<(Swing blade, double start)> forceCombos = new();
         readonly List<(Swing swing, double start)> specialPunches = new();
         Texture2D plumAfterimage, diamondBody, rebound;
+        Texture2D lionRoar, wallPalm, weight, guarding, step;
         readonly List<PlumImage> afterimages = new();
         // HU1 leaves the snapshot after eight ticks. Keep its original line through the petal tail.
         readonly List<Hazard> inkSlashes = new();
@@ -347,6 +349,11 @@ namespace Hyunja
             skillPlum = LoadSheet("SkillPlumSeal.png");
             skillPlumBlink = LoadSheet("SkillPlumBlink.png");
             diamondBody = LoadSheet("SkillDiamondBody.png");
+            lionRoar = LoadSheet("SkillLionRoar.png");
+            wallPalm = LoadSheet("SkillWallBreakPalm.png");
+            weight = LoadSheet("SkillThousandWeight.png");
+            guarding = LoadSheet("SkillGuardingQi.png");
+            step = LoadSheet("SkillDiamondStep.png");
             rebound = LoadSheet("SkillRebound.png");
             plumAfterimage = LoadSheet("SkillPlumAfterimage.png");
             qiGuard = LoadSheet("SkillQiGuard.png");
@@ -388,6 +395,11 @@ namespace Hyunja
             if (skillPlum) Destroy(skillPlum);
             if (skillPlumBlink) Destroy(skillPlumBlink);
             if (diamondBody) Destroy(diamondBody);
+            if (lionRoar) Destroy(lionRoar);
+            if (wallPalm) Destroy(wallPalm);
+            if (weight) Destroy(weight);
+            if (guarding) Destroy(guarding);
+            if (step) Destroy(step);
             if (rebound) Destroy(rebound);
             if (plumAfterimage) Destroy(plumAfterimage);
             if (qiGuard) Destroy(qiGuard);
@@ -831,9 +843,9 @@ namespace Hyunja
                 "HU1" or "HU2" or "HU3" => Accent.Ultimate,
                 "poison" or "T04" or "T05" or "TU3" => Accent.Burst,
                 "H01" or "H03" or "H04" or "H09" or "H10" or "H13" or "H14" => Accent.Cut,
-                "S04" or "S05" or "S11" or "SU1" => Accent.Punch,
-                "S07" or "S09" or "S15" or "guard" or "charge" or "T09" or "T14" or "evade" => Accent.Ward,
-                "S13" or "T07" or "T15" => Accent.Wave,
+                "S04" or "S05" or "SU1" => Accent.Punch,
+                "S07" or "guard" or "charge" or "T09" or "T14" or "evade" => Accent.Ward,
+                "T07" or "T15" => Accent.Wave,
                 "heal" or "S10" or "SU2" or "T12" => Accent.Heal,
                 "stack" => Accent.Stack,
                 "T08" => Accent.Mark,
@@ -935,7 +947,7 @@ namespace Hyunja
                         Disc(center, 21 - t*6, color, 2);
                         break;
                     case Accent.Wave:
-                        float range = cue.kind == "S13" ? 64.8f : 86.4f;
+                        const float range = 86.4f;
                         float reach = range * ArenaScale * (dense ? crowdZoom : 1);
                         Disc(at, Mathf.Lerp(10, reach, 1 - (1-t)*(1-t)), color, 2);
                         break;
@@ -1029,8 +1041,14 @@ namespace Hyunja
             float r = compact ? 16 : 19;
             foreach (var cue in state.cues)
             {
-                if (cue.kind != "H07" && cue.kind != "H14" && !(front && (cue.kind == "H07Parry" ||
-                    cue.kind == "H12" || cue.kind == "H12Hit" || cue.kind == "S07" || cue.kind == "S07Hit"))) continue;
+                bool draw = cue.kind switch
+                {
+                    "H07" or "H14" => true,
+                    "S09" => !front,
+                    "S09Eye" or "S12" or "S15Gather" or "H07Parry" or "H12" or "H12Hit" or "S07" or "S07Hit" => front,
+                    _ => false
+                };
+                if (!draw) continue;
                 if (blinking.Contains(cue.owner) || !fighters.TryGetValue(cue.owner, out var owner)) continue;
                 if (owner.hp <= 0 && cue.kind != "H12Hit") continue;
                 // A lethal overflow removes the crowd marker before the break finishes.
@@ -1038,6 +1056,22 @@ namespace Hyunja
                 if (dense && !markers.TryGetValue(cue.owner, out center))
                     center = Position(owner)*crowdZoom + crowdOffset + new Vector2(68,215);
                 int i = (int)(((state.tick - cue.start) * room.rules.tickMs * .001f + elapsed) * 30);
+                if (cue.kind is "S09" or "S09Eye")
+                {
+                    bool eye = cue.kind == "S09Eye";
+                    if (eye && i < 36) qiLabels.Add(cue.owner);
+                    if (i < (eye ? 36 : 60))
+                        SkillFrame(weight, 12, 8, eye ? 60+i : i, center, 6.75f*r, .5f, .5f, 0, 1);
+                    continue;
+                }
+                if (cue.kind is "S12" or "S15Gather")
+                {
+                    bool shield = cue.kind == "S12";
+                    if (i < (shield ? 90 : 27))
+                        DrawBodySheet(owner, center, r, dense, shield ? guarding : step,
+                            shield ? (cue.guards-1)*90+i : 26+i);
+                    continue;
+                }
                 if (cue.kind == "H12")
                 {
                     // One 86-frame timeline per blossom count, including the petal fade.
@@ -1059,7 +1093,7 @@ namespace Hyunja
                 {
                     bool hit = cue.kind == "S07Hit";
                     if (i < (hit ? 31 : 41))
-                        DrawDiamondBody(owner, center, r, dense, hit ? 41+i : i);
+                        DrawBodySheet(owner, center, r, dense, diamondBody, hit ? 41+i : i);
                     continue;
                 }
                 if (cue.kind == "H14")
@@ -1082,7 +1116,7 @@ namespace Hyunja
         }
 
         // Match the body pose and foot pivot during hit stop and recoil.
-        void DrawDiamondBody(Fighter owner, Vector2 center, float radius, bool dense, int frame)
+        void DrawBodySheet(Fighter owner, Vector2 center, float radius, bool dense, Texture2D sheet, int frame)
         {
             double now = Time.unscaledTimeAsDouble;
             var pose = owner;
@@ -1097,13 +1131,17 @@ namespace Hyunja
             }
             else if (motions.TryGetValue(owner.id, out var motion))
                 motion.Apply(now, ref scale, ref offset, ref lean);
-            int index = (owner.hair * 6 + pose.walkFrame) * 72 + frame;
+            int stride = sheet == guarding ? 360 : sheet == step ? 53 : 72;
+            int index = (owner.hair * 6 + pose.walkFrame) * stride + frame;
             var saved = GUI.matrix;
             var foot = center + Vector2.up * (.875f * radius);
             GUIUtility.RotateAroundPivot(lean, foot + offset);
             GUIUtility.ScaleAroundPivot(scale, foot + offset);
-            SkillFrame(diamondBody, 36, 36, index, center + offset, radius * 66 / 16,
-                .5f, .5f, 0, owner.hidden ? .45f : 1, facingRight.Contains(owner.id));
+            int columns = sheet == guarding ? 90 : sheet == step ? 32 : 36;
+            int rows = sheet == guarding ? 72 : sheet == step ? 30 : 36;
+            float width = radius * (sheet == guarding ? 4.5f : sheet == step ? 7.5f : 66f/16);
+            SkillFrame(sheet, columns, rows, index, center + offset, width,
+                .5f, .5f, 0, sheet == diamondBody && owner.hidden ? .45f : 1, facingRight.Contains(owner.id));
             GUI.matrix = saved;
         }
 
@@ -1187,6 +1225,17 @@ namespace Hyunja
                 var center = fighters.TryGetValue(cue.owner, out var owner) ? Position(owner) : at;
                 switch (cue.kind)
                 {
+                    case "S13":
+                        SkillFrame(lionRoar, 7, 5, (int)(t*30), at, 64.8f*ArenaScale*60/18.5f, .5f, .5f, 0, 1);
+                        break;
+                    case "S11":
+                        if (t < .9f) SkillFrame(wallPalm, 9, 9, ((int)cue.angle+1)*27+(int)(t*30),
+                            at, 128*ArenaScale, .5f, .5f, 0, 1);
+                        break;
+                    case "S15":
+                        if ((int)(t*30) < 26) SkillFrame(step, 32, 30, cue.pose*53+(int)(t*30),
+                            at, 7.5f*(compact ? 16 : 19)/(crowded ? crowdZoom : 1), .5f, .5f, 0, 1, cue.right);
+                        break;
                     case "rebound":
                         // The graph's 44-unit square contains a radius of 19. Freeze at release.
                         SkillFrame(rebound, 5, 4, (int)(t * 30), state.tick - cue.start < 5 ? center : at,

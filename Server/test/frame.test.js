@@ -35,6 +35,40 @@ test('rebound follows only the focus, then carries a fixed 11/10-bit impact poin
   }
 });
 
+test('Shaolin cue bounds, shield levels and frozen poses round trip without other rows',()=>{
+  const players=Array.from({length:16},(_,i)=>({id:300+i,mode:'guard',augment:'shaolin'}));
+  const actor=players[15], owner=actor.id;
+  const pack=cues=>encodeFrame({tick:100,alive:16,players,hits:[],swings:[],cues},actor,RULES);
+  const body=[{kind:'S09',owner,start:61},{kind:'S09Eye',owner,start:77},{kind:'S15Gather',owner,start:83},
+    ...[1,2,3,4].map(guards=>({kind:'S12',owner,guards,start:41}))];
+  const point={x:2047,y:1023};
+  const fixed=[{kind:'S13',start:78,...point},{kind:'S15',start:87,pose:17,right:true,...point},
+    ...[-1,0,1].map(angle=>({kind:'S11',angle,start:83,...point}))];
+  const cues=[...body,...fixed];
+  assert.equal(pack(cues).byteLength-pack([]).byteLength,2*body.length+5*fixed.length);
+  assert.deepEqual(decodeFrame(pack(cues),RULES,{},{}).cues,cues);
+  for(const c of cues)assert.throws(()=>pack([{...c,start:c.start-1}]),RangeError);
+  for(const c of [{...body[3],guards:5},{...body[0],owner:0},{...fixed[1],pose:18},
+    {...fixed[0],x:2048},{...fixed[0],y:1024},{...fixed[2],angle:-2}])assert.throws(()=>pack([c]),RangeError);
+});
+
+test('a crowded phone shows nearby Shaolin effects and independent taunt targets',()=>{
+  const m=new Match({fullRoster:true});
+  m.fillWithBots(150);
+  m.players.forEach((p,i)=>Object.assign(p,{x:500+i,y:450,augment:'shaolin'}));
+  const state=m.snapshot(), focus=state.players[0], far=state.players[149];
+  state.cues=state.players.map(p=>({kind:'S13',owner:p.id,start:0,x:p.x,y:p.y}));
+  state.cues.push({kind:'S09Eye',owner:focus.id,start:0},{kind:'S09',owner:far.id,start:0},
+    {kind:'S11',owner:far.id,target:focus.id,x:500,y:450,start:0,angle:0});
+  for(const self of [focus,{watching:focus.id}]){
+    const view=nearby(state,self);
+    assert.equal(view.players.length,13);
+    assert.equal(view.cues.filter(c=>c.kind==='S13').length,65);
+    assert.deepEqual(view.cues.slice(-2).map(c=>c.kind),['S09Eye','S11']);
+    assert.ok(!view.cues.some(c=>c.kind==='S09'));
+  }
+});
+
 test('Hwasan cuts share the nine aim bits without growing any of 150 player rows',()=>{
   const players=Array.from({length:150},(_,i)=>({
     id:i+1, mode:'attack', augment:'hwasan', aim:-1, walkFrame:i%6, hair:i%4, stunUntil:163,
@@ -190,7 +224,8 @@ test('Sword Veil and Whirlwind Sword use two bytes each plus four per parry at i
     assert.throws(()=>encodeFrame({...state,cues:[invalid]},self,RULES),RangeError);
   const full={...state,cues:Array(255).fill(cues[0])};
   assert.equal(decodeFrame(encodeFrame(full,self,RULES),RULES,{},{}).cues.length,255);
-  assert.throws(()=>encodeFrame({...full,cues:[...full.cues,normal]},self,RULES),RangeError);
+  const extended=[...full.cues,normal];
+  assert.deepEqual(decodeFrame(encodeFrame({...full,cues:extended},self,RULES),RULES,{},{}).cues,extended);
 });
 
 test('Diamond Body uses two bytes and replaces guard with a single confirmed hit',()=>{
@@ -520,7 +555,7 @@ test('card ranges, shields, ultimates, walls and afterimages travel in the binar
       if (view.players.some(p=>p.hidden)) seen.add('hidden');
     }
   }
-  assert.deepEqual([...seen].sort(),['H07','H07Parry','H12','H12Hit','H14','HU1','HU2','HU3','HU3Bloom','S07','S07Hit','SU1','SU1Finish','SU2','TU1','TU2','TU3','TU3Burst','hidden','image','rebound','shield','wall']);
+  assert.deepEqual([...seen].sort(),['H07','H07Parry','H12','H12Hit','H14','HU1','HU2','HU3','HU3Bloom','S07','S07Hit','S09','S09Eye','S11','S12','S13','S15','S15Gather','SU1','SU1Finish','SU2','TU1','TU2','TU3','TU3Burst','hidden','image','rebound','shield','wall']);
 });
 
 test('Plum Blink freezes each cut and landing even if the caster is omitted',()=>{

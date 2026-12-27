@@ -34,6 +34,17 @@ export function constrain(x,y) {
   return [px,py];
 }
 
+// Angle of the closest rail, in the three orientations of WallBreakPalm.
+export function railSlope(x,y) {
+  let best=Infinity, slope=0;
+  for(const edge of edges){
+    const {dx,dy,length2}=edge;
+    const distance=Math.abs(dx*(y-edge.y)-dy*(x-edge.x))/Math.sqrt(length2);
+    if(distance<best){best=distance;slope=-Math.sign(dx*dy)||0;}
+  }
+  return slope;
+}
+
 // Signed clearance to the closest rail of the convex arena.
 export function clearance(x,y) {
   let depth = Infinity;

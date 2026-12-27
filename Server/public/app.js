@@ -768,6 +768,11 @@ function skillSheet(name, width, height, columns) {
   return {image, width, height, columns};
 }
 const skills = {
+  roar:skillSheet('LionRoar',240,240,7),
+  palm:skillSheet('WallBreakPalm',128,128,9),
+  weight:skillSheet('ThousandWeight',144,144,12),
+  guarding:skillSheet('GuardingQi',44,44,90),
+  step:skillSheet('DiamondStep',100,100,32),
   ink:skillSheet('InkSlash',192,96,8),
   plum:skillSheet('PlumSeal',128,128,6),
   blink:skillSheet('PlumBlink',176,176,20),
@@ -822,6 +827,7 @@ function drawAfterimages(tick,ox,oy,scale,r,w,h) {
 }
 
 const flurries = new Map();
+const anchors=new Map(), eyes=new Map(), guarding=new Map(), gathering=new Map();
 const diamonds = new Map(), veils = new Map(), qiGuards = new Map(), guardHits = new Map(), whirls = new Map();
 const skillRanges = {TU1:144,TU2:172.8,TU3:144,HU3:108};
 
@@ -869,7 +875,7 @@ function drawGuardHits(id,x,y,r,tick) {
 function effectGap(p) {
   if (wall && specialPunches.get(p.id)?.s.quick) return 38;
   if (p.mountainMark || p.mountainBursts?.length) return 24;
-  return p.force || forceCombos.has(p.id) || qiGuards.has(p.id) ? 16 : 0;
+  return p.force || forceCombos.has(p.id) || qiGuards.has(p.id) || eyes.has(p.id) ? 16 : 0;
 }
 
 // 30 fps atlas: four 64-frame cuts, then 72 frames each of floor ink and foreground petals.
@@ -897,6 +903,7 @@ function drawPlumBlinks(tick,ox,oy,scale,crowded,front,markers) {
 function drawSkills(positions,ox,oy,scale,r,crowded,now) {
   flurries.clear();
   veils.clear();
+  anchors.clear(); eyes.clear(); guarding.clear(); gathering.clear();
   diamonds.clear();
   whirls.clear();
   qiGuards.clear();
@@ -914,6 +921,14 @@ function drawSkills(positions,ox,oy,scale,r,crowded,now) {
   }
   for (const c of frame.cues || []) {
     const t = (tick-c.start)*rules.tickMs/1000;
+    const i = Math.floor(t*30);
+    // Pose-dependent layers are drawn at the final crowd marker, not the raw position.
+    switch(c.kind){
+      case 'S09': if(i<60)anchors.set(c.owner,i); continue;
+      case 'S09Eye': if(i<36)eyes.set(c.owner,60+i); continue;
+      case 'S12': if(i<90)guarding.set(c.owner,(c.guards-1)*90+i); continue;
+      case 'S15Gather': if(i<27)gathering.set(c.owner,26+i); continue;
+    }
     // Draw around the final sprite position, including displaced crowd markers.
     if (c.kind==='S07' || c.kind==='S07Hit') {
       // Each hair/pose has 41 guard frames followed by 31 impact frames.
@@ -947,6 +962,15 @@ function drawSkills(positions,ox,oy,scale,r,crowded,now) {
     const owner = positions.get(c.owner);
     const cx = owner?.x ?? x, cy = owner?.y ?? y;
     switch (c.kind) {
+      case 'S13':
+        skillFrame(skills.roar,i,x,y,64.8*scale*60/18.5,.5,.5,0,1);
+        break;
+      case 'S11':
+        if(i<27)skillFrame(skills.palm,(c.angle+1)*27+i,x,y,128*scale,.5,.5,0,1);
+        break;
+      case 'S15':
+        if(i<26)skillFrame(skills.step,c.pose*53+i,x,y,7.5*r,.5,.5,0,1,c.right);
+        break;
       case 'rebound': {
         // Follow the interpolated body until the server supplies the impact point.
         const follow = frame.tick-c.start < 5;
@@ -1614,6 +1638,7 @@ function draw() {
     const {x,y} = mark || positions.get(p.id);
     if (!wall && (x < -r || x > w+r || y < top-r || y > h-46+r)) continue;
     const color = p.hp ? colors[p.mode] : '#8898ad';
+    if(anchors.has(p.id))skillFrame(skills.weight,anchors.get(p.id),x,y,6.75*r,.5,.5,0,1);
     const whirl = whirls.get(p.id);
     const flip = facingRight.get(p.id);
     if (whirl!=null) skillFrame(skills.whirlBack,whirl,x,y,6*r,.5,.5,0,1,flip);
@@ -1639,6 +1664,11 @@ function draw() {
       const size = Math.round(r * 2);
       const left = Math.round(x-r), top = Math.round(y-r);
       lighting.sprite(ctx, row, index, world.get(p.id),left,top,size,impact?.flash,flip);
+      const cell=(p.hair ?? 0)*6+index;
+      if(gathering.has(p.id))
+        skillFrame(skills.step,cell*53+gathering.get(p.id),left+size/2,top+size/2,size*3.75,.5,.5,0,1);
+      if(guarding.has(p.id))
+        skillFrame(skills.guarding,cell*360+guarding.get(p.id),left+size/2,top+size/2,size*2.25,.5,.5,0,1);
       const diamond = diamonds.get(p.id);
       if (diamond!=null) {
         const diamondIndex = ((p.hair ?? 0)*6+index)*72+diamond;
@@ -1648,6 +1678,7 @@ function draw() {
       ctx.beginPath(); ctx.arc(x,y,r,0,2*Math.PI); ctx.fillStyle = impact?.flash === 1 ? '#8de5ff' : impact?.flash ? '#fff' : color; ctx.fill();
     }
     ctx.restore();
+    if(eyes.has(p.id))skillFrame(skills.weight,eyes.get(p.id),x,y,6.75*r,.5,.5,0,1);
     const ring = qiGuards.get(p.id);
     if (ring!=null) skillFrame(skills.qiGuard,ring,x,y,5*r,.5,.5,0,1);
     if (whirl!=null) skillFrame(skills.whirlFront,whirl,x,y,6*r,.5,.5,0,1,flip);

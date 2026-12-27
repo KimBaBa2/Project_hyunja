@@ -557,7 +557,7 @@ test('S08 follows the moving caster, resolves once at tick five, then leaves the
   assert.equal(entering.x,603.2);
   assert.equal(p.shieldEnd,start+65);
   m.step();
-  assert.deepEqual(m.snapshot().cues,[]);
+  assert.deepEqual(m.snapshot().cues,[{kind:'S12',owner:p.id,start:start+5,guards:1}]);
 });
 
 test('charged rebound counts immune fighters for S12 and caps the shield at four',()=>{
@@ -572,7 +572,8 @@ test('charged rebound counts immune fighters for S12 and caps the shield at four
     assert.equal(m.snapshot().cues.length,1);
     m.step();
     assert.equal(p.shield,Math.min(count,4)*5);
-    assert.equal(m.snapshot().cues.length,1);
+    assert.deepEqual(m.snapshot().cues.map(c=>c.kind),count?['rebound','S12']:['rebound']);
+    if(count)assert.equal(m.snapshot().cues[1].guards,Math.min(count,4));
     assert.equal(p.recentFeedback.some(e=>e.kind==='counter'),false);
     assert.equal(targets[0].x,count?450:600);
     // A switch to S08 during the shared cooldown must not restart the wave.
@@ -606,6 +607,39 @@ test('elimination during windup leaves the full visual at the last point without
     m.step();
     assert.deepEqual(m.snapshot().cues,[]);
   }
+});
+
+test('S13 leaves a seal, then pushes once six ticks later using current targets',()=>{
+  const [m,p,inside,leaving,entering,immune]=setup('shaolin','tang','tang','tang','tang');
+  p.cards[4]='S13';
+  for(const q of m.players){q.root=100;q.y=450;}
+  inside.x=450;
+  leaving.x=425;entering.x=510;immune.x=420;immune.anchor=100;
+  m.choose(p,{type:'choose',mode:'evade',seq:1});m.step();
+  assert.deepEqual(m.snapshot().cues,[{kind:'S13',owner:p.id,start:21,until:44,x:400,y:450}]);
+  assert.deepEqual([inside.x,leaving.x],[450,425]);
+  p.x=365;leaving.x=465;entering.x=335.2;
+  assert.equal(m.choose(p,{type:'choose',mode:'attack',seq:2}),'cooldown');
+  advance(m,5);
+  assert.equal(inside.x,450);
+  m.step();
+  assert.deepEqual([inside.x,leaving.x,immune.x],[478.8,465,420]);
+  assert.ok(Math.abs(entering.x-306.4)<1e-6);
+  advance(m,17);
+  assert.equal(inside.x,478.8);
+  assert.deepEqual(m.snapshot().cues,[]);
+});
+
+test('eliminating the roaring monk before release cancels S13',()=>{
+  const [m,p,q,r]=setup('shaolin','tang','tang');
+  p.cards[4]='S13';
+  for(const who of m.players)who.root=100;
+  m.choose(p,{type:'choose',mode:'evade',seq:1});m.step();
+  r.extra.push([r,p,500]);
+  advance(m,7);
+  assert.equal(p.hp,0);
+  assert.equal(q.x,436);
+  assert.deepEqual(m.snapshot().cues,[]);
 });
 
 test('08 iron guard counts original damage once, environment cannot charge counters',()=>{
