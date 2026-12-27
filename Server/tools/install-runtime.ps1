@@ -120,7 +120,7 @@ New-ArenaDirectory $release -Exclusive
 $files = & $git --no-replace-objects -C $repo ls-tree -r $Commit -- Server/src Server/public Server/tools/login-server.ps1 Server/package.json Server/package-lock.json
 if ($LASTEXITCODE -ne 0 -or !$files) { throw 'Cannot find the reviewed server commit.' }
 foreach ($row in $files) {
-    if ($row -cnotmatch '^100(644|755) blob ([a-f0-9]{40})\t(Server/((public|src)/[A-Za-z0-9_-][A-Za-z0-9_.-]*|tools/login-server\.ps1|package(-lock)?\.json))$') {
+    if ($row -cnotmatch '^100(644|755) blob ([a-f0-9]{40})\t(Server/(public/previews/[HST](?:0[1-9]|1[0-5]|U[1-3])\.webp|(public|src)/[A-Za-z0-9_-][A-Za-z0-9_.-]*|tools/login-server\.ps1|package(-lock)?\.json))$') {
         throw 'Unexpected path or symlink in committed server tree.'
     }
     Copy-ArenaBlob $Matches[2] (Join-Path $release $Matches[3])
