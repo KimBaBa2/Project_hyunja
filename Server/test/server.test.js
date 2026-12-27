@@ -3,9 +3,38 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import http from 'node:http';
 import { WebSocket } from 'ws';
+import {cards} from '../src/cards.js';
 import {Match} from '../src/match.js';
 import { serve } from '../src/server.js';
 import { peer, ticket } from '../tools/peer.js';
+
+test('spectator can inspect only visible fighters without moving the camera', async t => {
+  const match = new Match({fullRoster:true});
+  match.step = () => {}; // Keep the visible set stable across requests.
+  const game = await start(t,{match});
+  const wall = peer(game.screen);
+  const {key} = await wall.ready;
+  const viewer = peer(game.url,await ticket(game.url));
+  await viewer.ready;
+  async function inspect(target,seq) {
+    const reply = viewer.until(m => m.type === 'inspection' && m.seq === seq);
+    viewer.ws.send(JSON.stringify({type:'inspect',target,seq}));
+    return (await reply).cards;
+  }
+  assert.equal(await inspect(1,1),null);
+  wall.ws.send(JSON.stringify({type:'fill',key}));
+  await wall.until(m=>m.bots===150);
+  await wall.start();
+  const state = await viewer.until(m=>m.phase==='battle' && m.watching);
+  const subject = match.players.find(p=>p.id===state.watching);
+  const selected = await inspect(subject.id,2);
+  assert.deepEqual(selected.map(c=>c.name),subject.cards.map(id=>cards.find(c=>c.id===id).name));
+  assert.equal(selected.length,6);
+  assert.equal(selected[0].effect,cards.find(c=>c.id===subject.cards[0]).effect);
+  const unseen = match.players.find(p=>!state.players.some(q=>q.id===p.id));
+  assert.equal(await inspect(unseen.id,3),null);
+  assert.equal(viewer.state.watching,state.watching);
+});
 
 async function start(t, options) {
   const game = await serve({port:0,screenPort:0,...options});

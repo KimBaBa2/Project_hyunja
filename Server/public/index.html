@@ -90,6 +90,14 @@
       <div class="row metrics"><span id="latency">확정 대기 중</span><span id="rate">목표 300 ms 이내</span></div>
     </section>
     <section class="records" hidden>
+      <section id="inspection" aria-labelledby="inspectName" hidden>
+        <div class="row">
+          <strong id="inspectName"></strong>
+          <button id="inspectClose" aria-label="증강 정보 닫기">×</button>
+        </div>
+        <div id="inspectCards"></div>
+        <div id="inspectEffect" role="status"></div>
+      </section>
       <div id="stats">
         <div class="row"><h2 id="personal"></h2><b id="rank"></b></div>
         <dl>

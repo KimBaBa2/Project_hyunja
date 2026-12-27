@@ -443,6 +443,18 @@ async function createArena({display, origin, openTunnel, portal, adminCode, stan
             send(ws,{type:'ultimateAck',status:ultimate(player,match.tick,match.players)});
             return;
           }
+          if (request?.type === 'inspect') {
+            const {target, seq} = request;
+            const allowed = !player?.hp && !match.result && Number.isSafeInteger(seq) &&
+              ws.inspectable?.some(p => p.id === target && p.hp);
+            const subject = allowed && match.players.find(p => p.id === target && p.hp);
+            const selected = subject ? subject.cards.map(id => {
+              const {name, effect, opening} = cards.find(card => card.id === id);
+              return {name, effect, opening};
+            }) : null;
+            send(ws, {type:'inspection', seq:Number.isSafeInteger(seq) ? seq : null, cards:selected});
+            return;
+          }
           if (request?.type === 'watch') {
             const accepted = match.watch(player || member, request);
             send(ws, {type:'watchAck', accepted});
@@ -473,6 +485,8 @@ async function createArena({display, origin, openTunnel, portal, adminCode, stan
       send(ws, {type:'names', names:Object.fromEntries(state.players.map(p => [p.id, p.nickname]))});
     }
     const player = ws.member.player;
+    // Only inspect fighters in this spectator's last delivered battle view.
+    ws.inspectable = state.phase === 'battle' && rest.watching && !player?.hp ? players : null;
     // Names are fixed after selection. Send only our three active names once per connection.
     if (!ws.skillsNamed && player?.cards.length === RULES.selectionRounds) {
       send(ws, {type:'skillNames', names:[0,2,4].map(i => cards.find(c => c.id === player.cards[i]).name)});

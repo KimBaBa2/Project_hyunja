@@ -446,6 +446,62 @@ if (wall) {
   });
 }
 
+// Keep inspection independent of the camera's watch request.
+let inspected = 0, inspectionSeq = 0;
+const inspectPoints = [];
+
+function closeInspection() {
+  if (!inspected) return;
+  inspected = 0;
+  $('inspection').hidden = true;
+}
+
+function showInspection(message) {
+  if (!inspected || message.seq !== inspectionSeq) return;
+  const {cards} = message;
+  if (!cards?.length) {
+    label('inspectEffect', cards ? '선택한 증강이 없습니다.' : '이 현자를 더 이상 조회할 수 없습니다.');
+    return;
+  }
+  label('inspectEffect','증강을 누르면 효과가 표시됩니다.');
+  const list = $('inspectCards');
+  for (const card of cards) {
+    const button = document.createElement('button');
+    button.textContent = card.name;
+    button.setAttribute('aria-pressed','false');
+    button.onclick = () => {
+      for (const item of list.children) item.setAttribute('aria-pressed',String(item === button));
+      label('inspectEffect',card.opening ? '전환 · '+card.opening+'\n지속 · '+card.effect : card.effect);
+    };
+    list.append(button);
+  }
+}
+
+if (!wall) {
+  $('inspectClose').onclick = closeInspection;
+  // Resolve the fighter at first contact, before movement during a tap.
+  canvas.addEventListener('pointerdown', event => {
+    if (!event.isPrimary || event.button !== 0) return;
+    if (!canvas.classList.contains('inspectable') || ws.readyState !== WebSocket.OPEN) return;
+    let nearest, distance = 24;
+    for (const point of inspectPoints) {
+      const d = Math.hypot(event.offsetX-point.x,event.offsetY-point.y);
+      if (d <= distance) {
+        distance = d;
+        nearest = point.player;
+      }
+    }
+    if (!nearest) return closeInspection();
+    inspected = nearest.id;
+    label('inspectName',nearest.nickname+' #'+inspected+' · 증강');
+    $('inspectCards').replaceChildren();
+    label('inspectEffect','증강 불러오는 중…');
+    $('inspection').hidden = false;
+    $('inspection').scrollTop = 0;
+    ws.send(JSON.stringify({type:'inspect',target:inspected,seq:++inspectionSeq}));
+  });
+}
+
 // Gameplay stays on the server. Only the sprite pose and the local camera pause here.
 const flashMs = 32, reboundMs = 120, impactMs = 220, shakeMs = 100;
 const impacts = new Map();
@@ -567,6 +623,9 @@ function updateSkillTitle(state, now) {
 }
 
 function resetEffects() {
+  closeInspection();
+  inspectPoints.length = 0;
+  canvas.classList.remove('inspectable');
   clearSkillTitle();
   feedback.reset();
   inkSlashes.clear();
@@ -1532,6 +1591,8 @@ function draw() {
     ctx.fillStyle = '#0b152733';
     ctx.fillRect(ox, y, width, height);
   }
+  inspectPoints.length = 0;
+  const transform = canvas.classList.contains('inspectable') ? ctx.getTransform() : null;
   const positions = new Map([...world].map(([id, p]) => [id, {x:ox + p.x*scale, y:oy + p.y*scale}]));
   // In a close fight the two extra lines below each fighter cover other zones.
   const crowded = (wall ? hideDetails : living.length>6) || (frame.hazards.length>0 &&
@@ -1648,6 +1709,18 @@ function draw() {
     if (markers && !mark) continue;
     const {x,y} = mark || positions.get(p.id);
     if (!wall && (x < -r || x > w+r || y < top-r || y > h-46+r)) continue;
+    if (transform && p.hp && x >= 0 && x <= w && y >= top && y <= h-46) {
+      inspectPoints.push({player:p,x:x+transform.e/transform.a,y:y+transform.f/transform.d});
+      if (inspected === p.id) {
+        ctx.save();
+        ctx.strokeStyle = '#ffd380';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(x,y,r+5,0,Math.PI*2);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
     const color = p.hp ? colors[p.mode] : '#8898ad';
     if(anchors.has(p.id))skillFrame(skills.weight,anchors.get(p.id),x,y,6.75*r,.5,.5,0,1);
     const whirl = whirls.get(p.id);
@@ -2023,7 +2096,7 @@ function showRecord(state) {
   }
   list.disabled = !state.targets.length;
   if (list.value !== String(state.watching)) list.value = String(state.watching);
-  label('watchHint', state.watching ? '관전 중 · 다른 생존자로 전환할 수 있습니다' :
+  label('watchHint', state.watching ? '현자를 눌러 증강 확인 · 아래에서 관전 대상 변경' :
     '전투 시작 시 자동 관전 · 미리 선택할 수도 있습니다');
 }
 
@@ -2118,6 +2191,9 @@ function update(state) {
       if (c.kind === 'HU1') inkSlashes.set(c.owner+':'+c.start,c);
   }
   frame = state;
+  const inspectable = !wall && state.phase === 'battle' && !!state.watching && !state.result;
+  canvas.classList.toggle('inspectable',inspectable);
+  if (inspected && (!inspectable || !state.targets.includes(inspected))) closeInspection();
   const lobby = state.phase === 'waiting' || state.phase === 'countdown';
   if (credits.open && state.phase !== 'waiting') credits.close();
   const zoning = state.phase === 'zone';
@@ -2302,6 +2378,8 @@ function connect() {
       if (msg.type === 'cardAck') choosing = false;
       if (msg.status === 'applied') sound?.play(msg.type === 'cardAck' ? 'card' : 'confirm');
       else if (msg.status !== 'duplicate') sound?.play('error');
+    } else if (msg.type === 'inspection') {
+      showInspection(msg);
     } else if (msg.type === 'watchAck') {
       if (msg.accepted) sound?.reset();
       sound?.play(msg.accepted ? 'watch' : 'error');
