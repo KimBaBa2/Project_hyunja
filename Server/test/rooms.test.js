@@ -120,6 +120,50 @@ test('independent hosts, QR, entry, wall, reconnect, commands and room shutdown'
   assert.equal((await fetch(y.roomUrl)).status,404);
 });
 
+test('only one display can announce each hosted win, including after roster rotation',async t=>{
+  const {manager,game}=await fixture(t);
+  const host=manager();
+  const original=Match.prototype.snapshot;
+  let match;
+  t.mock.method(Match.prototype,'snapshot',function(){
+    if (this.required===7) match=this;
+    return original.call(this);
+  });
+  const room=await host('open',(await host()).round,{required:7});
+  const screens=[peer(game.screen+'/'+room.roomNumber),peer(game.screen+'/'+room.roomNumber)];
+  await Promise.all(screens.map(s=>s.ready));
+  const grants=[];
+  for (const s of screens) s.ws.on('message',data=>{
+    const msg=JSON.parse(data);
+    if (msg.type==='playVoice') grants.push(msg.round);
+  });
+  const claim=(s,round)=>s.ws.send(JSON.stringify({type:'claimVoice',round}));
+  const rounds=[];
+  for (let i=0;i<2;i++) {
+    const finals=screens.map(s=>s.until(m=>m.result));
+    match.result={winner:1,nickname:'별빛',reason:'health',finalists:[]};
+    const [one,two]=await Promise.all(finals);
+    assert.ok(one.voiceRound && one.voiceRound===two.voiceRound);
+    assert.ok(!rounds.includes(one.voiceRound));
+    rounds.push(one.voiceRound);
+    for (const s of screens) {
+      claim(s,one.voiceRound-1);
+      claim(s,one.voiceRound);
+      claim(s,one.voiceRound);
+    }
+    // WebSocket pong arrives after the server has handled the preceding claims.
+    await Promise.all(screens.map(s=>{
+      const pong=once(s.ws,'pong');
+      s.ws.ping();
+      return pong;
+    }));
+    assert.deepEqual(grants,rounds);
+    const waiting=screens.map(s=>s.until(m=>m.phase==='waiting'));
+    await host('next',(await host()).round,{required:7});
+    await Promise.all(waiting);
+  }
+});
+
 test('results and admission coexist until each viewer returns, without losing the new roster',async t=>{
   const {manager,game}=await fixture(t);
   const a=manager(),b=manager();

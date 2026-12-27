@@ -152,7 +152,7 @@ function setupSound() {
 
   const voice = wall ? globalThis.createVictoryVoice?.() : null;
   let enabled = wall, waitingForGesture = wall, generation = 0;
-  let disconnected = false;
+  let disconnected = false, pendingVoice;
   function showSetting(on) {
     enabled = on;
     toggle.setAttribute('aria-pressed', String(on));
@@ -160,6 +160,7 @@ function setupSound() {
     label('soundToggle', on ? '효과음 켬' : '효과음 끔');
   }
   function mute() {
+    pendingVoice = undefined;
     generation++;
     showSetting(false);
     voice?.cancel();
@@ -167,7 +168,12 @@ function setupSound() {
   }
   function play(key, victoryFrame) {
     if (!enabled || waitingForGesture || (!wall && document.hidden)) return;
-    const onComplete = voice && key === 'victory' ? () => voice.speak(victoryFrame) : undefined;
+    const onComplete = voice && key === 'victory' ? () => {
+      const round = victoryFrame.voiceRound;
+      if (!round || !enabled || !voice.available() || ws.readyState !== WebSocket.OPEN) return;
+      pendingVoice = victoryFrame;
+      ws.send(JSON.stringify({type:'claimVoice', round}));
+    } : undefined;
     try { audio.play(key, onComplete); } catch { mute(); }
   }
   async function unlock(feedback) {
@@ -179,7 +185,14 @@ function setupSound() {
     if (!ready) mute();
     else if (feedback) play('confirm');
   }
+  function playVoice(round) {
+    if (!enabled || !pendingVoice || pendingVoice.voiceRound !== round) return;
+    const winner = pendingVoice;
+    pendingVoice = undefined;
+    voice.speak(winner);
+  }
   function reset() {
+    pendingVoice = undefined;
     voice?.cancel();
     try { audio.reset(); events?.reset(); } catch { mute(); }
   }
@@ -227,7 +240,7 @@ function setupSound() {
     if (disconnected) play('confirm');
     disconnected = false;
   }
-  return {play, reset, update, disconnect, welcome};
+  return {play, playVoice, reset, update, disconnect, welcome};
 }
 
 const sound = setupSound();
@@ -2486,6 +2499,7 @@ function connect() {
       return;
     }
     const msg = JSON.parse(event.data);
+    if (wall && msg.type === 'playVoice') return sound?.playVoice(msg.round);
     if (msg.type === 'reactions' && wall && frame?.phase === 'battle') {
       showReactions(msg.counts);
       return;
