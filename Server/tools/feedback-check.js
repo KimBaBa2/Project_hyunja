@@ -11,6 +11,8 @@ function replay(loadout,ticks,mode='attack'){
     augment:{H:'hwasan',S:'shaolin',T:'tang'}[loadout[0]]});
   const q=Object.assign(m.join({nickname:'상대'}),{x:536,y:450,ready:999,
     cards:'S02 S06 S07 S11 S13 SU1'.split(' '),augment:'shaolin'});
+  const pauseFlurry=mode==='guard'&&p.cards[5]==='SU1';
+  if(pauseFlurry)p.mode='attack';
   const {encodeFrame,decodeFrame}=globalThis.battleFrame;
   return ticks.map(t=>{
     while(m.tick<t){
@@ -18,7 +20,10 @@ function replay(loadout,ticks,mode='attack'){
         p.stored=3;
         m.choose(p,{type:'choose',seq:1,mode:'attack'});
       }
-      if(m.tick===1&&mode==='guard'&&p.augment==='shaolin')ultimate(p,m.tick,[p,q]);
+      if(m.tick===1&&pauseFlurry){
+        assert.equal(ultimate(p,m.tick,[p,q]),'applied');
+        m.choose(p,{type:'choose',seq:1,mode:'guard'});
+      }
       m.step();
     }
     const s=nearby(m.snapshot(),p);

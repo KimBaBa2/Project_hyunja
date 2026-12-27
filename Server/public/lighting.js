@@ -12,7 +12,7 @@ const tau = Math.PI * 2;
 const litVariants = 1 + daylight.colours.length * directions * levels;
 // Compact phone snapshots carry a cue's start but omit its end. Use the
 // server's durations in ticks, and always respect an earlier removal.
-const cueTicks = {HU1:8,HU2:24,HU3:12,SU1:60,SU2:120,SU3:60,TU1:24,TU2:60,TU3:12};
+const cueTicks = {HU1:8,HU2:24,HU3:12,SU1:60,SU2:80,SU3:60,TU1:24,TU2:60,TU3:12};
 const cueEnd = cue => cue.until ?? cue.start + cueTicks[cue.kind];
 
 function surface(width, height) {

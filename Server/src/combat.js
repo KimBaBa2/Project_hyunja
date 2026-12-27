@@ -70,11 +70,13 @@ export function planMove(p,alive,rules) {
   let speed=rules.speed;
   if(p.augment==='tang'&&p.cards?.length){
     const count=p.cards?.includes('T11')?[...p.poison.keys()].filter(q=>distance2(p,q)<=(4.8*unit)**2).length:0;
-    speed*=1+Math.min(.4,.06*Math.min(4,count)+(p.cards?.includes('T03')&&p.poison.has(target)?.2:0));
+    const nearby=Math.min(4,count);
+    const pursuit=p.cards.includes('T03')&&p.poison.has(target) ? .2 : 0;
+    speed*=1+(p.mode==='evade' ? .03*nearby : Math.min(.4,.06*nearby+pursuit));
   }
   let forward = Math.min(speed,distance), sideways = 0;
   if (p.mode==='evade') {
-    forward = -rules.speed*1.16;
+    forward = -speed*1.16;
   } else if (p.augment===sword.id && distance<=fx.reach(p)*unit) {
     // Reserve sideways movement even when first entering reach or sharing a spawn point.
     const maxRadial = rules.speed * 0.8;

@@ -30,9 +30,7 @@ test('three blades keep their own cadence while charge and echo share a contact'
     events.push(...p.recentFeedback);
   }
   const rows=events.filter(e=>e.target===q.id);
-  assert.deepEqual(rows.filter(e=>e.kind==='hit').map(e=>e.tick),[7,9,11]);
-  assert.deepEqual(rows.filter(e=>e.kind==='H10').map(e=>e.tick),[7,9,11]);
-  assert.deepEqual(rows.filter(e=>e.kind==='H09').map(e=>e.tick),[7,7,7]);
+  assert.deepEqual(rows.map(e=>[e.tick,e.kind,e.value]),[[7,'H10',21],[9,'hit',6],[11,'hit',6]]);
   assert.equal(rows.reduce((n,e)=>n+e.value,0),q.maxHp-q.hp);
   assert.ok(nearby(m.snapshot(),p).feedback.every(e=>e.tick===11));
   m.step();
@@ -40,13 +38,16 @@ test('three blades keep their own cadence while charge and echo share a contact'
 });
 
 test('a delayed fist confirms a second hit only if the target stayed in the strip',()=>{
-  for(const [distance,expected] of [[36,[12]],[96,[]]]){
-    const {m,p}=duel('S02 S05 S07 S11 S13 SU1',distance);
+  for(const [distance,leaves] of [[36,false],[96,false],[96,true]]){
+    const {m,p,q}=duel('S02 S05 S07 S11 S13 SU1',distance);
     advance(m,5);
-    assert.deepEqual(p.recentFeedback.map(e=>e.kind),['hit','S02']);
-    assert.equal(p.recentFeedback[0].value,27);
+    assert.deepEqual(p.recentFeedback.map(e=>[e.kind,e.value]),[['hit',27]]);
+    assert.equal(q.knockUntil,undefined);
+    if(leaves)q.y+=100;
     advance(m,8);
-    assert.deepEqual(p.recentFeedback.filter(e=>e.kind==='S05').map(e=>e.value),expected);
+    assert.deepEqual(p.recentFeedback.filter(e=>e.kind==='S05').map(e=>e.value),leaves?[]:[12]);
+    assert.equal(q.knockUntil,leaves?undefined:20);
+    if(!leaves)assert.equal(p.recentFeedback.filter(e=>e.kind==='S02').length,1);
   }
 });
 
@@ -137,7 +138,7 @@ test('wall collision and retaliatory poison preserve separate origins in one tic
   assert.equal(q.hp,q.maxHp);
   m.step();
   assert.deepEqual(m.snapshot().feedback.filter(e=>e.target!==e.owner).map(e=>[e.owner,e.kind,e.value]),
-    [[1,'S11',20],[2,'T08',0],[2,'poison',21]]);
+    [[1,'S11',20],[2,'T08',0],[2,'poison',32]]);
 });
 
 test('a lethal rain burst keeps the last position and reports the actual HP loss',()=>{
@@ -178,17 +179,17 @@ test('kill rewards report only the actual health restored in the lethal tick',()
   assert.deepEqual(p.recentFeedback.filter(e=>e.kind==='heal').map(e=>[e.tick,e.value]),[[14,17]]);
 });
 
-test('a T05 detonation shows the full crest for six ticks before returning to one',()=>{
+test('a T05 detonation shows the full crest for six ticks before returning to two',()=>{
   const {m,p,q}=duel('T02 T05 T07 T12 T13 TU1');
   p.poison.set(q,{count:4,until:30});
   const stage=()=>nearby(m.snapshot(),q).players.find(v=>v.id===q.id).poisonStage;
   advance(m,1);
-  assert.equal(p.poison.get(q).count,1);
+  assert.equal(p.poison.get(q).count,2);
   assert.equal(stage(),5);
   advance(m,6);
   assert.equal(stage(),5);
   advance(m,7);
-  assert.equal(stage(),1);
+  assert.equal(stage(),2);
 });
 
 test('T04 wins ties in either order, keeps its burst clock and releases the crest on expiry',()=>{

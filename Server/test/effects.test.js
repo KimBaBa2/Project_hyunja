@@ -58,6 +58,26 @@ test('only a connected opening S05 punch schedules a second pose',()=>{
   }
 });
 
+test('S05 delays the opening push until the second hit but keeps the S03 pull immediate',()=>{
+  for(const [card,offset,first,second] of [['S01',96,96,132],['S03',120,84,84]]){
+    const [m,p,q]=setup('shaolin','shaolin');
+    const origin=p.x;
+    p.cards[0]=card;p.cards[1]='S05';
+    p.root=q.root=100;
+    q.x=origin+offset;
+    Object.assign(p,{first:true,punch:{x:1,y:0,due:m.tick+1}});
+    m.step();
+    assert.equal(q.hp,q.maxHp-27);
+    assert.equal(q.x,origin+first);
+    advance(m,2);
+    assert.equal(q.x,origin+first);
+    assert.equal(q.hp,q.maxHp-27);
+    m.step();
+    assert.equal(q.hp,q.maxHp-39);
+    assert.equal(q.x,origin+second);
+  }
+});
+
 test('S03 marks a single punch only after actual displacement, including later punches',()=>{
   for(const [first,range,anchor,expected] of [
     [true,151,0,150],[false,108,0,110],[false,90,0,90],[true,80,0,0],
@@ -194,7 +214,7 @@ test('H09 marks only the consuming blade, even with H02 and H04',()=>{
     q.x-=500;
     fx.slash(p,m.players,hits,q);
     assert.equal(m.snapshot().players[0].force,undefined);
-    assert.deepEqual(hits.map(h=>h[2]),[13,...Array(n).fill(4)]);
+    assert.deepEqual(hits.map(h=>h[2]),[13+4*n]);
     for(let i=0;i<4;i++){m.tick++;fx.prepare(m,m.players,hits);}
     assert.deepEqual(p.blades.map(b=>[b.tick,b.force]),[[20,n],[22,undefined],[24,undefined]]);
     assert.ok(p.blades[0].strong);
@@ -413,6 +433,39 @@ test('H03 deals 5 contact damage while the sword is on cooldown',()=>{
   assert.equal(m.snapshot().players[0].cut,undefined);
 });
 
+test('H13 returns to a moving pursuer after the regular stance cooldown',()=>{
+  const [m,p,q]=setup('hwasan','shaolin');
+  p.cards[4]='H13';
+  assert.equal(m.choose(p,{type:'choose',mode:'evade',seq:1}),'applied');
+  advance(m,20);
+  assert.ok(p.x!==400&&q.x!==436);
+  assert.equal(m.choose(p,{type:'choose',mode:'attack',seq:2}),'applied');
+  m.step();
+  assert.ok(p.recentFeedback.some(e=>e.kind==='H13'&&e.target===q.id));
+  assert.equal(q.maxHp-q.hp,6);
+});
+
+test('H13 permits a return after the stance cooldown through age 31 but expires at 32 ticks',()=>{
+  for(const age of [20,31,32]){
+    const [m,p,q]=setup('hwasan','shaolin');
+    p.cards[4]='H13';
+    p.root=q.root=100; // Keep the original target in range while the real stance timer runs.
+    assert.equal(m.choose(p,{type:'choose',mode:'evade',seq:1}),'applied');
+    m.step();
+    const start=m.tick;
+    assert.equal(p.backUntil,start+32);
+    advance(m,18);
+    const attack={type:'choose',mode:'attack',seq:2};
+    assert.equal(m.choose(p,attack),'cooldown');
+    advance(m,age-19);
+    assert.equal(m.choose(p,attack),'applied');
+    m.step();
+    assert.equal(m.tick,start+age);
+    assert.equal(q.maxHp-q.hp,age<32?6:0);
+    assert.deepEqual(p.recentFeedback.map(e=>e.kind),age<32?['H13']:[]);
+  }
+});
+
 test('H13 cuts only on return, H01 faces through the target even if a normal slash follows',()=>{
   const [m,p,q]=setup('hwasan','shaolin');
   p.cards[4]='H13';
@@ -433,7 +486,7 @@ test('H13 cuts only on return, H01 faces through the target even if a normal sla
 });
 
 test('ultimates animate at HU1 breakthrough, each valid HU2 cut and HU3 landing',()=>{
-  for(const [id,delay,ticks] of [['HU1',8,8],['HU2',4,4],['HU3',12,8]]){
+  for(const [id,delay,ticks] of [['HU1',8,8],['HU2',0,4],['HU3',12,8]]){
     const [m,p,q]=setup('hwasan','shaolin');
     p.cards[5]=id;
     p.root=q.root=100;
@@ -452,7 +505,7 @@ test('ultimates animate at HU1 breakthrough, each valid HU2 cut and HU3 landing'
   }
 });
 
-test('02 three attacks, three repeats and three charges stop at nine',()=>{
+test('H02 consumes H09 and H10 on the first of exactly three blades',()=>{
   const [m,p,q]=setup('hwasan','shaolin');
   Object.assign(p,{stored:3,charged:60,echo:60,first:true});
   const hits=[];
@@ -461,8 +514,21 @@ test('02 three attacks, three repeats and three charges stop at nine',()=>{
     m.tick++;fx.prepare(m,m.players,hits);
     assert.deepEqual(m.snapshot().players[0].cut,{tick:m.tick-(m.tick%2),ticks:2,right:true});
   }
-  assert.equal(hits.length,9);assert.equal(p.speedStacks,3);
+  assert.deepEqual(hits.map(h=>h[2]),[21,6,6]);
+  assert.equal(p.speedStacks,3);
   assert.deepEqual(m.snapshot().swings.map(s=>[s.tick,!!s.strong]),[[20,false],[22,false],[24,false]]);
+});
+
+test('H02 with H09 and H10 gains one kill bonus per blade, including the first',()=>{
+  for(const [kills,total] of [[0,33],[5,48]]){
+    const [m,p,q]=setup('hwasan','shaolin');
+    p.cards[1]='H05'; // No strong blade.
+    Object.assign(p,{kills,ready:0,first:true,stored:3,charged:60,echo:60});
+    advance(m,5);
+    assert.deepEqual(m.hits.map(h=>[h.tick,h.damage]),[[21,21+kills],[23,6+kills],[25,6+kills]]);
+    assert.equal(q.maxHp-q.hp,total);
+    assert.equal(p.dealt,total);
+  }
 });
 
 test('only H04 marks a blade strong, even when charge damage is also present',()=>{
@@ -472,7 +538,7 @@ test('only H04 marks a blade strong, even when charge damage is also present',()
     Object.assign(p,{count:4,stored:1,charged:60});
     const hits=[];
     fx.slash(p,m.players,hits,q);
-    assert.deepEqual(hits.map(h=>h[2]),[withH04?13:6,4]);
+    assert.deepEqual(hits.map(h=>h[2]),[withH04?17:10]);
     assert.deepEqual(m.snapshot().swings.map(s=>!!s.strong),[withH04]);
   }
 });
@@ -682,9 +748,29 @@ test('08 iron guard counts original damage once, environment cannot charge count
     assert.equal(p.counter,30);
   }
 });
+test('S10 carries partial losses between guarded hits and heals over three seconds',()=>{
+  const [m,p,q]=setup('shaolin','hwasan');
+  p.cards[3]='S10';
+  p.mode='guard';
+  q.extra.push([q,p,5]);
+  m.step();
+  assert.equal(p.hp,p.maxHp-3);
+  q.extra.push([q,p,15]);
+  m.step();
+  assert.equal(p.hp,p.maxHp-12);
+  for(let restored=1;restored<=3;restored++){
+    advance(m,19);
+    assert.equal(p.hp,p.maxHp-12+restored-1);
+    m.step();
+    assert.equal(p.hp,p.maxHp-12+restored);
+    assert.deepEqual(p.recentFeedback.map(e=>[e.kind,e.value]),[['S10',1]]);
+  }
+});
+
 test('normal poison detonates only on the fifth stack for 36 damage',()=>{
   const [m,p,q]=setup('tang','shaolin');
   p.cards[0]='T02';
+  p.cards[1]=null; // Isolate base poison from the three detonation modifiers.
   q.x=412;
   const hits=[];
   for(let i=1;i<=4;i++){
@@ -712,7 +798,7 @@ test('09 poison belongs to its attacker and expires separately',()=>{
   }
   p.now++;fx.spray(p,m.players,hits);
   assert.equal(hits.length,1);assert.equal(q.poison.get(v).count,1);
-  assert.equal(hits[0][2],26);assert.equal(p.poison.get(v).count,1);
+  assert.equal(hits[0][2],40);assert.equal(p.poison.get(v).count,2);
 });
 test('T07 sprays immediately and returns to the guard interval after 12 ticks',()=>{
   const [m,p]=setup('tang','shaolin');
@@ -741,7 +827,9 @@ test('10 five poison explosions cap healing at nine and transfer once',()=>{
   const [m,p,...rest]=setup('tang',...Array(5).fill('shaolin'));
   for(const q of rest){q.x=415;p.poison.set(q,{count:4,until:99});}
   const hits=[];fx.spray(p,m.players,hits);
-  assert.equal(hits.length,5);assert.equal(p.recover,9);
+  assert.deepEqual(hits.map(h=>h[2]),[54,54,54,54,54]);
+  assert.equal(p.feedback.filter(e=>e.kind==='T06').length,2);
+  assert.equal(p.recover,9);
 });
 test('11 execution threshold and simulated zone bypass',()=>{
   const [m,p,a,b]=setup('tang','shaolin','hwasan');
@@ -757,7 +845,6 @@ test('SU1 always ends with one visual at tick 60, even without a target, in guar
   for(const mode of ['no-target','guard','last-punch','multi-hit','eliminated']){
     const [m,p,a,b]=setup('shaolin','hwasan','shaolin');
     p.cards[5]='SU1';
-    p.mode='guard';
     if(mode==='no-target')a.hidden=b.hidden=1000;
     assert.equal(fx.ultimate(p,m.tick,m.players),'applied');
     const hits=[];
@@ -765,6 +852,7 @@ test('SU1 always ends with one visual at tick 60, even without a target, in guar
     step();
     const start=m.tick;
     assert.equal(p.fury,start+60);
+    if(mode==='guard')assert.equal(m.choose(p,{type:'choose',mode:'guard',seq:1}),'applied');
     if(mode==='eliminated')p.hp=0;
     for(let i=0;i<59;i++)step();
     if(mode==='last-punch'){

@@ -12,6 +12,7 @@ export function showPoisonBurst(target,tick,enhanced=false){
 export const punchDamage=27;
 const unit=36;
 const stealthTicks=20, stealthCooldown=200;
+const healingTicks=80;
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y)/unit;
 const has=(p,id)=>p.cards?.includes(id);
 const near=(list,p,r,center=p)=>list.filter(q=>q!==p && q.hp && dist(q,center)<=r+1e-8);
@@ -55,11 +56,11 @@ export function transition(p,mode,t){
   if(!p.cards.length || p.returning || p.stunUntil>t)return;
   p.now=t;
   const id=p.cards[mode==='attack'?0:mode==='guard'?2:4];
-  if(mode!=='attack')p.first=false;
+  if(mode!=='attack'){p.first=false;p.markPending=false;}
   if(mode!=='guard'){p.charge=0;p.iron=0;p.parry=0;p.anchor=0;p.retort=0;p.veil=0;p.fast=0;}
   if(mode!=='evade')p.gold=0;
   if(mode==='attack'&&p.hidden>t)p.hidden=t+1;
-  if(mode!=='guard' && !(mode==='evade'&&has(p,'S15')))p.counter=0;
+  if(mode!=='guard' && !(mode==='evade'&&has(p,'S15'))){p.counter=0;p.holdCounterUntil=0;}
   if(mode!=='evade' && p[mode+'Ready']>t)return;
   if(id==='S08'&&p.counterReady>t)return;
   if(mode!=='evade')p[mode+'Ready']=t+(mode==='guard'&&has(p,'H11')?120:160);
@@ -69,6 +70,7 @@ export function transition(p,mode,t){
 export function ultimate(p,t,alive){
   const id=p.cards[5];
   if(!id||!t||!p.hp||p.used||p.returning||t<p.stunUntil)return 'invalid';
+  if(id==='SU1'&&p.mode!=='attack')return 'invalid';
   const q=nearest(alive.filter(v=>v.hp&&v!==p&&!hidden(v)),p);
   if(!q&&!['SU1','SU2','TU1','TU2','TU3'].includes(id))return 'invalid';
   const a=q?direction(p,q):0;
@@ -85,7 +87,7 @@ const reboundDelay=5;
 export const reboundLifetime=13;
 function counter(p){
   if(p.now<p.counterReady)return;
-  p.counter=0;p.counterReady=p.now+40;
+  p.counter=0;p.holdCounterUntil=0;p.counterReady=p.now+40;
   p.rebound={start:p.now};
 }
 
@@ -125,7 +127,7 @@ export function releaseCounter(p,list,hits,cues){
   }
   if(moved)note(p,'counter',p,moved);
 }
-function poison(p,q,n,list,hits,chain){
+function poison(p,q,n,hits){
   if(immune(q)){note(q,'T14');return;}
   const count=(p.poison.get(q)?.count||0)+n;
   const enhanced=has(p,'T04');
@@ -133,17 +135,15 @@ function poison(p,q,n,list,hits,chain){
   if(count<poisonThreshold){p.poison.set(q,{count,until});note(p,'stack',q,count);return;}
   showPoisonBurst(q,p.now,enhanced);
   const residual=has(p,'T05');
-  if(residual)p.poison.set(q,{count:1,until});else p.poison.delete(q);
-  contact(hits,p,q,residual?26:enhanced?72:36,residual?'T05':enhanced?'T04':'poison','poison');
-  if(residual)note(p,'stack',q,1);
+  if(residual)p.poison.set(q,{count:2,until});else p.poison.delete(q);
+  const amount=residual?40:enhanced?72:has(p,'T06')?54:36;
+  contact(hits,p,q,amount,residual?'T05':enhanced?'T04':'poison','poison');
+  if(residual)note(p,'stack',q,2);
   if(has(p,'T12')){
     p.heals=p.heals.filter(t=>p.now-t<20);
     if(p.heals.length<3){p.heals.push(p.now);p.recover+=3;}
   }
-  if(chain && has(p,'T06')&&!chain.used){
-    const next=nearest(near(list,p,1.5,q).filter(v=>v!==q),q);
-    if(next){chain.used=true;if(!immune(next))note(p,'T06',next,0,q);poison(p,next,1,list,hits,null);}
-  }
+  return true;
 }
 export function spray(p,list,hits,instant=false,radius=instant?2.4:range(p)){
   if(p.sprayed===p.now)return;
@@ -151,8 +151,18 @@ export function spray(p,list,hits,instant=false,radius=instant?2.4:range(p)){
   if(!targets.length&&!instant)return;
   const first=!instant&&p.first;
   const extra=first&&has(p,'T01')&&nearest(targets,p);
-  const chain={};
-  for(const q of targets)poison(p,q,q===extra?2:1,list,hits,chain);
+  // Resolve the original spray first so simultaneous detonations cannot consume a transfer.
+  let transfer;
+  for(const q of targets){
+    if(!poison(p,q,q===extra?2:1,hits)||transfer||!has(p,'T06'))continue;
+    const recipients=near(list,p,1.5,q).filter(v=>v!==q&&!immune(v))
+      .sort((a,b)=>dist(q,a)-dist(q,b)||a.id-b.id).slice(0,2);
+    if(recipients.length)transfer={origin:q,recipients};
+  }
+  if(transfer)for(const v of transfer.recipients){
+    note(p,'T06',v,0,transfer.origin);
+    poison(p,v,2,hits);
+  }
   p.actionMask |= 1;
   p.sprayRadius=radius*unit;p.sprayed=p.now;p.sprayUntil=p.now+4;
   if(!instant){p.first=false;p.wide=targets.length>=2;}
@@ -181,7 +191,7 @@ function cast(p,c,list,hits,game){
   const {id,a,q}=c;
   p.skillCasts?.push(3);
   const t=p.now;
-  const duration={HU1:8,HU2:24,HU3:12,SU1:60,SU2:120,SU3:60,TU1:24,TU2:60,TU3:12}[id];
+  const duration={HU1:8,HU2:24,HU3:12,SU1:60,SU2:healingTicks,SU3:60,TU1:24,TU2:60,TU3:12}[id];
   const cue={kind:id,x:c.x,y:c.y,owner:p.id,start:t,until:t+duration};
   if(id==='HU3')cue.cuts=[];
   else Object.assign(cue,{angle:a*180/Math.PI,target:q?.id??0});
@@ -198,7 +208,7 @@ function cast(p,c,list,hits,game){
       });break;
     case 'HU2': {
       let stopped=false;
-      for(let i=1;i<=6;i++)after(p,i*4,(_,rows)=>{
+      for(let i=0;i<6;i++)after(p,i*4,(_,rows)=>{
         if(!q.hp||hidden(q)||dist(p,q)>reach(p)){
           stopped=true;
           game.cues=game.cues.filter(v=>v.owner!==p.id||v.kind!=='HU2');
@@ -211,7 +221,8 @@ function cast(p,c,list,hits,game){
       break;
     }
     case 'HU3': {
-      const victims=near(list,p,3).slice(0,4);
+      const victims=near(list,p,3).sort((a,b)=>
+        Number(b===q)-Number(a===q)||dist(p,a)-dist(p,b)||a.id-b.id).slice(0,4);
       p.invulnerable=t+12;
       victims.forEach((v,i)=>after(p,1+3*i,(_,rows)=>{
         if(!v.hp)return;
@@ -228,7 +239,10 @@ function cast(p,c,list,hits,game){
       break;
     }
     case 'SU1':p.fury=t+60;p.furyHits=new Set();p.ready=Math.min(p.ready,t+8);break;
-    case 'SU2':p.regen=t+120;break;
+    case 'SU2':
+      heal(p,8,'SU2');
+      p.regen=t+duration;p.regenTicks=0;
+      break;
     case 'SU3':move(p,q.x,q.y);note(p,'SU3');game.walls.push({x:p.x,y:p.y,until:t+60,owner:p.id});break;
     case 'TU1':p.pull=p.root=t+24;break;
     case 'TU2':p.mist=t+60;break;
@@ -282,7 +296,7 @@ function skill(p,id,list,hits,game){
       break;
     case 'H08':p.turn*=-1;if(q)p.flank={q,until:t+8,goal:end(q,(q.facing??(a+Math.PI))+Math.PI,1.8)};break;
     case 'H09':p.charge=t+40;p.charged=t+80;p.stored=0;break;
-    case 'H13':shift(p,a+p.turn*Math.PI/2,1.4);p.back=q;p.backUntil=t+20;break;
+    case 'H13':shift(p,a+p.turn*Math.PI/2,1.4);p.back=q;p.backUntil=t+32;break;
     case 'H14':
       // Replace the previous cast without scheduling any follow-up damage.
       p.whirlStart=t;
@@ -297,7 +311,7 @@ function skill(p,id,list,hits,game){
     case 'S07':p.iron=t+20;p.ironHit=null;break;
     case 'S08':counter(p);break;
     case 'S09':
-      p.anchor=t+40;
+      p.anchor=t+40;p.tauntBonus=true;
       for(const v of near(list,p,2.5).sort((x,y)=>dist(x,p)-dist(y,p)).slice(0,3)){
         v.taunt=p;v.tauntEnd=t+24;
       }
@@ -341,11 +355,19 @@ export function prepare(game,list,hits){
     if(!p.cards.length)continue;
     if(p.returning){p.pendingSkills.length=0;continue;}
     if(p.cast){cast(p,p.cast,list,hits,game);p.cast=null;}
+    // Resolve the larger stealth exit first when multiple instant sprays coincide.
+    if(has(p,'T15')&&p.hidden===t){
+      if(spray(p,list,hits,true,3.2))note(p,'T15');
+    }else if(p.pull===t)spray(p,list,hits,true);
     for(const id of p.pendingSkills)skill(p,id,list,hits,game);
     p.pendingSkills.length=0;
     if(p.flank?.until>t){
-      const {goal,until}=p.flank;
-      shift(p,angle(p,goal),dist(p,goal)/(until-t));p.root=until;
+      const {goal,until,q}=p.flank;
+      const remaining=dist(p,goal);
+      shift(p,angle(p,goal),remaining/(until-t));p.root=until;
+      if(t===until-1&&remaining>0&&dist(p,goal)<1e-8&&q.target===p){
+        q.target=null;q.ignore=p;q.ignoreUntil=t+8;
+      }
     }
     if(p.dashTarget?.hp&&t>p.dashAt-10)p.dashTarget=null;
     if(p.dashTarget&&!p.dashTarget.hp&&t>=p.dashAt){
@@ -360,7 +382,6 @@ export function prepare(game,list,hits){
     if(p.pull>t)for(const v of near(list,p,4)){
       shift(v,angle(v,p),Math.max(0,dist(p,v)-1.2)/(p.pull-t),true);
     }
-    if(has(p,'T15')&&p.hidden===t&&spray(p,list,hits,true))note(p,'T15');
     const jobs=p.jobs;p.jobs=[];
     for(const job of jobs)if(job.due<=t)job.run(list,hits);else p.jobs.push(job);
   }
@@ -381,8 +402,10 @@ export function slash(p,list,hits,q,period=6){
       if(!q.hp)return;
       p.count=(p.count+1)%5;
       const strong=has(p,'H04')&&!p.count;
-      contact(rows,p,q,6+(strong?7:0),strong?'H04':'hit');
-      // A delayed strike can trigger H04 independently. Echo and charge damage share this blade.
+      // Charge and echo belong to the first blade, including for guard and kill bonuses.
+      const charged=i===0?force:0, echoed=i===0&&echo;
+      const bonus=4*charged+(echoed?3:0);
+      contact(rows,p,q,6+(strong?7:0)+bonus,echoed?'H10':charged?'H09':strong?'H04':'hit');
       const degrees=Math.round(direction(p,q)*18000/Math.PI)/100;
       // The triple releases every two ticks. A regular attack uses its actual cooldown.
       swordPose(p,degrees*Math.PI/180,triple ? 2 : period);
@@ -390,44 +413,54 @@ export function slash(p,list,hits,q,period=6){
         angle:degrees,reach:reach(p)*unit,width:unit,
         ...(strong&&{strong:true}),...(i&&{followUp:true}),...(!i&&force&&{force})});
       if(prime&&i===(triple?2:0))p.count=4;
-      if(echo)contact(rows,p,q,3,'H10');
       if(has(p,'H05'))p.swift=p.now+40;
       if(has(p,'H02')){p.speedStacks=Math.min(6,p.speedStacks+1);p.speedEnd=p.now+40;}
     };
     if(i)after(p,2*i,strike);else strike(list,hits);
   }
-  for(let i=0;i<force;i++)contact(hits,p,q,4,'H09');
   p.stored=0;
   return [q];
+}
+function shove(p,q,a,amount){
+  if(q.knockUntil>p.now)return;
+  q.knockUntil=p.now+12;
+  p.shoves.push({q,a,amount});
 }
 export function punch(p,list,hits){
   const t=p.now,a=Math.atan2(p.punch.y,p.punch.x);
   const origin={x:p.x,y:p.y},r=length(p),w=width(p);
   const targets=strip(list,p,origin,a,r,w);
+  const follow=p.first&&has(p,'S05');
+  const delayed=follow?new Map():null;
   p.punchSize={w:w*36,r:r*36};p.swing={...origin,angle:a*180/Math.PI,from:p.id,tick:t,thrust:true};
   if(p.first&&has(p,'S01'))p.swing.quick=true;
   p.punch=null;
   if(!targets.length)p.combo=0;
+  // A missed opening loses its range/width bonus, but not the chance to mark.
+  const mark=has(p,'S04')&&(p.first||p.markPending);
+  p.markPending=mark&&!targets.length;
   for(const q of targets){
     const marked=p.marks.get(q)>t;
     contact(hits,p,q,punchDamage+(marked?8:0),marked?'S04':p.fury>t?'SU1':'hit');
     p.marks.delete(q);
-    if(p.first&&has(p,'S04')){p.marks.set(q,t+60);}
+    if(mark)p.marks.set(q,t+60);
     if(p.fury>t&&p.furyHits.has(q))continue;
     if(p.fury>t)p.furyHits.add(q);
     const d=dist(p,q);
     const amount=has(p,'S03')&&d>=2.4?-1:has(p,'S02')?1+Math.max(0,Math.min(.5,(3-d)/4)):1;
-    if(!(q.knockUntil>t)){
-      q.knockUntil=t+12;
-      p.shoves.push({q,a,amount});
-    }
+    // Reserve no knockback immunity until the push actually lands. Pulls stay immediate.
+    if(follow&&amount>0)delayed.set(q,amount);
+    else shove(p,q,a,amount);
   }
   if(targets.length){
     if(has(p,'S06')){p.combo=Math.min(5,p.combo+1);p.comboEnd=t+60;}
-    if(p.first&&has(p,'S05')){
+    if(follow){
       p.swing.doublePunch=true;
       after(p,3,(live,rows)=>{
-        for(const q of strip(live,p,origin,a,r,w))contact(rows,p,q,12,'S05');
+        for(const q of strip(live,p,origin,a,r,w)){
+          contact(rows,p,q,12,'S05');
+          if(delayed.has(q))shove(p,q,a,delayed.get(q));
+        }
       });
     }
     if(p.swing.quick){note(p,'S01');shift(p,a,.8);}
@@ -465,7 +498,7 @@ export function damage(hit,list,cues){
     value*=1-ratio;
   }
   if(direct&&p.retort>t&&dist(p,source)<=2.4&&!(p.retaliated.get(source)>t)){
-    p.retaliated.set(source,t+12);if(!immune(source))note(p,'T08',source);poison(p,source,1,list,p.extra,null);
+    p.retaliated.set(source,t+12);if(!immune(source))note(p,'T08',source);poison(p,source,1,p.extra);
   }
   const scaled=Math.round(value*100)+p.remainder;
   p.remainder=scaled%100;
@@ -486,9 +519,15 @@ export function damage(hit,list,cues){
 export function finish(list){
   for(const p of list){
     if(!p.hp||!p.cards.length)continue;
-    if(p.counter>=18)counter(p);
-    if(p.regen>p.now||p.now-p.lastCombat>=80){
-      if(++p.regenTicks>=20){heal(p,4,p.regen>p.now?'SU2':'heal');p.regenTicks=0;}
+    if(p.counter>=18&&p.now>=p.counterReady){
+      if(p.gold>p.now&&!p.holdCounterUntil)p.holdCounterUntil=p.now+20;
+      if(!p.holdCounterUntil||p.now>=p.holdCounterUntil||near(list,p,2.4).length)counter(p);
+    }
+    if(p.regen>=p.now){
+      const left=p.regen-p.now;
+      if(left<healingTicks&&left%20===0)heal(p,4,'SU2');
+    }else if(p.now-p.lastCombat>=80){
+      if(++p.regenTicks>=20){heal(p,4,'heal');p.regenTicks=0;}
     }else p.regenTicks=0;
     heal(p,p.recover,has(p,'T12')?'T12':'S10');p.recover=0;
     for(const {q,a,amount} of p.shoves)if(q.hp){
@@ -513,7 +552,20 @@ export function record(p,source,n,raw){
   source.lastCombat=p.lastCombat=p.now;
   if(p.augment!=='shaolin'||!p.cards.length)return;
   if(p.mode==='guard'){
-    if(!raw&&p.now>=p.counterReady)p.counter+=n;
-    if(has(p,'S10'))for(let i=1;i<=3;i++)after(p,i*20,()=>{p.recover+=Math.floor(n*i/12)-Math.floor(n*(i-1)/12);});
+    if(!raw&&p.now>=p.counterReady){
+      p.counter+=n;
+      if(p.tauntBonus&&source.taunt===p&&source.tauntEnd>p.now){
+        p.counter+=6;p.tauntBonus=false;
+      }
+    }
+    if(has(p,'S10')){
+      const total=(p.guardLossRemainder??0)+n;
+      p.guardLossRemainder=total%4;
+      const recovery=Math.floor(total/4);
+      for(let i=1;i<=3;i++){
+        const portion=Math.floor(recovery*i/3)-Math.floor(recovery*(i-1)/3);
+        if(portion)after(p,i*20,()=>{p.recover+=portion;});
+      }
+    }
   }else if(p.gold>p.now){p.counter+=n/2;p.gatherStart=p.now;}
 }
