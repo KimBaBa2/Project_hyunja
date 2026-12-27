@@ -256,7 +256,7 @@ test('0/1/2 guarded fighters, not attack count; a shot blocked by C is consumed 
   assert.equal(m.event,1);
 });
 
-test('evading fighters draw one fixed shot each only during a duel, sharing the guard cooldown',()=>{
+test('before 20s evading fighters draw one fixed shot each only during a duel, sharing the guard cooldown',()=>{
   for (const mode of ['attack','guard','evade']) {
     const [m,a,b]=fixture(2);
     a.cards=['H02','H06','H07','H10','H15','HU2'];
@@ -478,4 +478,64 @@ test('rock and club displacement stay inside the railing',()=>{
     assert.ok(a.environment>0);
     assert.deepEqual([a.x,a.y],constrain(startX+(kind==='rock'?72:36),RULES.height/2));
   }
+});
+
+test('unengaged evade warns at 20s, fires one second later and repeats after resolution',()=>{
+  const [m,a,b]=fixture(2);
+  b.x=800;
+  choose(m,a,'evade');
+  advance(m,399);
+  assert.deepEqual(active(m),[]);
+  choose(m,a,'evade');
+  m.step();
+  assert.equal(m.hazards.groups.size,0);
+  assert.deepEqual(active(m).map(h=>[h.kind,h.start,h.due]),[['sword',400,420]]);
+  assert.deepEqual(nearby(m.snapshot(),a).hazards,active(m));
+  advance(m,40);
+  assert.equal(a.environment,15);
+  const next=a.weaponReady;
+  assert.ok(next>=620 && next<=636);
+  advance(m,next-m.tick-1);
+  assert.deepEqual(active(m),[]);
+  m.step();
+  assert.equal(active(m).length,1);
+});
+
+test('leaving evade resets the timer even when re-entering on the same tick',()=>{
+  const [m,a,b]=fixture(2);
+  choose(m,a,'evade');
+  advance(m,399);
+  choose(m,a,'guard');
+  choose(m,a,'evade');
+  choose(m,b,'evade');
+  advance(m,399);
+  assert.deepEqual(active(m),[]);
+  m.step();
+  assert.deepEqual(active(m).map(h=>h.start),[799,799]);
+});
+
+test('duel and long evade warnings on the same tick share one weapon per target',()=>{
+  const [m,a,b]=fixture(2);
+  choose(m,a,'evade');
+  advance(m,399);
+  Object.assign(b,{x:a.x,y:a.y,mode:'attack'});
+  m.hazards.action(b,[a],m.tick);
+  m.step();
+  assert.equal(m.hazards.membership.has(a),true);
+  assert.equal(active(m).length,1);
+  advance(m,50);
+  assert.deepEqual(active(m),[]);
+});
+
+test('a duel shot still in flight at 20s counts toward the personal cooldown',()=>{
+  const [m,a,b]=fixture(2);
+  choose(m,a,'evade');
+  advance(m,390);
+  Object.assign(b,{x:a.x,y:a.y,mode:'attack'});
+  m.hazards.action(b,[a],m.tick);
+  advance(m,10);
+  assert.deepEqual(active(m).map(h=>h.start),[391]);
+  advance(m,40);
+  assert.deepEqual(active(m),[]);
+  assert.equal(m.hazards.nextId,1);
 });
