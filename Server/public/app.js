@@ -724,6 +724,7 @@ const skills = {
   ink:skillSheet('InkSlash',192,96,8),
   plum:skillSheet('PlumSeal',128,128,6),
   blink:skillSheet('PlumBlink',176,176,20),
+  diamond:skillSheet('DiamondBody',66,66,36),
   afterimage:skillSheet('PlumAfterimage',64,64,50),
   qiGuard:skillSheet('QiGuard',100,100,27),
   qiGuardHit:skillSheet('QiGuardHit',108,108,8),
@@ -771,7 +772,7 @@ function drawAfterimages(tick,ox,oy,scale,r,w,h) {
 }
 
 const flurries = new Map();
-const veils = new Map(), qiGuards = new Map(), guardHits = new Map(), whirls = new Map();
+const diamonds = new Map(), veils = new Map(), qiGuards = new Map(), guardHits = new Map(), whirls = new Map();
 const skillRanges = {TU1:144,TU2:172.8,TU3:144,HU3:108};
 
 function skillFrame(sheet, index, x, y, size, pivotX, pivotY, angle, opacity, mirror=false) {
@@ -844,6 +845,7 @@ function drawPlumBlinks(tick,ox,oy,scale,crowded,front,markers) {
 function drawSkills(positions,ox,oy,scale,r,crowded,now) {
   flurries.clear();
   veils.clear();
+  diamonds.clear();
   whirls.clear();
   qiGuards.clear();
   guardHits.clear();
@@ -861,6 +863,12 @@ function drawSkills(positions,ox,oy,scale,r,crowded,now) {
   for (const c of frame.cues || []) {
     const t = (tick-c.start)*rules.tickMs/1000;
     // Draw around the final sprite position, including displaced crowd markers.
+    if (c.kind==='S07' || c.kind==='S07Hit') {
+      // Each hair/pose has 41 guard frames followed by 31 impact frames.
+      const hit = c.kind==='S07Hit', i = Math.floor(t*30);
+      if (i>=0 && i<(hit ? 31 : 41)) diamonds.set(c.owner,hit ? 41+i : i);
+      continue;
+    }
     if (c.kind==='H14') {
       if (t>=0 && t<1) whirls.set(c.owner,Math.floor(t*30));
       continue;
@@ -1541,8 +1549,14 @@ function draw() {
       const row = styles?.[p.hair] ?? styles?.[0] ?? 0;
       ctx.imageSmoothingEnabled = false;
       const size = Math.round(r * 2);
-      lighting.sprite(ctx, row, impact?.pose ?? p.walkFrame ?? 0, world.get(p.id),
-        Math.round(x-r), Math.round(y-r), size, impact?.flash, flip);
+      const walk = impact?.pose ?? p.walkFrame ?? 0;
+      const left = Math.round(x-r), top = Math.round(y-r);
+      lighting.sprite(ctx, row, walk, world.get(p.id),left,top,size,impact?.flash,flip);
+      const diamond = diamonds.get(p.id);
+      if (diamond!=null) {
+        const index = ((p.hair ?? 0)*6+walk)*72+diamond;
+        skillFrame(skills.diamond,index,left+size/2,top+size/2,size*66/32,.5,.5,0,ctx.globalAlpha);
+      }
     } else {
       ctx.beginPath(); ctx.arc(x,y,r,0,2*Math.PI); ctx.fillStyle = impact?.flash === 1 ? '#8de5ff' : impact?.flash ? '#fff' : color; ctx.fill();
     }

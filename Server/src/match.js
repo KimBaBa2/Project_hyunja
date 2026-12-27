@@ -352,6 +352,11 @@ export class Match {
       // The two layers share a one-second (20 tick) timeline, independent of hit feedback.
       if(p.hp && p.whirlStart && this.tick-p.whirlStart<20)
         cues.push({kind:'H14',owner:p.id,start:p.whirlStart});
+      // Only the current phase survives a snapshot. The last eight guard ticks are visual fade.
+      if(p.hp && p.ironHit!=null && this.tick-p.ironHit<21)
+        cues.push({kind:'S07Hit',owner:p.id,start:p.ironHit});
+      else if(p.hp && p.mode==='guard' && p.iron && this.tick<p.iron+8)
+        cues.push({kind:'S07',owner:p.id,start:p.iron-20});
       feedback.push(...p.previousFeedback,...p.recentFeedback);
     }
     return {type:'state', tick:this.tick, count:players.length, swings, cues, feedback, walls:this.walls, images:this.images,
@@ -407,7 +412,7 @@ export function nearby(state, self) {
       return focus && (inView(c)||c.cuts.some(inView));
     }
     if(c.kind==='SU3')return false;
-    if(c.kind==='SU2'||c.kind==='H07'||c.kind==='H07Parry'||c.kind==='H12'||c.kind==='H12Hit'||c.kind==='H14')return visible.has(c.owner);
+    if(c.kind==='SU2'||c.kind==='H07'||c.kind==='H07Parry'||c.kind==='H12'||c.kind==='H12Hit'||c.kind==='H14'||c.kind==='S07'||c.kind==='S07Hit')return visible.has(c.owner);
     const radius=effectRadius[c.kind];
     return radius===undefined || (focus && distance2(c,focus)<=(RULES.sight+radius)**2);
   });

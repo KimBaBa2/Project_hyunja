@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { setTimeout as wait } from 'node:timers/promises';
 import { Match, RULES, nearby } from '../src/match.js';
 import { cards, choices } from '../src/cards.js';
-import { ultimate, prepare } from '../src/effects.js';
+import { ultimate, prepare, damage } from '../src/effects.js';
 import { serve } from '../src/server.js';
 import { peer, ticket } from '../tools/peer.js';
 
@@ -147,6 +147,74 @@ test('Sword Veil and Whirlwind Sword use two bytes each plus four per parry at i
   const full={...state,cues:Array(255).fill(cues[0])};
   assert.equal(decodeFrame(encodeFrame(full,self,RULES),RULES,{},{}).cues.length,255);
   assert.throws(()=>encodeFrame({...full,cues:[...full.cues,normal]},self,RULES),RangeError);
+});
+
+test('Diamond Body uses two bytes and replaces guard with a single confirmed hit',()=>{
+  const m=new Match();
+  const p=Object.assign(m.join(),{x:500,y:400,mode:'guard',augment:'shaolin',ready:999,
+    cards:'S02 S06 S07 S11 S13 SU1'.split(' ')});
+  const q=Object.assign(m.join(),{x:550,y:400,mode:'guard',augment:'shaolin',ready:999});
+  m.step();
+  const check=expected=>{
+    const state=m.snapshot();
+    assert.deepEqual(state.cues,expected);
+    for(const self of [p,q,{watching:q.id}]){
+      const view=nearby(state,self);
+      const bytes=encodeFrame(view,self,RULES);
+      assert.equal(bytes.byteLength-encodeFrame({...view,cues:[]},self,RULES).byteLength,2*expected.length);
+      assert.deepEqual(decodeFrame(bytes,RULES,{},{}).cues,expected);
+    }
+  };
+  const guard=[{kind:'S07',owner:p.id,start:1}];
+  check(guard);
+  damage([null,p,10,'rock'],m.players);
+  check(guard);
+  assert.equal(damage([q,p,10],m.players),1);
+  const hit=[{kind:'S07Hit',owner:p.id,start:1}];
+  check(hit);
+  m.tick=p.now=2;
+  assert.equal(damage([q,p,10],m.players),6);
+  check(hit);
+  m.tick=21;
+  check(hit);
+  m.tick=22;
+  check([]);
+});
+
+test('Diamond Body fades only on timeout and cancels immediately on mode change',()=>{
+  const m=new Match();
+  const p=Object.assign(m.join(),{x:500,y:400,mode:'guard',augment:'shaolin',ready:999,
+    cards:'S02 S06 S07 S11 S13 SU1'.split(' ')});
+  Object.assign(m.join(),{x:550,y:400,mode:'guard',augment:'shaolin',ready:999});
+  m.step();
+  const guard=[{kind:'S07',owner:p.id,start:1}];
+  for(const tick of [20,21,28]){
+    m.tick=tick;
+    assert.deepEqual(m.snapshot().cues,guard);
+  }
+  m.tick=29;
+  assert.deepEqual(m.snapshot().cues,[]);
+  m.tick=200;
+  m.choose(p,{type:'choose',mode:'attack',seq:1});
+  m.choose(p,{type:'choose',mode:'guard',seq:2});
+  m.step();
+  assert.equal(m.snapshot().cues[0].start,201);
+  m.choose(p,{type:'choose',mode:'attack',seq:3});
+  assert.deepEqual(m.snapshot().cues,[]);
+});
+
+test('Diamond Body sends only visible monks in a full room',()=>{
+  const m=new Match({fullRoster:true});
+  while(m.canJoin) Object.assign(m.join(),{x:500,y:400,mode:'guard',augment:'shaolin',ready:999,
+    cards:'S02 S06 S07 S11 S13 SU1'.split(' ')});
+  m.step();
+  const state=m.snapshot(), self=m.players.at(-1);
+  assert.equal(state.cues.length,150);
+  const view=nearby(state,self);
+  assert.equal(view.cues.length,13);
+  const data=encodeFrame(view,self,RULES);
+  assert.equal(data.byteLength-encodeFrame({...view,cues:[]},self,RULES).byteLength,26);
+  assert.deepEqual(decodeFrame(data,RULES,{},{}).cues,view.cues);
 });
 
 test('all 13 visible whirlwinds survive the feedback cap, follow the camera and expire independently',()=>{
@@ -405,7 +473,7 @@ test('card ranges, shields, ultimates, walls and afterimages travel in the binar
       if (view.players.some(p=>p.hidden)) seen.add('hidden');
     }
   }
-  assert.deepEqual([...seen].sort(),['H07','H07Parry','H12','H12Hit','H14','HU1','HU2','HU3','HU3Bloom','SU1','SU1Finish','SU2','TU1','TU2','TU3','TU3Burst','hidden','image','shield','wall']);
+  assert.deepEqual([...seen].sort(),['H07','H07Parry','H12','H12Hit','H14','HU1','HU2','HU3','HU3Bloom','S07','S07Hit','SU1','SU1Finish','SU2','TU1','TU2','TU3','TU3Burst','hidden','image','shield','wall']);
 });
 
 test('Plum Blink freezes each cut and landing even if the caster is omitted',()=>{

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
 import { Match, nearby, RULES } from '../src/match.js';
-import { ultimate, prepare, punch } from '../src/effects.js';
+import { ultimate, prepare, punch, damage } from '../src/effects.js';
 import { serve } from '../src/server.js';
 
 const dir = '../Logs/skills';
@@ -133,6 +133,20 @@ for(let age=0;age<=60;age++){
   combo.step();
   casterS.ready=999;
   if([0,1,2,9,60].includes(age))samples.set(1100+age,structuredClone({...combo.snapshot(),spectators:0}));
+}
+// Use the actual guard and damage branches, including a hit before the first broadcast.
+for (const hitAt of [0,8,99]) {
+  const duel=new Match();
+  const monk=Object.assign(duel.join(),{x:690,y:450,mode:'guard',augment:'shaolin',hair:2,ready:999,
+    cards:'S02 S06 S07 S11 S13 SU1'.split(' ')});
+  const attacker=Object.assign(duel.join(),{x:795,y:450,mode:'guard',augment:'shaolin',ready:999});
+  for(let age=0;age<=30;age++){
+    duel.step();
+    if(age===hitAt)damage([attacker,monk,10],duel.players);
+    const state=duel.snapshot();
+    state.players[0].walkFrame=4;
+    samples.set(1200+hitAt*40+age,structuredClone({...state,spectators:0}));
+  }
 }
 for(const [age,s] of samples) await writeFile(dir+'/'+age+'.json',JSON.stringify(s));
 await writeFile(dir+'/rules.json',JSON.stringify({rules:RULES,url:'local'}));
@@ -362,12 +376,27 @@ try{
       return draws;
     });
     assert.deepEqual(casts,[[3,50,40],[68,100,90],[6,50,40],[71,100,90]]);
+    for(const [focus,watching] of [[1,false],[2,false],[2,true]]){
+      const diamond=(hitAt,age)=>show(1200+hitAt*40+age,focus,watching);
+      const base=(2*6+4)*72;
+      assert.deepEqual(await diamond(99,6),{diamond:base+9});
+      if(focus===2 && !watching)await page.screenshot({path:dir+'/diamond-'+screen+'.png'});
+      assert.deepEqual(await diamond(99,22),{diamond:base+33});
+      assert.deepEqual(await diamond(99,28),{});
+      assert.deepEqual(await diamond(8,6),{diamond:base+9});
+      assert.deepEqual(await diamond(8,8),{diamond:base+41});
+      assert.deepEqual(await diamond(8,12),{diamond:base+47});
+      if(focus===2 && !watching)await page.screenshot({path:dir+'/diamond-hit-'+screen+'.png'});
+      assert.deepEqual(await diamond(0,0),{diamond:base+41});
+      assert.deepEqual(await diamond(0,0),{diamond:base+41});
+      assert.deepEqual(await diamond(0,21),{});
+    }
     await page.close();
   }
   // The web sheets are lossless WebP. Read stored pixels through WebGL, because a 2D canvas
   // premultiplies alpha and rounds the two formats differently.
   const compare=await browser.newPage();
-  for(const name of ['HundredStepFist','Fist','Gold','Mint','Fan','Rain','Wall','InkSlash','PlumSeal','PlumBlink','VeilBack','VeilFront','Parry','QiGuard','QiGuardHit','ForceStack','ForceCombo','WhirlBack','WhirlFront','PlumAfterimage']){
+  for(const name of ['HundredStepFist','Fist','Gold','Mint','Fan','Rain','Wall','InkSlash','PlumSeal','PlumBlink','VeilBack','VeilFront','Parry','QiGuard','QiGuardHit','ForceStack','ForceCombo','WhirlBack','WhirlFront','PlumAfterimage','DiamondBody']){
     const web=await readFile('public/Skill'+name+'.webp','base64');
     const unity=await readFile('../Assets/Resources/Skill'+name+'.png.bytes','base64');
     const same=await compare.evaluate(async urls=>{
@@ -392,7 +421,7 @@ try{
     assert.ok(same,'Skill'+name+' differs from the Unity sheet');
   }
   assert.deepEqual(errors,[]);
-  console.log('Verified all twenty sheets including Hundred Step Fist, Plum Afterimage, Whirlwind Sword, Qi Guard, Sword Veil and three parries, burst/finisher frames, expiry, camera cut, repeated snapshot and Unity pixel parity');
+  console.log('Verified all 21 sheets including Diamond Body, Hundred Step Fist, Plum Afterimage, Whirlwind Sword, Qi Guard, Sword Veil and three parries, burst/finisher frames, expiry, camera cut, repeated snapshot and Unity pixel parity');
 }finally{
   await browser?.close();
   game.close();

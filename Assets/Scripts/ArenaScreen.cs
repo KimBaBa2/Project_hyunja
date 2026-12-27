@@ -148,7 +148,7 @@ namespace Hyunja
         readonly Dictionary<int, double[]> forceMarks = new();
         readonly List<(Swing blade, double start)> forceCombos = new();
         readonly List<(Swing swing, double start)> pulls = new();
-        Texture2D plumAfterimage;
+        Texture2D plumAfterimage, diamondBody;
         readonly List<PlumImage> afterimages = new();
         // HU1 leaves the snapshot after eight ticks. Keep its original line through the petal tail.
         readonly List<Hazard> inkSlashes = new();
@@ -333,6 +333,7 @@ namespace Hyunja
             skillInk = LoadSheet("SkillInkSlash.png");
             skillPlum = LoadSheet("SkillPlumSeal.png");
             skillPlumBlink = LoadSheet("SkillPlumBlink.png");
+            diamondBody = LoadSheet("SkillDiamondBody.png");
             plumAfterimage = LoadSheet("SkillPlumAfterimage.png");
             qiGuard = LoadSheet("SkillQiGuard.png");
             qiGuardHit = LoadSheet("SkillQiGuardHit.png");
@@ -370,6 +371,7 @@ namespace Hyunja
             if (skillInk) Destroy(skillInk);
             if (skillPlum) Destroy(skillPlum);
             if (skillPlumBlink) Destroy(skillPlumBlink);
+            if (diamondBody) Destroy(diamondBody);
             if (plumAfterimage) Destroy(plumAfterimage);
             if (qiGuard) Destroy(qiGuard);
             if (qiGuardHit) Destroy(qiGuardHit);
@@ -979,7 +981,7 @@ namespace Hyunja
             foreach (var cue in state.cues)
             {
                 if (cue.kind != "H07" && cue.kind != "H14" && !(front && (cue.kind == "H07Parry" ||
-                    cue.kind == "H12" || cue.kind == "H12Hit"))) continue;
+                    cue.kind == "H12" || cue.kind == "H12Hit" || cue.kind == "S07" || cue.kind == "S07Hit"))) continue;
                 if (blinking.Contains(cue.owner) || !fighters.TryGetValue(cue.owner, out var owner)) continue;
                 if (owner.hp <= 0 && cue.kind != "H12Hit") continue;
                 // A lethal overflow removes the crowd marker before the break finishes.
@@ -1004,6 +1006,13 @@ namespace Hyunja
                         5.4f*r, .5f, .5f, cue.angle+180, 1);
                     continue;
                 }
+                if (cue.kind == "S07" || cue.kind == "S07Hit")
+                {
+                    bool hit = cue.kind == "S07Hit";
+                    if (i < (hit ? 31 : 41))
+                        DrawDiamondBody(owner, center, r, dense, hit ? 41+i : i);
+                    continue;
+                }
                 if (cue.kind == "H14")
                 {
                     SkillFrame(front ? whirlFront : whirlBack, 6, 5, i, center, 6*r, .5f, .5f, 0, 1,
@@ -1021,6 +1030,32 @@ namespace Hyunja
                 if (cue.guards > 0 && i < 40) i += 64 + 40 * (cue.guards - 1);
                 SkillFrame(front ? veilFront : veilBack, 16, 12, i, center, 4.4f*r, .5f, .5f, 0, .95f);
             }
+        }
+
+        // Match the body pose and foot pivot during hit stop and recoil.
+        void DrawDiamondBody(Fighter owner, Vector2 center, float radius, bool dense, int frame)
+        {
+            double now = Time.unscaledTimeAsDouble;
+            var pose = owner;
+            var scale = Vector2.one;
+            var offset = Vector2.zero;
+            float lean = 0;
+            if (impacts.TryGetValue(owner.id, out var impact) && !impact.Finished(now))
+            {
+                pose = impact.Pose(owner, now);
+                scale = impact.Sample(now, out _, out offset);
+                if (pose != owner && !dense) center = ScreenPoint(pose.x, pose.y);
+            }
+            else if (motions.TryGetValue(owner.id, out var motion))
+                motion.Apply(now, ref scale, ref offset, ref lean);
+            int index = (owner.hair * 6 + pose.walkFrame) * 72 + frame;
+            var saved = GUI.matrix;
+            var foot = center + Vector2.up * (.875f * radius);
+            GUIUtility.RotateAroundPivot(lean, foot + offset);
+            GUIUtility.ScaleAroundPivot(scale, foot + offset);
+            SkillFrame(diamondBody, 36, 36, index, center + offset, radius * 66 / 16,
+                .5f, .5f, 0, owner.hidden ? .45f : 1, facingRight.Contains(owner.id));
+            GUI.matrix = saved;
         }
 
         void DrawAfterimages(float radius)
