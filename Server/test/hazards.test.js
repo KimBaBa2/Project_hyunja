@@ -501,17 +501,19 @@ test('unengaged evade warns at 20s, fires one second later and repeats after res
   assert.equal(active(m).length,1);
 });
 
-test('leaving evade resets the timer even when re-entering on the same tick',()=>{
+test('leaving evade resets the timer when re-entering after cooldown',()=>{
   const [m,a,b]=fixture(2);
   choose(m,a,'evade');
   advance(m,399);
   choose(m,a,'guard');
-  choose(m,a,'evade');
+  assert.equal(choose(m,a,'evade'),'cooldown');
+  advance(m,20);
+  assert.equal(choose(m,a,'evade'),'applied');
   choose(m,b,'evade');
   advance(m,399);
   assert.deepEqual(active(m),[]);
   m.step();
-  assert.deepEqual(active(m).map(h=>h.start),[799,799]);
+  assert.deepEqual(active(m).map(h=>h.start),[819,819]);
 });
 
 test('duel and long evade warnings on the same tick share one weapon per target',()=>{

@@ -7,6 +7,8 @@ function fighter(m,augment,x=400,y=300,mode='attack') {
   return Object.assign(m.join(),{augment,x,y,mode});
 }
 function choose(m,p,mode) {
+  // Isolate weapon timing at fixed ticks. round.test covers the input lock.
+  p.modeReady = 0;
   assert.equal(m.choose(p,{type:'choose',mode,seq:p.seq+1}),'applied');
 }
 

@@ -52,6 +52,8 @@ button { --accent:var(--hot); font:inherit; padding:15px 0; background:#182942; 
   .phone h1 { font-size:18px }
   .phone header, .phone header .row { gap:6px }
 }
+.mode-time:not(:empty) { margin-left:4px; font-size:13px; font-variant-numeric:tabular-nums }
+.actions button:disabled:has(.mode-time:not(:empty)) { opacity:.9 }
 button[data-mode=guard] { --accent:var(--sea) }
 button[data-mode=evade] { --accent:var(--sky) }
 button[aria-pressed=true] { color:#0b192d; background:var(--accent); border-color:var(--accent) }

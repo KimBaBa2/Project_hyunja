@@ -91,7 +91,9 @@ const swordsman=Object.assign(whirlMatch.join(),{x:690,y:450,ready:999,mode:'eva
   cards:'H02 H04 H07 H10 H14 HU3'.split(' ')});
 Object.assign(whirlMatch.join(),{x:795,y:450,ready:999,mode:'guard',augment:'shaolin'});
 for(let age=0;age<=28;age++){
-  if(age===7||age===8)whirlMatch.choose(swordsman,{type:'choose',mode:age===7?'attack':'evade',seq:age});
+  // Stage overlapping effects at fixed ages, independently of the input cooldown.
+  if(age===7)swordsman.mode='attack';
+  if(age===8)whirlMatch.choose(swordsman,{type:'choose',mode:'evade',seq:age});
   whirlMatch.step();
   if([0,2,6,8,10,18,27,28].includes(age))
     samples.set(700+age,structuredClone({...whirlMatch.snapshot(),spectators:0}));

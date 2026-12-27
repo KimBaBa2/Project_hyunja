@@ -11,7 +11,7 @@ const hazardKinds = [null,'rock','sword','club'];
 
 // A single swing can produce many hits. Recent hit count needs two bytes even
 // in a 16-player room. Each fighter may have both a previous blade and a new warning.
-// Hit count is bounded by 2 * capacity. Its high bit announces a player
+// Low 10 bits cover 300 recent hits, bits 10..14 hold 0..20 mode ticks. Bit 15 announces a player
 // bitmap. Each selected row has remaining ticks and an optional break mask.
 const mountainFlag = 0x8000;
 const headerBytes = 19, playerBytes = 16, hitBytes = 13, swingBytes = 13, cueBytes = 12, spotBytes = 4;
@@ -46,7 +46,8 @@ function encodeFrame({tick, alive, players, hits, swings, cues = [], walls = [],
   // Keep the kills and stealth bytes before the optional feedback extension.
   const extension = feedback.length * feedbackBytes + (gauge ? gaugeBytes : 0);
   const personalBytes = stealthLeft || extension ? 2 : self.kills ? 1 : 0;
-  if (hits.length >= mountainFlag || players.length > 255) throw new RangeError('Phone frame count overflow');
+  const modeLeft = Math.max(0, (self.modeReady ?? 0) - tick);
+  if (modeLeft > 31 || hits.length >= 1024 || players.length > 255) throw new RangeError('Phone frame count overflow');
   let mountainRows = 0;
   for (const p of players) {
     if (p.mountainMark || p.mountainBreaks) mountainRows += p.mountainBreaks ? 2 : 1;
@@ -60,7 +61,7 @@ function encodeFrame({tick, alive, players, hits, swings, cues = [], walls = [],
   view.setUint16(5, self.id);
   view.setUint32(7, self.seq);
   view.setUint8(11, players.length);
-  view.setUint16(12, hits.length | (mountainRows ? mountainFlag : 0));
+  view.setUint16(12, hits.length | (modeLeft << 10) | (mountainRows ? mountainFlag : 0));
   view.setUint16(14, swings.length | (castBytes ? 0x8000 : 0));
   view.setUint8(16, cues.length);
   view.setUint8(17, walls.length);
@@ -293,7 +294,7 @@ function decodeFrame(data, rules, info, names) {
       if (bits & 128) p.mountainBreaks = view.getUint8(at++);
     }
   }
-  for (let i = hitFlags & ~mountainFlag; i > 0; i--, at += hitBytes) {
+  for (let i = hitFlags & 1023; i > 0; i--, at += hitBytes) {
     const from = view.getUint16(at+5), raw = view.getUint16(at+9);
     const kind = from ? null : hazardKinds[raw>>14];
     hits.push({id:view.getUint32(at), tick:tick - view.getUint8(at + 4), from,
@@ -395,7 +396,7 @@ function decodeFrame(data, rules, info, names) {
     feedback.push({tick:tick - (packed >> 9 & 1), kind:frameFeedbackKinds[packed >> 10], value:packed & 511,
       owner:view.getUint16(at), target:view.getUint16(at + 2), x:xy >> 4, y:(xy & 15) << 8 | view.getUint8(at + 8)});
   }
-  return {...info, type:'state', kills, stealthLeft, feedback, gauge, skillCasts, targetNames:info.targets?.map(id => names[id]),
+  return {...info, type:'state', kills, stealthLeft, modeLeft:(hitFlags >> 10) & 31, feedback, gauge, skillCasts, targetNames:info.targets?.map(id => names[id]),
     tick, alive:view.getUint8(4), players, hits, swings, cues, walls, images};
 }
 

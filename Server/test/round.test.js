@@ -27,7 +27,24 @@ test('waiting freezes time and distant guards stay unharmed at the edges', () =>
   assert.deepEqual(m.hits,[]);
 });
 
-test('evade persists beyond ten seconds, with immediate manual exit and re-entry', () => {
+test('switching locks only the owner for one second, including the opening battle frame',()=>{
+  const m=new Match(), a=m.join(), b=m.join();
+  assert.equal(m.choose(a,choose('guard',1)),'applied');
+  assert.equal(m.choose(a,choose('attack',2)),'applied');
+  assert.equal(m.choose(a,choose('guard',3),true),'applied');
+  step(m,second-1);
+  assert.equal(m.choose(b,choose('evade')),'applied');
+  assert.equal(m.choose(a,choose('guard',4)),'applied');
+  assert.equal(m.choose(a,choose('attack',4)),'stale');
+  for (const mode of ['attack','evade']) assert.equal(m.choose(a,choose(mode,5)),'cooldown');
+  assert.deepEqual([a.mode,a.seq,a.modeReady],['guard',4,second]);
+  m.step();
+  assert.equal(m.choose(a,choose('evade',6)),'applied');
+  assert.equal(m.choose(a,choose('attack',7)),'cooldown');
+  assert.equal(a.modeReady,2*second);
+});
+
+test('evade persists beyond ten seconds, with manual exit and re-entry after cooldown', () => {
   const m = new Match();
   const a = m.join(), b = m.join();
   m.choose(a,choose('guard'));
@@ -40,7 +57,7 @@ test('evade persists beyond ten seconds, with immediate manual exit and re-entry
   assert.equal(nearby(m.snapshot(),a).players.find(p=>p.id===a.id).mode,'evade');
   for (const mode of ['evade','guard','evade','attack','evade']) {
     assert.equal(m.choose(a,choose(mode,a.seq+1)),'applied');
-    m.step();
+    step(m,second);
     assert.equal(a.mode,mode);
   }
 });

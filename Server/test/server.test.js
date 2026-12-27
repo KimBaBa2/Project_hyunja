@@ -55,6 +55,14 @@ test('QR, independent ownership, matching damage and rejoin after packet loss', 
   assert.equal((await back.send({type:'choose',mode:'attack',seq:3})).status,'applied');
   assert.equal((await back.send({type:'choose',mode:'evade',seq:2})).status,'stale');
   assert.equal((await back.send({type:'choose',mode:'evade',seq:3})).mode,'attack');
+  const resumed = peer(game.url,cookie);
+  await resumed.ready;
+  const locked = await resumed.until(m=>m.type==='state');
+  assert.ok(locked.modeLeft>0 && locked.modeLeft<=20);
+  const rejected = await resumed.send({type:'choose',mode:'evade',seq:4});
+  assert.deepEqual([rejected.status,rejected.rejectedSeq,rejected.seq,rejected.mode],['cooldown',4,3,'attack']);
+  await resumed.until(m=>m.type==='state' && !m.modeLeft);
+  assert.equal((await resumed.send({type:'choose',mode:'evade',seq:5})).status,'applied');
 });
 
 test('a new tab takes over one fighter, without disconnecting its new socket', async t => {

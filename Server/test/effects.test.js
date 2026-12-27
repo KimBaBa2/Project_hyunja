@@ -21,6 +21,11 @@ function setup(...sects){
   });
   return [m,...ps];
 }
+// Stage cancellation at a fixed effect age, independent of the player's input timer.
+function releaseGuardOrEvade(m,p){
+  p.modeReady=0;
+  assert.equal(m.choose(p,{type:'choose',mode:'attack',seq:2}),'applied');
+}
 const advance=(m,n)=>{while(n-->0)m.step();};
 
 test('S03 marks a single punch only after actual displacement, including later punches',()=>{
@@ -71,7 +76,7 @@ test('opening and chained H01 dashes each count once, hits and cooldown inputs d
   advance(m,24);
   const choose=mode=>m.choose(p,{type:'choose',mode,seq:p.seq+1});
   choose('guard');m.step();
-  choose('guard');choose('attack');m.step();
+  choose('guard');advance(m,19);choose('attack');m.step();
   assert.deepEqual(p.skillCasts,[0,0,3,1]);
   assert.ok(!JSON.stringify(m.snapshot()).includes('skillCasts'));
 });
@@ -82,8 +87,8 @@ test('only a new stealth activation counts for T14 and T15, while T13 always mov
     p.cards[4]=id;
     p.skillCasts=[];
     const choose=mode=>m.choose(p,{type:'choose',mode,seq:p.seq+1});
-    choose('evade');m.step();
-    choose('guard');choose('evade');m.step();
+    choose('evade');advance(m,20);
+    choose('guard');advance(m,20);choose('evade');m.step();
     assert.deepEqual(p.skillCasts,id==='T13'?[2,1,2]:[2,1]);
   }
 });
@@ -136,7 +141,7 @@ test('leaving guard stops H09 accrual but a release on tick 79 still spends the 
   m.step();
   const start=m.tick;
   fx.damage([q,p,1],m.players);
-  m.choose(p,{type:'choose',mode:'attack',seq:2});
+  releaseGuardOrEvade(m,p);
   assert.equal(p.charge,0);
   fx.damage([q,p,1],m.players);
   assert.equal(m.snapshot().players[0].force,1);
@@ -216,7 +221,7 @@ test('Sword Veil ignores immunity, poison, expiry and cancellation even when dam
     q.extra.push([q,p,10,undefined,undefined,'poison']);
     m.step();
     assert.equal(p.blocks,3);
-    if(cancel)m.choose(p,{type:'choose',mode:'attack',seq:2});
+    if(cancel)releaseGuardOrEvade(m,p);
     else advance(m,21);
     q.extra.push([q,p,10]);
     m.step();
@@ -235,7 +240,7 @@ test('H12 separates simultaneous hits and breaks on both exact and excess damage
     m.step();
     const first=m.snapshot();
     assert.equal(first.cues[0].guards,8);
-    m.choose(p,{type:'choose',mode:'attack',seq:2});
+    releaseGuardOrEvade(m,p);
     right.extra.push([right,p,1],[right,p,1]);
     left.extra.push([left,p,3]);
     m.step();
@@ -278,7 +283,7 @@ test('H12 fades with its last blossoms and ignores invulnerability, parries and 
   m.step();
   assert.equal(p.shield,8);
   assert.ok(!m.snapshot().cues.some(c=>c.kind==='H12Hit'));
-  m.choose(p,{type:'choose',mode:'attack',seq:2});
+  releaseGuardOrEvade(m,p);
   q.shield=8;q.shieldEnd=m.tick+30;
   q.extra.push([q,p,5],[p,q,5]);
   m.step();
@@ -313,15 +318,15 @@ test('impact history separates shield and damage, merges simultaneous hits, and 
   assert.equal(strike(7),2);
   assert.equal(q.hp,292);
 });
-test('01 guard retry and unrestricted evade transitions do not reset the guard skill',()=>{
+test('01 guard retry and subsequent evade transitions do not reset the guard skill',()=>{
   const [m,p]=setup('hwasan','shaolin');
   p.cards[3]='H12';
   const choose=mode=>m.choose(p,{type:'choose',mode,seq:p.seq+1});
   choose('guard');m.step();assert.equal(p.shield,8);
-  p.shield=2;choose('attack');choose('guard');m.step();
+  p.shield=2;choose('guard');m.step();
   assert.equal(p.shield,2);
-  choose('evade');advance(m,60);assert.equal(p.mode,'evade');assert.equal(p.shield,0);
-  choose('guard');m.step();assert.equal(p.shield,0);
+  advance(m,18);choose('evade');advance(m,60);assert.equal(p.mode,'evade');assert.equal(p.shield,0);
+  choose('guard');advance(m,20);assert.equal(p.shield,0);
   assert.equal(choose('evade'),'applied');
 });
 
@@ -340,12 +345,14 @@ test('a repeated evade does not reset stealth or stack multiple entries in one t
   assert.equal(q.target,p);
   m.step();
   assert.equal(p.hidden,end);
-  advance(m,177);
+  advance(m,158);
+  choose('guard');advance(m,20);
   q.target=p;
-  choose('guard');choose('evade');m.step();
+  assert.equal(choose('evade'),'applied');
   assert.equal(q.target,p);
   assert.equal(fx.hidden(p),false);
-  choose('attack');choose('evade');choose('guard');choose('evade');
+  assert.equal(choose('attack'),'cooldown');
+  assert.equal(choose('evade'),'applied');
   assert.equal(p.pendingSkills.filter(id=>id==='T14').length,1);
   m.step();
   assert.ok(fx.hidden(p));
@@ -382,7 +389,7 @@ test('H13 cuts only on return, H01 faces through the target even if a normal sla
   m.choose(p,{type:'choose',mode:'evade',seq:1});
   m.step();
   assert.equal(p.cut,undefined);
-  m.choose(p,{type:'choose',mode:'attack',seq:2});
+  releaseGuardOrEvade(m,p);
   m.step();
   assert.equal(p.cut.tick,m.tick);
   assert.equal(p.cut.right,true);
@@ -648,8 +655,8 @@ test('all builds survive strategy changes, casts and snapshots without invalid n
       fx.transition(p,'attack',20);
       assert.equal(fx.ultimate(p,20,m.players),'applied');
       advance(m,5);
-      m.choose(p,{type:'choose',mode:'guard',seq:1});advance(m,5);
-      m.choose(p,{type:'choose',mode:'evade',seq:2});advance(m,25);
+      m.choose(p,{type:'choose',mode:'guard',seq:1});advance(m,20);
+      assert.equal(m.choose(p,{type:'choose',mode:'evade',seq:2}),'applied');advance(m,25);
       for(const v of m.snapshot().players)assert.ok([v.hp,v.x,v.y].every(Number.isFinite),p.cards.join(' '));
     }
   }

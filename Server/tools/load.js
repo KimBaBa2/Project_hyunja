@@ -1,6 +1,5 @@
 // Short, loopback-only probe. It measures acknowledgments, not screen paint.
 import { performance } from 'node:perf_hooks';
-import { setTimeout as wait } from 'node:timers/promises';
 import assert from 'node:assert/strict';
 import { serve } from '../src/server.js';
 import { peer, ticket } from './peer.js';
@@ -32,7 +31,8 @@ for (const size of [10,50,100,150]) {
         assert.equal(ack.seq,user.seq);
         samples.push(performance.now() - before);
       }));
-      await wait(260);
+      if (round < 3) await Promise.all(users.map(({client}) =>
+        client.until(m => m.type==='state' && m.modeLeft===0)));
     }
     const group = users.slice(-Math.ceil(size/10));
     await Promise.all(group.map(u=>u.client.close()));
