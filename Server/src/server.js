@@ -342,7 +342,7 @@ async function createArena({display, origin, openTunnel, portal, adminCode, stan
     }
     res.writeHead(200, {'Content-Type': asset[1].startsWith('text/') ? asset[1] + '; charset=utf-8' : asset[1]}).end(asset[0]);
   }
-  function upgrade(localScreen, req, socket, head) {
+  function upgrade(localScreen, req, socket, head, reactions) {
       const token = session(req);
       const remoteWall = !localScreen && req.url === wallPath;
       const screen = localScreen || remoteWall;
@@ -376,6 +376,7 @@ async function createArena({display, origin, openTunnel, portal, adminCode, stan
         ws.active = true;
         if (screen) {
           ws.remoteWall = remoteWall;
+          ws.reactions = reactions;
           screens++;
           ws.once('close', () => { screens--; });
           send(ws, {type:'welcome', key:adminCode ? undefined : key, qr, url:roomUrl || origin + path, roomNumber, rules:RULES, allowBots,
@@ -450,6 +451,10 @@ async function createArena({display, origin, openTunnel, portal, adminCode, stan
             send(ws,{type:'ultimateAck',status:ultimate(player,match.tick,match.players)});
             return;
           }
+          if (request?.type === 'react') {
+            desk.react(match, member, request.counts);
+            return;
+          }
           if (request?.type === 'cheer') {
             send(ws,{type:'cheerAck',accepted:desk.cheer(match,member,request.target)});
             return;
@@ -502,6 +507,8 @@ async function createArena({display, origin, openTunnel, portal, adminCode, stan
   function broadcast() {
     const state = snapshot();
     announce(state);
+    // Drain once per room, even when every display is slow or disconnected.
+    const counts = desk.takeReactions();
     for (const ws of sockets.clients) {
       // A slow link skips to the newest state. The heartbeat drops one that never recovers.
       if (ws.bufferedAmount > 1024) continue;
@@ -510,6 +517,8 @@ async function createArena({display, origin, openTunnel, portal, adminCode, stan
         if (displayedResult && ws.nextResultAt > performance.now()) continue;
         ws.nextResultAt = displayedResult ? performance.now()+2000 : 0;
         send(ws, wallState(state));
+        if (counts && state.phase === 'battle' && ws.reactions)
+          send(ws, {type:'reactions', counts});
       }
       else if (connections.get(ws.member) === ws) sendView(ws, state);
     }
@@ -627,6 +636,9 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
   for (const server of [phones,display]) {
     server.on('upgrade',(req,socket,head)=>{
       const screen = server === display;
+      // Strip the browser display option before resolving local and hosted room paths.
+      const reactions = req.url.endsWith('?reactions=1');
+      if (reactions) req.url = req.url.slice(0, -'?reactions=1'.length);
       let arena = base;
       if (directory && screen && req.url.startsWith('/screen/')) {
         arena = directory.find(req.url.slice(8));
@@ -634,7 +646,7 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
       } else if (directory && screen) arena = directory.first() || base;
       else if (directory) arena = directory.forRoute(req.url.replace(/\/play$/,''));
       if (!arena) return socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
-      arena.upgrade(screen,req,socket,head);
+      arena.upgrade(screen,req,socket,head,reactions);
     });
   }
   function close() {

@@ -378,3 +378,14 @@ dd { font-weight:700; font-size:18px; margin:2px 0 0 }
   .phone #zoneMap { grid-area:1/1/5/2; width:min(100%,124dvh) }
   .phone #zoneTitle, .phone #zoneTime { font-size:16px }
 }
+
+#reactions { display:flex; gap:6px; margin-top:7px }
+#reactions button { flex:1; min-width:0; padding:0; height:44px; font-size:23px;
+  touch-action:manipulation; user-select:none; -webkit-touch-callout:none }
+#reactions button:active { background:#315174; transform:scale(.92); border-color:var(--sea) }
+.reaction-layer { position:absolute; inset:0; overflow:hidden; pointer-events:none; user-select:none }
+.reaction-layer span { position:absolute; bottom:4px; font-size:clamp(22px,3.4vh,38px);
+  line-height:1.2; text-shadow:0 2px 5px #08132799 }
+@media (orientation:portrait) and (max-height:650px) {
+  .phone:has(#reactions:not([hidden])) { gap:6px; padding-block:6px; grid-template-rows:auto auto minmax(120px,1fr) auto }
+}

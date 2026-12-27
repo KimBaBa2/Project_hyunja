@@ -93,6 +93,10 @@ try {
     assert.ok(await viewer.locator('.controls').isHidden());
     assert.ok(await viewer.locator('#stats').isHidden());
   }
+  assert.ok(await a.locator('#reactions').isHidden());
+  await late.tap('#reactions button:first-child');
+  await wall.waitForSelector('.reaction-layer span');
+  assert.equal(await empty.locator('.reaction-layer span').count(),0);
   await late.tap('#cheer');
   await see(wall,'#support','참가자4');
   assert.ok(await late.locator('#cheer').isDisabled());
@@ -106,6 +110,8 @@ try {
   const viewer = phones[eliminated-1];
   await see(viewer,'#rank','4위');
   await checkWatching(viewer,eliminated);
+  await viewer.tap('#reactions button:last-child');
+  await wall.waitForFunction(()=>document.querySelector('.reaction-layer').textContent.includes('😭'));
   await viewer.tap('#cheer');
   assert.ok(await viewer.locator('#cheer').isDisabled());
   await capture(viewer,'eliminated');

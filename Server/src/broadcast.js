@@ -22,6 +22,25 @@ export class Broadcast {
     this.interval = this.second;
   }
 
+  // Five fixed slots in phone button order. Never retain reactions in snapshots.
+  reactions = null;
+
+  react(match, member, counts) {
+    const self = member.player || member;
+    if (!match.tick || match.result || self.hp || !self.watching ||
+        !Array.isArray(counts) || counts.length !== 5 ||
+        !counts.every(n => Number.isInteger(n) && n >= 0 && n <= 40) || !counts.some(Boolean)) return false;
+    this.reactions ??= [0,0,0,0,0];
+    counts.forEach((n,i) => { this.reactions[i] += n; });
+    return true;
+  }
+
+  takeReactions() {
+    const counts = this.reactions;
+    this.reactions = null;
+    return counts;
+  }
+
   cheer(match, member, target) {
     const self = member.player || member;
     if (!match.tick || match.result || self.hp || self.watching !== target ||

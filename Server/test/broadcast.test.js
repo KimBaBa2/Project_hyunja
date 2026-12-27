@@ -104,3 +104,26 @@ test('a late highlight can take precedence, without reannouncing every hit',()=>
   desk.observe(match);
   assert.equal(desk.focus.title,'완벽한 검막');
 });
+
+test('room reactions are transient, validated and independent of target cheering',()=>{
+  const match=new Match(), desk=new Broadcast(RULES);
+  const a=match.join(), b=match.join(), guest={watching:a.id};
+  const taps=[1,2,3,4,5];
+  assert.equal(desk.react(match,guest,taps),false);
+  match.tick=2;
+  assert.equal(desk.react(match,{player:b,watching:a.id},taps),false);
+  assert.equal(desk.react(match,{},taps),false);
+  for(const counts of [null,[],[0,0,0,0,0], ...[-1,41,1.2,'2',null].map(n=>[n,0,0,0,0])])
+    assert.equal(desk.react(match,guest,counts),false);
+  assert.equal(desk.takeReactions(),null);
+  assert.ok(desk.cheer(match,guest,a.id));
+  assert.ok(desk.react(match,guest,taps));
+  b.hp=0;
+  b.watching=a.id;
+  assert.ok(desk.react(match,{player:b},taps));
+  assert.deepEqual(desk.takeReactions(),[2,4,6,8,10]);
+  assert.equal(desk.takeReactions(),null);
+  assert.equal(new Broadcast(RULES).takeReactions(),null);
+  match.result={winner:a.id};
+  assert.equal(desk.react(match,guest,taps),false);
+});
