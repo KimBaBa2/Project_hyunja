@@ -23,13 +23,14 @@ globalThis.createBroadcast = function createBroadcast(map) {
     // Only fixed markup here. Player names and victory lines always use textContent.
     panel.innerHTML='<div><b></b><strong></strong></div><div class="gauge"><i></i><i></i></div><small></small>';
   }
-  let autoPending=false, automatic=false;
+  let autoPending=false, automatic=false, finaleDelay=0;
   const stop=()=>{
     cancelAnimationFrame(playback);
     el('review').hidden=true;
     el('outcome').inert=false;
     if (automatic) wall.classList.add('ending');
     automatic=autoPending=false;
+    finaleDelay=0;
   };
   el('stopReplay').onclick=stop;
   el('historyOpen').onclick=()=>el('history').showModal();
@@ -54,8 +55,11 @@ globalThis.createBroadcast = function createBroadcast(map) {
       const tick=first+elapsed/tickMs/2;
       while(index+1<film.length && film[index+1].tick<=tick) index++;
       if (tick>last.tick+(auto?110:400)/tickMs) return stop();
+      const source=elapsed<0 ? last.canvas : film[index].canvas;
+      const scale=Math.min(canvas.width/source.width,canvas.height/source.height);
+      const w=source.width*scale, h=source.height*scale;
       ctx.clearRect(0,0,canvas.width,canvas.height);
-      ctx.drawImage(elapsed<0 ? last.canvas : film[index].canvas,0,0,canvas.width,canvas.height);
+      ctx.drawImage(source,(canvas.width-w)/2,(canvas.height-h)/2,w,h);
       playback=requestAnimationFrame(next);
     }
     next(start);
@@ -103,8 +107,7 @@ globalThis.createBroadcast = function createBroadcast(map) {
     if (end) el('recapPlay').hidden=film.length<3;
     if (autoPending) {
       autoPending=false;
-      if (!reduced.matches && film.filter(f=>(state.tick-f.tick)*tickMs<=850).length>=4) replay(true);
-      else wall.classList.add('ending');
+      replay(true);
     }
   }
 
@@ -218,7 +221,9 @@ globalThis.createBroadcast = function createBroadcast(map) {
     text(el('verdict'),verdict);
     el('prologue').hidden=!result.victoryLine;
     wall.classList.add('final');
-    autoPending=liveEnd && duelIds.length===2 && !reduced.matches && film.length>=3;
+    const first=film.findIndex(f=>(state.tick-f.tick)*tickMs<=850);
+    autoPending=liveEnd && duelIds.length===2 && !reduced.matches && first>=0 && film.length-first>=3;
+    finaleDelay=autoPending ? .15+2*(state.tick-film[first].tick)*tickMs/1000 : 0;
     wall.classList.toggle('ending',liveEnd && !autoPending);
     el('highlight').hidden=!best;
     if(best)text(el('highlight'),['경기 명장면',time(best.tick*tickMs/1000),byId.get(best.id)?.nickname,best.title,best.detail].filter(Boolean).join('  ·  '));
@@ -353,6 +358,7 @@ globalThis.createBroadcast = function createBroadcast(map) {
     currentStage=stage;
   }
   return {update,reset,record,mark,identify,camera,backdrop,disconnect:stop,
+    get finaleDelay(){return finaleDelay;},
     get tracking(){return tracking;},get duel(){return !!duelIds.length && !end;},
     get lastLens(){return lens;}};
 };

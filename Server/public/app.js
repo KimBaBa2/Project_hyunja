@@ -176,7 +176,7 @@ function setupSound() {
       pendingVoice = victoryFrame;
       ws.send(JSON.stringify({type:'claimVoice', round}));
     } : undefined;
-    try { audio.play(key, onComplete); } catch { mute(); }
+    try { audio.play(key, onComplete, studio?.finaleDelay); } catch { mute(); }
   }
   async function unlock(feedback) {
     const request = ++generation;
@@ -2227,12 +2227,15 @@ function draw() {
   }
 }
 
-new ResizeObserver(() => {
+function sizeMap() {
   const dpr = Math.min(2, window.devicePixelRatio || 1);
   wallOffsets.clear();
   canvas.width = canvas.clientWidth * dpr;
   canvas.height = canvas.clientHeight * dpr;
   ctx.setTransform(dpr,0,0,dpr,0,0);
+}
+new ResizeObserver(() => {
+  sizeMap();
   draw();
 }).observe(canvas);
 
@@ -2666,6 +2669,9 @@ function update(state) {
       showAugment(focus.augment);
     }
   }
+  // The result restores the sidebar synchronously. Resize before copying
+  // that frame, otherwise the wider duel canvas retains a stale right edge.
+  if (wall && state.result && previous?.phase==='battle') sizeMap();
   draw();
   if (wall) studio?.record(state);
 }

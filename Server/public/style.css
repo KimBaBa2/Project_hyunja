@@ -451,7 +451,7 @@ dd { font-weight:700; font-size:18px; margin:2px 0 0 }
 
 /* Only darken the perimeter of the player's view. Alerts and inputs stay on top. */
 .phone .arena[data-peril]::before {
-  content:""; position:absolute; inset:0; z-index:1; pointer-events:none;
+  content:""; position:absolute; inset:56px 0 44px; z-index:1; pointer-events:none;
   background:radial-gradient(ellipse closest-side,transparent 58%,#0a081115 82%,#0906178f 144%);
   box-shadow:inset 0 0 32px #13091499;
 }
@@ -462,6 +462,7 @@ dd { font-weight:700; font-size:18px; margin:2px 0 0 }
 }
 .phone .arena[data-peril=last]::before { animation-duration:.77s; box-shadow:inset 0 0 40px #ff293fb0 }
 .phone:has([data-peril]) #hp { color:#ff9679 }
+.phone .arena[data-peril] #skillTitle { z-index:2 }
 @keyframes perilPulse { 0%,28%,100% {opacity:.52} 10% {opacity:1} 40% {opacity:.83} 64% {opacity:.45} }
 @media(prefers-reduced-motion:reduce) {
   .phone .arena[data-peril]::before { animation:none }

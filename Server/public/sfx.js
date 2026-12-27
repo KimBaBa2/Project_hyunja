@@ -101,7 +101,7 @@ globalThis.createSfx = function createSfx({wall}) {
     reset();
   }
 
-  function play(key, onComplete) {
+  function play(key, onComplete, finaleDelay=0) {
     if (!enabled || ctx.state !== 'running') return;
     const clip = clips.get(key);
     if (!clip) return;
@@ -111,7 +111,7 @@ globalThis.createSfx = function createSfx({wall}) {
     const finale=wall && (key==='victory' || key==='result');
     if (finale) {
       reset();
-      quietUntil=now+.72;
+      quietUntil=now+Math.max(.72,finaleDelay);
     } else if (now<quietUntil) return;
     const repeat = priority === 4 || key === 'finish' ? .28 : priority < 3 ? .10 : .065;
     // Confirmed cuts and their impacts are gated by server ticks. Network
@@ -138,7 +138,9 @@ globalThis.createSfx = function createSfx({wall}) {
     if (priority <= 2) source.playbackRate.value = clip.rate ?? (.955 + Math.random() * .09);
     const accent = wall && priority < 3 && [...active.values()].some(rank => rank >= 4);
     const trim = key === 'step' ? .52 : wall && ['heal','warn','down'].includes(key) ? .66 : 1;
-    gain.gain.value = levels[priority] * ((wall ? ['step','fist','sword','poison','hit'] : ['step','dodge','dash','stealth']).includes(key) ? intensity : 1) * (clip.trim ?? trim) * (accent ? .48 : 1);
+    const background = wall ? ['step','fist','sword','poison','hit'] : ['step','dodge','dash','stealth'];
+    gain.gain.value = levels[priority] * (background.includes(key) ? intensity : 1) *
+      (clip.trim ?? trim) * (accent ? .48 : 1);
     source.connect(gain).connect(output);
     if (key==='HU2') flurries.set(source,gain.gain);
     source.onended = () => {

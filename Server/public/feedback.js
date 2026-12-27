@@ -209,9 +209,10 @@ globalThis.createBattleFeedback = function createBattleFeedback(ctx,wall) {
       const reward=Math.floor(maxHp/2);
       const restored=events.find(e=>e.owner===focus && e.kind==='heal' && e.value===reward);
       if(restored && (restored.tick===state.tick || !(mine.impact&3))){
-        const heals=events.filter(e=>e.owner===focus && e.tick>=restored.tick &&
-          heal.has(e.kind) && e.value>0);
-        const start=mine.hp-heals.reduce((sum,e)=>sum+e.value,0);
+        // Same-tick passive healing precedes the reward and already belongs
+        // to the pre-reward HP. Discard only healing from a later tick.
+        const later=events.filter(e=>e.owner===focus && e.tick>restored.tick && heal.has(e.kind));
+        const start=mine.hp-reward-later.reduce((sum,e)=>sum+e.value,0);
         if(start>0 && start<=maxHp*.1 && mine.hp<maxHp)
           announce('기사회생  '+start+' → '+(start+reward),mint,now,6);
       }
