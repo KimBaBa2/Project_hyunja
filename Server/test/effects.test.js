@@ -748,7 +748,7 @@ test('08 iron guard counts original damage once, environment cannot charge count
     assert.equal(p.counter,30);
   }
 });
-test('S10 carries partial losses between guarded hits and heals over three seconds',()=>{
+test('S10 carries small losses and restores the larger half now, the rest one second later',()=>{
   const [m,p,q]=setup('shaolin','hwasan');
   p.cards[3]='S10';
   p.mode='guard';
@@ -757,14 +757,26 @@ test('S10 carries partial losses between guarded hits and heals over three secon
   assert.equal(p.hp,p.maxHp-3);
   q.extra.push([q,p,15]);
   m.step();
-  assert.equal(p.hp,p.maxHp-12);
-  for(let restored=1;restored<=3;restored++){
-    advance(m,19);
-    assert.equal(p.hp,p.maxHp-12+restored-1);
-    m.step();
-    assert.equal(p.hp,p.maxHp-12+restored);
-    assert.deepEqual(p.recentFeedback.map(e=>[e.kind,e.value]),[['S10',1]]);
-  }
+  assert.equal(p.hp,p.maxHp-10);
+  assert.deepEqual(p.recentFeedback.map(e=>[e.kind,e.value]),[['S10',2]]);
+  advance(m,19);
+  assert.equal(p.hp,p.maxHp-10);
+  m.step();
+  assert.equal(p.hp,p.maxHp-9);
+  assert.deepEqual(p.recentFeedback.map(e=>[e.kind,e.value]),[['S10',1]]);
+  advance(m,40);
+  assert.equal(p.hp,p.maxHp-9);
+});
+
+test('S10 never saves a fighter eliminated by simultaneous damage',()=>{
+  const [m,p,q]=setup('shaolin','hwasan');
+  p.cards[3]='S10';
+  p.mode='guard';p.hp=12;
+  q.extra.push([q,p,10],[q,p,10]);
+  m.step();
+  assert.equal(p.hp,0);
+  assert.equal(m.result.winner,q.id);
+  assert.ok(!p.recentFeedback.some(e=>e.kind==='S10'));
 });
 
 test('normal poison detonates only on the fifth stack for 36 damage',()=>{

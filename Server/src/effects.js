@@ -578,10 +578,10 @@ export function record(p,source,n,raw){
       const total=(p.guardLossRemainder??0)+n;
       p.guardLossRemainder=total%4;
       const recovery=Math.floor(total/4);
-      for(let i=1;i<=3;i++){
-        const portion=Math.floor(recovery*i/3)-Math.floor(recovery*(i-1)/3);
-        if(portion)after(p,i*20,()=>{p.recover+=portion;});
-      }
+      // Apply the larger half after this tick's damage, never reviving a casualty.
+      const delayed=Math.floor(recovery/2);
+      p.recover+=recovery-delayed;
+      if(delayed)after(p,20,()=>{p.recover+=delayed;});
     }
   }else if(p.gold>p.now){p.counter+=n/2;p.gatherStart=p.now;}
 }
