@@ -134,6 +134,14 @@ test('rebound follows only the focus, then carries a fixed 11/10-bit impact poin
   }
 });
 
+test('environmental arrows and rocks share the existing two hit type bits',()=>{
+  const m=new Match(), a=m.join();
+  const hits=['arrow','rock'].map((kind,i)=>({id:i+1,tick:19,from:0,to:a.id,kind,damage:i?20:13,hp:i?267:287}));
+  const pack=hits=>encodeFrame({...m.snapshot(),tick:20,hits},a,RULES);
+  assert.equal(pack(hits).byteLength-pack([]).byteLength,26);
+  assert.deepEqual(decodeFrame(pack(hits),RULES,{},{}).hits,hits);
+});
+
 test('Shaolin cue bounds, shield levels and frozen poses round trip without other rows',()=>{
   const players=Array.from({length:16},(_,i)=>({id:300+i,mode:'guard',augment:'shaolin'}));
   const actor=players[15], owner=actor.id;
@@ -142,6 +150,7 @@ test('Shaolin cue bounds, shield levels and frozen poses round trip without othe
     ...[1,2,3,4].map(guards=>({kind:'S12',owner,guards,start:41}))];
   const point={x:2047,y:1023};
   const fixed=[{kind:'S13',start:78,...point},{kind:'S15',start:87,pose:17,right:true,...point},
+    ...[-1,0,1].map(angle=>({kind:'wallImpact',angle,start:92,...point})),
     ...[-1,0,1].map(angle=>({kind:'S11',angle,start:83,...point}))];
   const cues=[...body,...fixed];
   assert.equal(pack(cues).byteLength-pack([]).byteLength,2*body.length+5*fixed.length);
@@ -657,7 +666,7 @@ test('card ranges, shields, ultimates, walls and afterimages travel in the binar
       if (view.players.some(p=>p.hidden)) seen.add('hidden');
     }
   }
-  assert.deepEqual([...seen].sort(),['H07','H07Parry','H12','H12Hit','H14','HU1','HU2','HU3','HU3Bloom','S07','S07Hit','S09','S09Eye','S11','S12','S13','S15','S15Gather','SU1','SU1Finish','SU2','TU1','TU2','TU3','TU3Burst','hidden','image','rebound','shield','wall']);
+  assert.deepEqual([...seen].sort(),['H07','H07Parry','H12','H12Hit','H14','HU1','HU2','HU3','HU3Bloom','S07','S07Hit','S09','S09Eye','S11','S12','S13','S15','S15Gather','SU1','SU1Finish','SU2','TU1','TU2','TU3','TU3Burst','hidden','image','rebound','shield','wall','wallImpact']);
 });
 
 test('Plum Blink freezes each cut and landing even if the caster is omitted',()=>{

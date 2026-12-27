@@ -294,7 +294,7 @@ test('150-player volleys merge repeated sounds, preserve warnings and separate h
   const wall = listen();
   const crowd = more => Array.from({length:150},(_,i) => fighter(i+1,more));
   wall.send(state(20,{alive:150,players:crowd({})}));
-  const hazards = [{kind:'rock',id:1,start:21,due:51},{kind:'sword',id:2,start:21,due:41}];
+  const hazards = [{kind:'rock',id:1,start:21,due:51},{kind:'arrow',id:2,start:21,due:41}];
   const volley = tick => state(tick,{alive:150,hazards,
     players:crowd({walkFrame:1,spraying:tick === 22 || tick === 34}),
     swings:crowd({}).map(p => ({from:p.id,tick,thrust:p.id % 3 === 1})),
@@ -369,7 +369,7 @@ test('shared selection has one start and five deadline ticks without a round num
 test('danger follows personal geometry and low health only sounds once', () => {
   const phone = listen(false);
   const rock={id:1,kind:'rock',x:435,y:300,radius:10,start:10,due:40};
-  const line={id:2,kind:'club',x:390,y:300,endX:460,endY:300,radius:5,start:26,due:46};
+  const line={id:2,kind:'arrow',x:390,y:300,endX:460,endY:300,radius:5,start:26,due:46};
   const send=(tick,x,hp,h=rock)=>phone.send(state(tick,{hazards:[h],players:[fighter(1,{x,hp})]}));
   send(10,420,100);
   assert.deepEqual(send(12,425,60),['pulse','danger']);

@@ -185,13 +185,13 @@ for(const automatic of [false,true]){
 // Play the two guard and two evade variants with a nearby observer.
 for(const [base,mode,cards] of [
   [7000,'evade','S09 S11 S13'],[7100,'guard','S09 S11 S13'],
-  [7200,'guard','S08 S11 S13'],[7300,'evade','S09 S12 S15']
+  [7400,'guard','S08 S10 S13'],[7200,'guard','S08 S11 S13'],[7300,'evade','S09 S12 S15']
 ]){
   const m=new Match();
   const p=Object.assign(m.join(),{x:690,y:450,mode,augment:'shaolin',ready:999,hair:1,
     cards:('S02 S06 '+cards+' SU1').split(' ')});
   const enemy=Object.assign(m.join(),{x:740,y:450,ready:999,root:100,augment:'tang'});
-  if(base===7200)m.walls.push({x:690,y:450,until:100,owner:p.id});
+  if(base===7200 || base===7400)m.walls.push({x:690,y:450,until:100,owner:p.id});
   for(let age=0;age<=41;age++){
     if(base===7300 && age===3)enemy.extra.push([enemy,p,4]);
     m.step();
@@ -212,6 +212,18 @@ for(const [base,mode,cards] of [
     if(i===8) owner.mode='evade';
     battle.step();
     samples.set(8000+i,{...battle.snapshot(),spectators:0});
+  }
+}
+// Replay a crossing arrow and a rock. Only the client keeps the last debris frames.
+{
+  const battle=new Match();
+  for(const x of [690,770])Object.assign(battle.join(),{x,y:450,augment:'shaolin',mode:'guard'});
+  const arrow={kind:'arrow',id:1,batch:1,x:546,y:480,endX:834,endY:480,radius:14,start:100,due:120,travel:16};
+  const rock={kind:'rock',id:2,batch:2,x:740,y:410,radius:36,start:100,due:130};
+  for(const age of [12,20,24,29,30,36,52]){
+    battle.tick=100+age;
+    const hazards=age<36 ? [arrow,rock] : [];
+    samples.set(9000+age,{...battle.snapshot(),hazards,spectators:0});
   }
 }
 for(const [age,s] of samples) await writeFile(dir+'/'+age+'.json',JSON.stringify(s));
@@ -271,6 +283,14 @@ try{
       },view);
     };
     const screen = mobile?'phone':'wall';
+    for(const age of [12,20,24,24,29,30,36,52]){
+      const cast=await show(9000+age);
+      assert.equal(cast.arrowPath,age<36?Math.min(19,age):undefined);
+      assert.equal(cast.arrow,age>=20&&age<36?0:undefined);
+      assert.equal(cast.fallingRock,age<52?age:undefined);
+      if(age===24||age===29)await page.screenshot({path:dir+'/hazards-'+screen+'-'+age+'.png'});
+    }
+    await page.evaluate(()=>{frame=null;});
     const scent=await show(8005);
     assert.equal(scent.strong,false);
     assert.equal(scent.coil,41);
@@ -517,7 +537,15 @@ try{
       assert.deepEqual([guard.anchor,guard.eye],[6,66]);
       assert.equal((await show(7124,2,watching)).eye,undefined);
       assert.equal((await show(7140,2,watching)).anchor,undefined);
-      assert.equal((await show(7205,2,watching)).palm,27);
+      const enhanced=await show(7205,2,watching);
+      assert.equal(enhanced.palm,27);
+      assert.equal(enhanced.wallImpact,undefined);
+      for(const age of [5,7,7,13,14]){
+        const normal=await show(7400+age,2,watching);
+        assert.equal(normal.wallImpact,age<14 ? 13+Math.floor((age-5)*1.5) : undefined);
+        assert.equal(normal.palm,undefined);
+        if(age===7&&!watching)await page.screenshot({path:dir+'/wall-impact-'+screen+'.png'});
+      }
       assert.equal((await show(6005,2,watching)).guarding,0);
       const step=await show(7304,2,watching);
       assert.equal(step.trail%53,6);
@@ -624,7 +652,7 @@ try{
   // premultiplies alpha and rounds the two formats differently.
   const compare=await browser.newPage();
   const grouped=['Fan','Rain','InkSlash','PoisonWind','PoisonWindStrong','PoisonStack','PoisonStackStrong','SoulScent','SoulScentStrong'];
-  for(const name of ['PoisonWind','PoisonWindStrong','PoisonStack','PoisonStackStrong','SoulScent','SoulScentStrong','QuickFist','MountainBreakFistMark','HundredStepFist','Fist','Gold','Mint','Fan','Rain','Wall','InkSlash','PlumSeal','PlumBlink','VeilBack','VeilFront','Parry','QiGuard','QiGuardHit','ForceStack','ForceCombo','WhirlBack','WhirlFront','PlumAfterimage','DiamondBody','Rebound','LionRoar','WallBreakPalm','ThousandWeight','DiamondStep','GuardingQi']){
+  for(const name of ['PoisonWind','PoisonWindStrong','PoisonStack','PoisonStackStrong','SoulScent','SoulScentStrong','QuickFist','MountainBreakFistMark','HundredStepFist','Fist','Gold','Mint','Fan','Rain','Wall','InkSlash','PlumSeal','PlumBlink','VeilBack','VeilFront','Parry','QiGuard','QiGuardHit','ForceStack','ForceCombo','WhirlBack','WhirlFront','PlumAfterimage','DiamondBody','Rebound','LionRoar','WallBreakPalm','WallImpact','ArrowShot','ArrowPath','FallingRock','ThousandWeight','DiamondStep','GuardingQi']){
     const web=await readFile('public/Skill'+name+'.webp','base64');
     const unity=await readFile('../Assets/Resources/Skill'+name+'.png.bytes','base64');
     const same=await compare.evaluate(async ({urls,mark,grouped,cell})=>{
@@ -661,7 +689,7 @@ try{
     assert.ok(same,'Skill'+name+' differs from the Unity sheet');
   }
   assert.deepEqual(errors,[]);
-  console.log('Verified 35 WebP sheets including Poison Wind, five Shaolin effects, Rebound, Mountain Break Fist, Diamond Body, Quick Fist, Hundred Step Fist, Plum Afterimage, Whirlwind Sword, Qi Guard, Sword Veil and three parries, burst/finisher frames, expiry, camera cut, repeated snapshot and parity with the Unity sheets');
+  console.log('Verified 39 WebP sheets including Poison Wind, five Shaolin effects, Rebound, Mountain Break Fist, Diamond Body, Quick Fist, Hundred Step Fist, Plum Afterimage, Whirlwind Sword, Qi Guard, Sword Veil and three parries, burst/finisher frames, expiry, camera cut, repeated snapshot and parity with the Unity sheets');
 }finally{
   await browser?.close();
   game.close();

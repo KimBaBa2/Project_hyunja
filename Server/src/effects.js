@@ -127,11 +127,12 @@ export function releaseCounter(p,list,hits,cues){
     contact(hits,p,q,12,'hit');
     const x=q.x,y=q.y;
     const collision=shift(q,direction(p,q),1.2,true);
-    if(collision&&has(p,'S11')){
+    if(collision){
+      const palm=has(p,'S11');
       const slope=x===q.x && y===q.y ? 0 : railSlope(q.x,q.y);
-      cues.push({kind:'S11',owner:p.id,target:q.id,start:p.now,until:p.now+18,
+      cues.push({kind:palm?'S11':'wallImpact',owner:p.id,target:q.id,start:p.now,until:p.now+(palm?18:9),
         x:Math.round(q.x),y:Math.round(q.y),angle:slope});
-      contact(hits,p,q,24,'S11','collision');
+      if(palm) contact(hits,p,q,24,'S11','collision');
     }
     if(collision||x!==q.x||y!==q.y)moved++;
   }

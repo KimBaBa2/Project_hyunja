@@ -734,7 +734,7 @@ const damageHits = [
 ];
 
 // The warning expires at frame 8. Keep its fixed origin for the cut and petals.
-const inkSlashes = new Map(), fanTails = new Map();
+const inkSlashes = new Map(), fanTails = new Map(), rockTails = new Map();
 const plumBlinks = new Map();
 const inkFrames = 73;
 const skillTitle = $('skillTitle');
@@ -857,6 +857,7 @@ function resetEffects() {
   healthBars.reset();
   inkSlashes.clear();
   fanTails.clear();
+  rockTails.clear();
   plumBlinks.clear();
   lighting.reset();
   slashes.length = 0;
@@ -1084,6 +1085,10 @@ function skillSheet(name, width, height, columns, version = '') {
 }
 const skills = {
   roar:skillSheet('LionRoar',240,240,7),
+  wallImpact:skillSheet('WallImpact',128,128,13),
+  fallingRock:skillSheet('FallingRock',160,200,9),
+  arrowPath:skillSheet('ArrowPath',288,40,4),
+  arrow:skillSheet('ArrowShot',144,16,1),
   palm:skillSheet('WallBreakPalm',128,128,9),
   weight:skillSheet('ThousandWeight',144,144,12),
   // One row per frame, so the version keeps an hour-old cached copy of the previous layout out.
@@ -1317,6 +1322,9 @@ function drawSkills(positions,ox,oy,scale,r,crowded,now) {
     switch (c.kind) {
       case 'S13':
         skillFrame(skills.roar,i,x,y,64.8*scale*60/18.5,.5,.5,0,1);
+        break;
+      case 'wallImpact':
+        if(i<13)skillFrame(skills.wallImpact,(c.angle+1)*13+i,x,y,108*scale,.5,.5,0,1);
         break;
       case 'S11':
         if(i<27)skillFrame(skills.palm,(c.angle+1)*27+i,x,y,128*scale,.5,.5,0,1);
@@ -1618,89 +1626,53 @@ function battleText(text,x,y) {
   ctx.fillText(text,x,y);
 }
 
-const hazardName = {rock:'바위',sword:'검',club:'몽둥이'};
+const hazardName = {rock:'바위',arrow:'화살'};
+
+// Frame 30 is contact. The source radius is 28 pixels at (80,120).
+function drawRock(h,tick,ox,oy,scale) {
+  const index=30+Math.floor(tick-h.due);
+  if (index>=0 && index<52)
+    skillFrame(skills.fallingRock,index,ox+h.x*scale,oy+h.y*scale,h.radius*scale*160/28,.5,.6,0,1);
+}
 
 function drawHazards(ox,oy,scale,focus) {
   // Extrapolate at most one broadcast interval. Hits and despawns come from the server.
-  const tick = frame.tick + Math.min(2,(performance.now()-arrived)/rules.tickMs);
+  const tick = frame.tick + Math.min(2,(performance.now()-tickArrived)/rules.tickMs);
   let warning;
+  for (const h of rockTails.values()) drawRock(h,tick,ox,oy,scale);
   for (const h of frame.hazards) {
     const progress = Math.min(1,(tick-h.start)/(h.due-h.start));
-    const x = ox+h.x*scale, y = oy+h.y*scale;
-    ctx.save();
-    ctx.translate(x,y);
     let danger;
     if (h.kind==='rock') {
-      const radius = h.radius*scale;
       danger = focus && Math.hypot(focus.x-h.x,focus.y-h.y)<=h.radius;
-      ctx.beginPath();
-      ctx.arc(0,0,radius,0,2*Math.PI);
-      ctx.fillStyle = 'rgba(255,35,52,'+(0.22+progress*0.36)+')';
-      ctx.fill();
-      ctx.strokeStyle = '#ff4857';
-      ctx.lineWidth = 2;
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(0,0,radius*(1-progress),0,2*Math.PI);
-      ctx.strokeStyle = '#ffb0a1';
-      ctx.stroke();
-      // Falling stone and the brief impact share the exact server target.
-      const fall = Math.max(0,(progress-0.66)/0.34);
-      if (fall>0) {
-        ctx.translate(0,-radius*2.5*(1-fall*fall));
-        ctx.rotate(-0.45*(1-fall));
-        ctx.fillStyle = '#514854';
-        ctx.strokeStyle = '#e3c6ab';
-        ctx.beginPath();
-        ctx.scale(radius,radius);
-        ctx.lineWidth = 2/radius;
-        ctx.moveTo(-.6,.14); ctx.lineTo(-.46,-.35); ctx.lineTo(.08,-.62);
-        ctx.lineTo(.5,-.28); ctx.lineTo(.62,.19); ctx.lineTo(.24,.57);
-        ctx.lineTo(-.36,.5); ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-        ctx.fillStyle = '#938077';
-        ctx.beginPath();
-        ctx.moveTo(-.5,.04); ctx.lineTo(-.39,-.29); ctx.lineTo(.07,-.52);
-        ctx.lineTo(.27,-.25); ctx.fill();
-      }
+      if (!rockTails.has(h.id)) drawRock(h,tick,ox,oy,scale);
     } else {
       const dx=h.endX-h.x, dy=h.endY-h.y;
       const len=Math.hypot(dx,dy);
       const along = focus && ((focus.x-h.x)*dx+(focus.y-h.y)*dy)/len;
       danger = focus && along>=0 && along<=len &&
         Math.abs((focus.x-h.x)*dy-(focus.y-h.y)*dx)<=len*h.radius;
+      const length=len*scale;
+      const flight=Math.max(0,Math.min(1,(tick-h.due)/h.travel));
+      ctx.save();
+      ctx.translate(ox+h.x*scale,oy+h.y*scale);
       ctx.rotate(Math.atan2(dy,dx));
-      const length = len*scale;
-      ctx.fillStyle = '#ffcf451f';
-      ctx.fillRect(0,-h.radius*scale,length,2*h.radius*scale);
-      ctx.strokeStyle = '#ffce4e';
-      ctx.lineWidth = 2;
-      ctx.setLineDash([8,6]);
-      ctx.beginPath(); ctx.moveTo(0,0); ctx.lineTo(length,0); ctx.stroke();
-      ctx.setLineDash([]);
-      for (const tip of [length*.26,length*.74,length]) {
+      // Stretch only the warning along clipped paths. Anchor the arrowhead at server travel.
+      if (length>0 && flight<1) {
+        ctx.save();
+        // The brush ends at the advancing tip, leaving the shaft and fletching visible.
+        const tip=flight*length;
+        const height=h.radius*scale*40/17;
         ctx.beginPath();
-        ctx.moveTo(tip-9,-5); ctx.lineTo(tip,0); ctx.lineTo(tip-9,5); ctx.stroke();
+        ctx.rect(tip,-height/2,length-tip,height);
+        ctx.clip();
+        ctx.scale(1,height*288/(length*40));
+        skillFrame(skills.arrowPath,Math.min(19,Math.floor(progress*20)),0,0,length,0,.5,0,1-flight);
+        ctx.restore();
+        if (tick>=h.due) skillFrame(skills.arrow,0,tip,0,Math.max(144,168*scale),1,.5,0,1);
       }
-      // Show the selected weapon at the tail before launch.
-      ctx.translate(Math.max(0,Math.min(1,(tick-h.due)/h.travel))*length,0);
-      const size = Math.max(.7,scale);
-      ctx.scale(size,size);
-      ctx.fillStyle = '#432519';
-      ctx.fillRect(-18,-3,16,6);
-      ctx.fillStyle = '#ffd16c';
-      ctx.fillRect(-9,-7,4,14);
-      ctx.fillStyle = h.kind==='club' ? '#dd9350' : '#edfaff';
-      ctx.beginPath();
-      if (h.kind==='club') ctx.roundRect(-5,-6,23,12,5);
-      else {
-        ctx.moveTo(-5,-3); ctx.lineTo(11,-3); ctx.lineTo(20,0);
-        ctx.lineTo(11,3); ctx.lineTo(-5,3);
-      }
-      ctx.fill();
+      ctx.restore();
     }
-    ctx.restore();
     if (danger && tick<h.due && (!warning || warning.due>h.due)) warning=h;
   }
   return warning;
@@ -2328,7 +2300,7 @@ function draw() {
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.font = 'bold 15px sans-serif';
       const secs = ((first.due-frame.tick)*rules.tickMs/1000).toFixed(1);
-      ctx.fillText((rocks ? '바위 낙하 ' + count + '곳' : '무기 발사 ' + count + '개') + '  ·  ' + secs + '초',w/2,top+18);
+      ctx.fillText((rocks ? '바위 낙하 ' + count + '곳' : '화살 발사 ' + count + '발') + '  ·  ' + secs + '초',w/2,top+18);
     }
   }
   if (!warning&&!(self?.stunUntil>frame.tick))feedback.status(frame,self,now,w,positions,markers,r);
@@ -2344,7 +2316,7 @@ function draw() {
     ctx.fillText(title + '  ' + seconds.toFixed(1) + '초',w/2,43);
   }
   const moving = frame.players.some(p => world.get(p.id).x !== p.x || world.get(p.id).y !== p.y);
-  const effects = (fanTails.size || inkSlashes.size || plumBlinks.size || frame.hazards.length || frame.cues?.length || frame.walls?.length) &&
+  const effects = (rockTails.size || fanTails.size || inkSlashes.size || plumBlinks.size || frame.hazards.length || frame.cues?.length || frame.walls?.length) &&
     now-tickArrived < (frame.phase==='finished' ? 2000 : 150);
   if ((animatingBars || spotlight || studio?.tracking || layoutMoving || moving || posing || feedback.active || dust.length || swingWarning || effects || plumActive || forceCombos.size || slashes.length || impacts.size || shake || lighting.lights.length) && !animation) {
     animation = requestAnimationFrame(() => {
@@ -2733,8 +2705,14 @@ function update(state) {
       previous.watching !== state.watching) {
     inkSlashes.clear();
     fanTails.clear();
+    rockTails.clear();
   }
   if (state.phase === 'battle') {
+    // Continue only the debris locally once the server retires a landed rock.
+    for (const [id,h] of rockTails)
+      if (state.tick-h.due>=22) rockTails.delete(id);
+    for (const h of state.hazards || [])
+      if (h.kind==='rock' && state.tick>=h.due) rockTails.set(h.id,h);
     // Keep the last pull position for the burst after the server releases the caster.
     for (const [id,c] of fanTails)
       if (state.tick-c.start >= 40) fanTails.delete(id);

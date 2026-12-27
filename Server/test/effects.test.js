@@ -560,7 +560,7 @@ test('SU3 protects only its owner inside the active wall, including on the cast 
   assert.deepEqual([p.hp,q.hp],[250,280]);
   const wall=m.walls[0];
   assert.equal(wall.until,m.tick+60);
-  assert.equal(fx.damage([null,p,10,'club'],m.players),10);
+  assert.equal(fx.damage([null,p,13,'arrow'],m.players),13);
   p.x=wall.x+72;
   assert.equal(fx.damage([q,p,20],m.players),20);
   p.x=wall.x;
@@ -575,6 +575,20 @@ test('SU3 protects only its owner inside the active wall, including on the cast 
   assert.equal(p.hp,230);
 });
 
+test('ordinary counter marks each wall impact once without palm damage',()=>{
+  const [m,p,q,r]=setup('shaolin','tang','hwasan');
+  p.cards=p.cards.filter(id=>id!=='S11');
+  p.now=5;
+  p.rebound={start:0};
+  m.walls.push({x:p.x,y:p.y,until:100,owner:p.id});
+  r.x=q.x;
+  const hits=[],cues=[];
+  fx.releaseCounter(p,m.players,hits,cues);
+  assert.deepEqual(hits.map(h=>h[2]),[12,12]);
+  assert.deepEqual(cues.map(c=>[c.kind,c.target,c.until-c.start]),
+    [q,r].map(v=>['wallImpact',v.id,9]));
+});
+
 test('S08 deals one hit plus a separate S11 collision at the wall',()=>{
   const [m,p,q]=setup('shaolin','tang');
   m.walls.push({x:p.x,y:p.y,until:100,owner:p.id});
@@ -583,6 +597,7 @@ test('S08 deals one hit plus a separate S11 collision at the wall',()=>{
   assert.equal(q.hp,300);
   m.step();
   assert.deepEqual(m.tickHits.map(h=>h.damage),[12,24]);
+  assert.deepEqual(m.cues.filter(c=>c.kind==='S11'||c.kind==='wallImpact').map(c=>c.kind),['S11']);
   assert.equal(q.hp,264);
   m.step();
   assert.equal(q.hp,264);
@@ -727,7 +742,7 @@ test('08 iron guard counts original damage once, environment cannot charge count
   const [m,p,q]=setup('shaolin','hwasan');p.mode='guard';p.iron=40;
   const row=[q,p,30];const n=fx.damage(row,m.players);fx.record(p,q,n,row[6]);
   assert.equal(n,3);assert.equal(p.counter,30);
-  for(const [kind,base,loss] of [['rock',20,20],['sword',15,4],['club',10,1]]){
+  for(const [kind,base,loss] of [['rock',20,20],['arrow',13,2]]){
     p.shield=5;
     assert.equal(fx.damage([null,p,base,kind],m.players),loss);
     assert.equal(p.counter,30);

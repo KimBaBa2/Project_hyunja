@@ -551,7 +551,7 @@ export function nearby(state, self, wide = false, spectator = false) {
     // A visible victim may be pushed by a monk outside the nearest twelve.
     // Keep fixed impacts involving the camera, including a just-eliminated victim.
     if (wide && (visible.has(c.owner) || c.kind==='HU2' && visible.has(c.target))) return true;
-    if(c.kind==='S11')
+    if(c.kind==='wallImpact'||c.kind==='S11')
       return (visible.has(c.target)||visible.has(c.owner)) && distance2(c,focus)<=RULES.sight**2;
     if(c.kind==='S13')
       return focus && (visible.has(c.owner)||distance2(c,focus)<=64.8**2);
@@ -571,7 +571,7 @@ export function nearby(state, self, wide = false, spectator = false) {
   for(let i=0;i<cues.length;i++){
     const c=cues[i];
     // Point effects survive a missing/dead fighter row. No ID is needed to draw them.
-    if(c.kind==='S11'||c.kind==='S13'||c.kind==='S15'){
+    if(c.kind==='wallImpact'||c.kind==='S11'||c.kind==='S13'||c.kind==='S15'){
       const {owner,target,...point}=c;
       cues[i]=point;
     }

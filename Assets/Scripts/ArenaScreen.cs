@@ -175,6 +175,8 @@ namespace Hyunja
         readonly List<(Swing blade, double start)> forceCombos = new();
         readonly List<(Swing swing, double start)> specialPunches = new();
         Texture2D plumAfterimage, diamondBody, rebound;
+        Texture2D wallImpact, fallingRock, arrowPath, arrowShot;
+        readonly List<Hazard> rockTails = new();
         Texture2D lionRoar, wallPalm, weight, guarding, step;
         readonly List<PlumImage> afterimages = new();
         // HU1 leaves the snapshot after eight ticks. Keep its original line through the petal tail.
@@ -431,6 +433,10 @@ namespace Hyunja
             skillPlumBlink = LoadSheet("SkillPlumBlink.png");
             diamondBody = LoadSheet("SkillDiamondBody.png");
             lionRoar = LoadSheet("SkillLionRoar.png");
+            wallImpact = LoadSheet("SkillWallImpact.png");
+            fallingRock = LoadSheet("SkillFallingRock.png");
+            arrowPath = LoadSheet("SkillArrowPath.png");
+            arrowShot = LoadSheet("SkillArrowShot.png");
             wallPalm = LoadSheet("SkillWallBreakPalm.png");
             weight = LoadSheet("SkillThousandWeight.png");
             guarding = LoadSheet("SkillGuardingQi.png");
@@ -485,6 +491,10 @@ namespace Hyunja
             if (skillPlumBlink) Destroy(skillPlumBlink);
             if (diamondBody) Destroy(diamondBody);
             if (lionRoar) Destroy(lionRoar);
+            if (wallImpact) Destroy(wallImpact);
+            if (fallingRock) Destroy(fallingRock);
+            if (arrowPath) Destroy(arrowPath);
+            if (arrowShot) Destroy(arrowShot);
             if (wallPalm) Destroy(wallPalm);
             if (weight) Destroy(weight);
             if (guarding) Destroy(guarding);
@@ -671,6 +681,7 @@ namespace Hyunja
             feature = null;
             castStart = -10;
             following = false;
+            rockTails.Clear();
             inkSlashes.Clear();
             fanTails.Clear();
             afterimages.Clear();
@@ -732,11 +743,17 @@ namespace Hyunja
 
             if (next.phase != "battle")
             {
+                rockTails.Clear();
                 inkSlashes.Clear();
                 fanTails.Clear();
             }
             else
             {
+                // Debris remains visible after the server drops the hazard. Never replay a hit.
+                rockTails.RemoveAll(h => next.tick-h.due >= 22);
+                foreach (var h in next.hazards)
+                    if (h.kind == "rock" && next.tick >= h.due && !rockTails.Exists(old => old.id == h.id))
+                        rockTails.Add(h);
                 // Freeze the last pull position when the caster is released.
                 fanTails.RemoveAll(c => next.tick - c.start >= 40);
                 foreach (var cue in next.cues)
@@ -1431,6 +1448,10 @@ namespace Hyunja
                     case "S13":
                         SkillFrame(lionRoar, 7, 5, (int)(t*30), at, 64.8f*ArenaScale*60/18.5f, .5f, .5f, 0, 1);
                         break;
+                    case "wallImpact":
+                        if ((int)(t*30) < 13) SkillFrame(wallImpact, 13, 3, ((int)cue.angle+1)*13+(int)(t*30),
+                            at, 108*ArenaScale, .5f, .5f, 0, 1);
+                        break;
                     case "S11":
                         if (t < .9f) SkillFrame(wallPalm, 9, 9, ((int)cue.angle+1)*27+(int)(t*30),
                             at, 128*ArenaScale, .5f, .5f, 0, 1);
@@ -1969,70 +1990,49 @@ namespace Hyunja
                 center, 4.4f*r, .5f, .5f, 0, 1);
         }
 
+        void DrawRock(Hazard h, float tick)
+        {
+            // Frame 30 lands at the pivot (80,120), with a 28-pixel warning radius.
+            int index = 30 + Mathf.FloorToInt(tick-h.due);
+            if (index < 52)
+                SkillFrame(fallingRock, 9, 6, index, ArenaPoint(h.x,h.y), h.radius*ArenaScale*160/28, .5f, .6f, 0, 1);
+        }
+
         void DrawHazards()
         {
-            if (state.hazards == null || state.hazards.Length == 0) return;
-            float tick = state.tick + Mathf.Clamp((float)(Time.unscaledTimeAsDouble - arrived) * 1000f / room.rules.tickMs, 0, 2);
+            if (state.hazards.Length == 0 && rockTails.Count == 0) return;
+            float tick = state.tick + Mathf.Clamp((float)(Time.unscaledTimeAsDouble - receivedAt) * 1000f / room.rules.tickMs, 0, 2);
+            GUI.BeginGroup(new Rect(68, 215, 960, 600));
             var matrix = GUI.matrix;
+            foreach (var h in rockTails) DrawRock(h,tick);
             foreach (var h in state.hazards)
             {
-                var start = ArenaPoint(h.x, h.y);
-                float radius = h.radius * ArenaScale;
                 if (h.kind == "rock")
                 {
-                    GUI.BeginGroup(new Rect(68, 215, 960, 600));
-                    float progress = Mathf.InverseLerp(h.start, h.due, tick);
-                    Disc(start, radius, new Color(1f, .14f, .20f, .22f + progress*.36f));
-                    Disc(start, radius, new Color(1f, .28f, .34f), 2);
-                    if (progress < 1) Disc(start, radius*(1-progress), new Color(1f, .69f, .63f), 2);
-                    float fall = Mathf.InverseLerp(.66f, 1f, progress);
-                    if (fall > 0)
-                    {
-                        var at = start - Vector2.up * (radius*2.5f*(1-fall*fall));
-                        Disc(at, radius*.62f, new Color(.32f, .28f, .33f));
-                        Disc(at, radius*.62f, new Color(.89f, .78f, .67f), 2);
-                    }
-                    GUI.EndGroup();
-                    GUI.matrix = matrix;
+                    if (state.tick < h.due || state.phase != "battle") DrawRock(h,tick);
                     continue;
                 }
-
+                Vector2 start = ArenaPoint(h.x,h.y);
                 Vector2 path = ArenaPoint(h.endX,h.endY) - start;
-                float angle = Mathf.Atan2(path.y,path.x) * Mathf.Rad2Deg;
                 float length = path.magnitude;
-                // Rotate in arena coordinates before the window's scale and letterboxing.
-                var origin = new Vector3(68+start.x, 215+start.y, 0);
-                var rotated = matrix * Matrix4x4.TRS(origin, Quaternion.Euler(0,0,angle), Vector3.one);
-                GUI.matrix = rotated;
-                Box(0, -radius, length, radius*2, new Color(1f,.81f,.27f,.12f));
-                for (float i = 0; i < length; i += 14)
-                    Box(i, -1, Mathf.Min(8, length-i), 2, Gold);
-                for (int i=0; i<3; i++)
-                {
-                    float offset = length*(i==0 ? .26f : i==1 ? .74f : 1f);
-                    var tip = new Vector3(offset, 0, 0);
-                    GUI.matrix = rotated * Matrix4x4.TRS(tip, Quaternion.Euler(0,0,32), Vector3.one);
-                    Box(-11, -1, 11, 2, Gold);
-                    GUI.matrix = rotated * Matrix4x4.TRS(tip, Quaternion.Euler(0,0,-32), Vector3.one);
-                    Box(-11, -1, 11, 2, Gold);
-                }
-                GUI.matrix = rotated;
-
-                float x = length * Mathf.Clamp01((tick-h.due)/h.travel);
-                Box(x-18, -3, 16, 6, new Color(.3f,.16f,.1f));
-                Box(x-9, -7, 4, 14, Gold);
-                if (h.kind == "club")
-                {
-                    Box(x-5, -6, 18, 12, new Color(.87f,.58f,.31f));
-                    Disc(new Vector2(x+13,0), 6, new Color(.87f,.58f,.31f));
-                }
-                else
-                {
-                    Box(x-5, -3, 20, 6, Color.white);
-                    Box(x+15, -1, 4, 2, Color.white);
-                }
+                if (length <= 0 || h.travel <= 0) continue;
+                float flight = Mathf.Clamp01((tick-h.due)/h.travel);
+                if (flight >= 1) continue;
+                float angle = Mathf.Atan2(path.y,path.x) * Mathf.Rad2Deg;
+                int index = Mathf.Min(19, (int)(Mathf.InverseLerp(h.start,h.due,tick)*20));
+                GUIUtility.RotateAroundPivot(angle, start);
+                // Keep warning width independent of clipped path length.
+                float height = h.radius * ArenaScale * 40 / 17;
+                float tip = flight * length;
+                GUI.color = new Color(1,1,1,1-flight);
+                GUI.DrawTextureWithTexCoords(new Rect(start.x+tip, start.y-height/2, length-tip, height), arrowPath,
+                    new Rect((index%4+flight)*.25f, (4-index/4)*.2f, (1-flight)*.25f, .2f));
+                GUI.color = Color.white;
+                if (tick >= h.due)
+                    SkillFrame(arrowShot, 1, 1, 0, start+Vector2.right*tip, Mathf.Max(144,168*ArenaScale), 1, .5f, 0, 1);
                 GUI.matrix = matrix;
             }
+            GUI.EndGroup();
         }
 
         bool CompactLabels()
@@ -2509,7 +2509,7 @@ namespace Hyunja
                     foreach (var other in state.hazards) if (other.batch == hazard.batch) n++;
                     float seconds = (hazard.due-state.tick)*room.rules.tickMs/1000f;
                     bool rocks = hazard.kind == "rock";
-                    string title = rocks ? $"바위 낙하 {n}곳" : $"무기 발사 {n}개";
+                    string title = rocks ? $"바위 낙하 {n}곳" : $"화살 발사 {n}발";
                     Label(388, 217, 320, $"{title}  ·  {seconds:0.0}초", 16, rocks ? Red : Gold, TextAnchor.MiddleCenter);
                     break;
                 }
@@ -2536,7 +2536,7 @@ namespace Hyunja
                 var h = state.hits[state.hits.Length-1-i];
                 string source = h.kind switch
                 {
-                    "rock" => "바위", "sword" => "검", "club" => "몽둥이", _ => h.from.ToString()
+                    "rock" => "바위", "arrow" => "화살", _ => h.from.ToString()
                 };
                 int row = 708 + i*37;
                 Label(1098, row, 62, $"#{h.id}", 15, Color.white);

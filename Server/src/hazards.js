@@ -34,7 +34,7 @@ function weaponPath(target,random,rules) {
       dy ? ((dy>0 ? rules.height : 0)-target.y)/dy : Infinity);
   }
   const before = reach(-1), after = reach(1);
-  return {kind:random()<0.5?'sword':'club', radius:hitRadius,
+  return {kind:'arrow', radius:hitRadius,
     x:target.x-before*dir.x, y:target.y-before*dir.y,
     endX:target.x+after*dir.x, endY:target.y+after*dir.y, travel:(before+after)/speed};
 }
@@ -189,7 +189,7 @@ export class Hazards {
       }
       const p = firstContact(h,tick,alive);
       if (!p && tick-h.due<h.travel) return true;
-      if (p) attacks.push([null,p,h.kind==='sword'?15:10,h.kind,unit(h.endX-h.x,h.endY-h.y)]);
+      if (p) attacks.push([null,p,13,h.kind,unit(h.endX-h.x,h.endY-h.y)]);
       // Any surviving projectile below keeps the shared cooldown locked.
       if (aimedAt) aimedAt.weaponReady = prolonged(aimedAt,tick) ? tick+weaponWait : 0;
       if (owner) owner.weaponReady = tick+weaponWait;
@@ -224,8 +224,8 @@ export class Hazards {
 
 export function applyHazardPushes(attacks,rules) {
   for (const [,p,,kind,dir] of attacks) {
-    if (!p.hp || !dir || kind==='sword') continue;
-    const distance = kind==='rock' ? 72 : 36;
+    if (!p.hp || !dir || (kind!=='rock' && kind!=='arrow')) continue;
+    const distance = kind==='rock' ? 72 : 18;
     shove(p,p.x+dir.x*distance,p.y+dir.y*distance);
   }
 }

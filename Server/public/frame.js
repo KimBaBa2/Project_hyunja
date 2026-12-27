@@ -11,8 +11,8 @@ const fivePoisonsBase = scentBase + 32;
 const frameModes = ['attack', 'guard', 'evade'];
 
 // Source zero is reserved for environmental hits. Only those rows use
-// the top two damage bits to distinguish rocks, swords and clubs.
-const hazardKinds = [null,'rock','sword','club'];
+// the top two damage bits to distinguish rocks and arrows.
+const hazardKinds = [null,'rock','arrow'];
 
 // A single swing can produce many hits. Recent hit count needs two bytes even
 // in a 16-player room. Each fighter may have both a previous blade and a new warning.
@@ -45,7 +45,7 @@ function encodeFrame({tick, alive, players, healthEvents, hits, swings, cues = [
   // H07, H12, H14 and S07 follow a visible fighter. Reuse that row instead of retransmitting ID and position.
   let cueSize = 0;
   for (const c of cues) cueSize += monkBody[c.kind] ? 2 :
-    c.kind==='S15'||c.kind==='S11'||c.kind==='S13' ? 5 :
+    c.kind==='S15'||c.kind==='S11'||c.kind==='wallImpact'||c.kind==='S13' ? 5 :
     c.kind==='rebound' ? (tick-c.start<reboundImpact ? 2 : 5) :
     c.kind==='H07' || c.kind==='H12' || c.kind==='H14' || c.kind==='S07' || c.kind==='S07Hit' ? 2 :
     c.kind==='H12Hit' ? 3 : c.kind==='H07Parry' ? 4 : c.cuts ? c.cuts.reduce((n,p)=>n+(p.target==null?3:4),6) : cueBytes;
@@ -204,15 +204,16 @@ function encodeFrame({tick, alive, players, healthEvents, hits, swings, cues = [
       view.setUint8(at++,base+(level&1)*64+age);
       continue;
     }
-    if(c.kind==='S11'||c.kind==='S13'||c.kind==='S15'){
+    if(c.kind==='S11'||c.kind==='wallImpact'||c.kind==='S13'||c.kind==='S15'){
       const x=Math.round(c.x), y=Math.round(c.y), age=tick-c.start;
-      const step=c.kind==='S15', palm=c.kind==='S11';
+      const step=c.kind==='S15', normal=c.kind==='wallImpact', palm=c.kind==='S11'||normal;
       const variant=step ? (c.pose | (c.right?32:0)) : palm ? c.angle+1 : 0;
-      if(!(x>=0&&x<2048&&y>=0&&y<1024)||!Number.isInteger(age)||age<0||age>=(step?14:palm?18:23)||
+      if(!(x>=0&&x<2048&&y>=0&&y<1024)||!Number.isInteger(age)||age<0||age>=(step?14:normal?9:palm?18:23)||
         (step&&(!Number.isInteger(c.pose)||c.pose<0||c.pose>17))||
         (palm&&(!Number.isInteger(variant)||variant<0||variant>2)))throw new RangeError('Invalid Shaolin point');
       view.setUint8(at++,step?15:palm?14:13);
-      view.setUint32(at,variant<<26 | age<<21 | x<<10 | y);
+      // Code 14 uses slopes 0..2 for S11 and 3..5 for ordinary counter impacts.
+      view.setUint32(at,(variant+(normal?3:0))<<26 | age<<21 | x<<10 | y);
       at+=4;
       continue;
     }
@@ -483,7 +484,7 @@ function decodeFrame(data, rules, info, names, withMotion = rules.augments.lengt
       const bits=view.getUint32(at+1), variant=bits>>>26;
       const point={x:bits>>10&2047,y:bits&1023,start:tick-(bits>>21&31)};
       cues.push(code===15 ? {...point,kind:'S15',pose:variant&31,right:!!(variant&32)} :
-        code===14 ? {...point,kind:'S11',angle:variant-1} : {...point,kind:'S13'});
+        code===14 ? {...point,kind:variant>=3?'wallImpact':'S11',angle:variant%3-1} : {...point,kind:'S13'});
       at+=5;
       continue;
     }
