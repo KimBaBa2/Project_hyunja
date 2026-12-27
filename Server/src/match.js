@@ -172,6 +172,9 @@ export class Match {
     fx.prepare(this,alive,attacks);
     for (const p of alive) {
       expirePoison(p,this.tick);
+      // A stopped fighter may finish the initial coil, but cannot emit a trail.
+      if (p.scent && (p.mode !== 'attack' || !p.poison.has(p.scent.target) ||
+          (p.scent.last < this.tick-1 && this.tick-p.scent.start >= 18))) p.scent = null;
       p.beforeX = p.x;
       p.beforeY = p.y;
       if (this.tick<p.stunUntil || p.returning) continue;
@@ -187,6 +190,12 @@ export class Match {
         p.walkTicks++;
       }
       fx.move(p,x,y);
+      if (p.augment==='tang' && p.mode==='attack' && p.cards.includes('T03') &&
+          p.poison.has(p.target) && (p.x!==p.beforeX || p.y!==p.beforeY)) {
+        if (p.scent?.target !== p.target || p.scent.last !== this.tick-1)
+          p.scent = {target:p.target,start:this.tick};
+        p.scent.last = this.tick;
+      }
       // Freeze the step pose in world space. The gathering shards follow the body.
       if(p.gold>this.tick && (!p.stepTrail || this.tick-p.stepTrail.start>=14) &&
         (p.x!==p.beforeX || p.y!==p.beforeY)){
@@ -345,6 +354,11 @@ export class Match {
     }
     const players = this.players.map(p => ({
       id:p.id, nickname:p.nickname, x:Math.round(p.x), y:Math.round(p.y), hp:p.hp, impact:p.impact, mode:p.mode, augment:p.augment, hair:p.hair ?? 0, online:p.online, seq:p.seq,
+      ...(p.scent && !this.result && p.hp && p.mode==='attack' && p.scent.target===p.target &&
+        p.target.hp && !fx.hidden(p.target) && p.poison.get(p.target)?.until>this.tick &&
+        (p.scent.last===this.tick || this.tick-p.scent.start<18) && {
+          scentTarget:p.target.id, scentAge:Math.min(18,this.tick-p.scent.start), scentMoving:p.scent.last===this.tick
+        }),
       ...(poison.has(p) && {poisonStage:poison.get(p)}),
       ...(marked.has(p) && {mountainMark:marked.get(p)}),
       ...(p.mountainBreaks && {mountainBreaks:p.mountainBreaks}),
@@ -443,6 +457,11 @@ export function nearby(state, self) {
     const others = state.players.filter(p => p.hp && p !== center && distance2(p,center) <= RULES.sight ** 2);
     others.sort((a,b) => distance2(a,center) - distance2(b,center) || a.id-b.id);
     players = others.slice(0,RULES.nearbyEnemies);
+    // Keep the focus's actual prey in the bounded camera without adding a row.
+    if (center.scentTarget && !players.some(p=>p.id===center.scentTarget)) {
+      const prey = others.find(p=>p.id===center.scentTarget);
+      if (prey) players[players.length-1] = prey;
+    }
     players.push(center); // draw the focus last, even when everyone converges
     hits = state.hits.filter(h => h.to === center.id || h.from === center.id).slice(-3);
   } else {
@@ -452,6 +471,12 @@ export function nearby(state, self) {
       ((!h.from || ids.has(h.from)) && ids.has(h.to)));
   }
   const visible = new Set(players.map(p => p.id));
+  // Other hunters can point outside this camera. Keep the shared snapshot intact.
+  for (const [i,p] of players.entries()) {
+    if (!p.scentTarget || visible.has(p.scentTarget)) continue;
+    const {scentTarget,scentMoving,scentAge,...body} = p;
+    players[i] = body;
+  }
   const swings = state.swings.filter(s => visible.has(s.from) ||
     (focus && distance2(s,focus) <= (s.reach?s.reach**2+(s.width/2)**2:s.thrust ? fist.reach**2 + (fist.width/2)**2 : sword.reach**2)));
   const record = self.rank ? {

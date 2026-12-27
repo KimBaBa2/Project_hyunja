@@ -3,6 +3,9 @@
 // Shaolin aim uses 0 (none) or 1..360. Hwasan never aims a punch, so
 // codes 361..392 carry duration (1..8 ticks), facing and age (0..1).
 const cutBase = 361;
+// T03 never aims a punch. Codes 393..408 (moving) and 409..424 (coil only)
+// identify one of at most 16 visible players. Only these poses use Y bits 11..15.
+const scentBase = cutBase + 32;
 const frameModes = ['attack', 'guard', 'evade'];
 
 // Source zero is reserved for environmental hits. Only those rows use
@@ -35,7 +38,7 @@ const frameFeedbackCodes = new Map(frameFeedbackKinds.map((kind,i) => [kind,i]))
 // Zero means the fighter has no cards and the page falls back to the sect defaults.
 const tenths = value => Math.round((value ?? 0) * 10);
 
-function encodeFrame({tick, alive, players, hits, swings, cues = [], walls = [], images = [], feedback = [], gauge, skillCasts = []}, self, rules, withPoison = true) {
+function encodeFrame({tick, alive, players, hits, swings, cues = [], walls = [], images = [], feedback = [], gauge, skillCasts = []}, self, rules, withPoison = true, withScent = withPoison) {
   const stealthLeft = Math.max(0, (self.stealthReady ?? 0) - tick);
   // H07, H12, H14 and S07 follow a visible fighter. Reuse that row instead of retransmitting ID and position.
   let cueSize = 0;
@@ -100,6 +103,16 @@ function encodeFrame({tick, alive, players, hits, swings, cues = [], walls = [],
       if (p.augment !== 'hwasan' || aim || !Number.isInteger(age) || age < 0 || age > 1 ||
           !Number.isInteger(duration) || duration < 1 || duration > 8) throw new RangeError('Invalid sword pose');
       aim = cutBase + (duration-1)*4 + (p.cut.right ? 2 : 0) + age;
+    }
+    if (withScent && p.scentTarget) {
+      const index = players.findIndex(q=>q.id===p.scentTarget);
+      if (index >= 0) {
+        if (index>15 || aim || p.augment!=='tang' || p.y<0 || p.y>2047 ||
+            !Number.isInteger(p.scentAge) || p.scentAge<0 || p.scentAge>18)
+          throw new RangeError('Invalid scent pose');
+        aim = scentBase + index + (p.scentMoving ? 0 : 16);
+        view.setUint16(at + 4, p.y | p.scentAge << 11);
+      }
     }
     view.setUint16(at + 10, aim | p.spraying << 9 | stun << 10);
     // The bits above reach and width carry the hidden flag and a shield of up to 31.
@@ -318,6 +331,7 @@ function decodeFrame(data, rules, info, names) {
   let imageCount = view.getUint8(18);
   if (imageCount === 255) { imageCount = view.getUint16(at); at += 2; }
   if(cueCount===255){cueCount=view.getUint16(at);at+=2;}
+  const rows = at;
   for (let i = view.getUint8(11); i > 0; i--, at += playerBytes) {
     const id = view.getUint16(at), bits = view.getUint16(at + 8);
     const cue = view.getUint16(at+10);
@@ -328,7 +342,14 @@ function decodeFrame(data, rules, info, names) {
       hp:view.getUint16(at + 6), mode:frameModes[bits & 3], online:Boolean(bits & 4), hair:(bits >> 2 & 2) | (bits >> 7 & 1),
       walkFrame:bits >> 4 & 7, augment:rules.augments[(bits >> 8 & 15) - 1]?.id ?? ''};
     const cut = (cue & 511) - cutBase;
-    if (cut >= 0) {
+    if ((cue & 511) >= scentBase) {
+      const pose = (cue & 511)-scentBase;
+      player.aim = -1;
+      player.scentTarget = view.getUint16(rows + (pose & 15)*playerBytes);
+      player.scentMoving = pose < 16;
+      player.scentAge = player.y >> 11;
+      player.y &= 2047;
+    } else if (cut >= 0) {
       player.aim = -1;
       player.cut = {tick:tick-(cut & 1), ticks:1+(cut >> 2), right:!!(cut & 2)};
     }
@@ -488,4 +509,4 @@ function decodeFrame(data, rules, info, names) {
     tick, alive:view.getUint8(4), players, hits, swings, cues, walls, images};
 }
 
-globalThis.battleFrame = {encodeFrame, decodeFrame, protocol:'arena-poison-v1'};
+globalThis.battleFrame = {encodeFrame, decodeFrame, protocol:'arena-scent-v1'};

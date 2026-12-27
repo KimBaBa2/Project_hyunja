@@ -33,6 +33,8 @@ namespace Hyunja
 
     [Serializable] internal class Fighter
     {
+        public int scentTarget = 0, scentAge = 0;
+        public bool scentMoving = false;
         public int poisonStage = 0, mountainMark = 0, mountainBreaks = 0;
         public int id = 0, x = 0, y = 0, hp = 0, impact = 0, walkFrame = 0, hair = 0;
         public string mode = "", augment = "", nickname = "";
@@ -149,7 +151,7 @@ namespace Hyunja
         Welcome room;
         BattleState state;
         Texture2D qr, characters, attack, attackStrong, dustSheet, thrust, background;
-        Texture2D skillFist, quickFist, hundredStep, poisonSheet, mountainMarkSheet, skillGold, skillMint, skillWall, poisonWind, skillFan, skillRain, skillInk, skillPlum, skillPlumBlink;
+        Texture2D skillFist, quickFist, hundredStep, scentSheet, poisonSheet, mountainMarkSheet, skillGold, skillMint, skillWall, poisonWind, skillFan, skillRain, skillInk, skillPlum, skillPlumBlink;
         Texture2D qiGuard, qiGuardHit;
         readonly HashSet<int> qiLabels = new();
         Texture2D veilBack, veilFront, parry, forceStack, forceCombo, whirlBack, whirlFront;
@@ -338,6 +340,7 @@ namespace Hyunja
             thrust = LoadSheet("Thrust.png");
             skillFist = LoadSheet("SkillFist.png");
             quickFist = LoadSheet("SkillQuickFist.png");
+            scentSheet = LoadSheet("SkillSoulScent.png");
             poisonSheet = LoadSheet("SkillPoisonStack.png");
             mountainMarkSheet = LoadSheet("SkillMountainBreakFistMark.png");
             hundredStep = LoadSheet("SkillHundredStepFist.png");
@@ -386,6 +389,7 @@ namespace Hyunja
             if (thrust) Destroy(thrust);
             if (skillFist) Destroy(skillFist);
             if (quickFist) Destroy(quickFist);
+            if (scentSheet) Destroy(scentSheet);
             if (poisonSheet) Destroy(poisonSheet);
             if (mountainMarkSheet) Destroy(mountainMarkSheet);
             if (hundredStep) Destroy(hundredStep);
@@ -1060,6 +1064,35 @@ namespace Hyunja
             foreach (var combo in forceCombos)
                 if (combo.blade.from == p.id) return 16;
             return 0;
+        }
+
+        // Five elevations from the supplied shader, followed by its Distance=0 trail.
+        void DrawScent(bool dense, float radius, bool front)
+        {
+            foreach (var p in state.players)
+            {
+                if (p.scentTarget == 0 || (front ? p.scentAge >= 18 : !p.scentMoving) ||
+                    !fighters.TryGetValue(p.scentTarget, out var target) ||
+                    blinking.Contains(p.id) || blinking.Contains(target.id)) continue;
+                Vector2 a = dense ? markers[p.id] : FighterPoint(p.x, p.y);
+                Vector2 b = dense ? markers[target.id] : FighterPoint(target.x, target.y);
+                var delta = b - a;
+                if (delta.sqrMagnitude < 1) continue;
+                var feet = a + Vector2.up * (radius * .8f);
+                float angle = Mathf.Atan2(delta.y, delta.x) * Mathf.Rad2Deg;
+                if (!front)
+                {
+                    SkillFrame(scentSheet, 9, 12, 94 + state.tick % 10, feet, radius * 6, .5f, .5f, angle, 1);
+                    continue;
+                }
+                // Undo the graph's floor projection before choosing a direction.
+                int elevation = Mathf.RoundToInt(Mathf.Atan2(-delta.y, .595f * Mathf.Abs(delta.x)) * 4 / Mathf.PI);
+                float rad = elevation * Mathf.PI / 4;
+                var axis = new Vector2(Mathf.Cos(rad) * Mathf.Sign(delta.x), -.595f * Mathf.Sin(rad));
+                float width = delta.magnitude * 48 / (14 * axis.magnitude);
+                SkillFrame(scentSheet, 9, 12, (2 + elevation) * 18 + p.scentAge, feet, width,
+                    .5f, .5f, angle - Mathf.Atan2(axis.y, axis.x) * Mathf.Rad2Deg, 1, delta.x < 0);
+            }
         }
 
         void DrawBodyEffects(bool dense, bool front)
@@ -2066,7 +2099,9 @@ namespace Hyunja
             DrawForceCombos(dense, bodyRadius);
             DrawPlumBlinks(dense, false);
             DrawBodyEffects(dense, false);
+            DrawScent(dense, bodyRadius, false);
             lighting.DrawBodies();
+            DrawScent(dense, bodyRadius, true);
             DrawBodyEffects(dense, true);
             DrawPlumBlinks(dense, true);
             DrawAccents(dense);
