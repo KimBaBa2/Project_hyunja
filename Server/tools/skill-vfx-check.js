@@ -107,6 +107,33 @@ for(let age=0;age<=33;age++){
   if([0,4,8,15,16,20,29,33].includes(age))
     samples.set(800+age,structuredClone({...plumMatch.snapshot(),spectators:0}));
 }
+// S03 pulls two targets with one release. Keep the return visible after the swing expires.
+const shaolin=new Match();
+const monk=Object.assign(shaolin.join(),{x:790,y:450,ready:999,augment:'shaolin',root:100,
+  cards:'S03 S06 S08 S11 S15 SU1'.split(' ')});
+for(const x of [645,695])Object.assign(shaolin.join(),{x,y:450,augment:'shaolin',ready:999,root:100,cards:['S02']});
+shaolin.tick=20;
+monk.first=true;
+for(let age=0;age<=11;age++){
+  if(age===1)monk.punch={x:-1,y:0,due:22};
+  shaolin.step();
+  samples.set(1000+age,structuredClone({...shaolin.snapshot(),spectators:0}));
+}
+assert.equal(samples.get(1001).swings[0].pull,145);
+assert.equal(samples.get(1001).feedback.filter(e=>e.kind==='S03').length,2);
+// During SU1 only the successful release uses S03. The normal flurry and finisher resume.
+const combo=new Match();
+const casterS=Object.assign(combo.join(),{x:650,y:450,augment:'shaolin',root:100,ready:999,
+  cards:monk.cards});
+Object.assign(combo.join(),{x:750,y:450,augment:'shaolin',root:100,ready:999,cards:['S02']});
+combo.tick=20;
+assert.equal(ultimate(casterS,20,combo.players),'applied');
+for(let age=0;age<=60;age++){
+  if(age===1 || age===9)casterS.punch={x:1,y:0,due:combo.tick+1};
+  combo.step();
+  casterS.ready=999;
+  if([0,1,2,9,60].includes(age))samples.set(1100+age,structuredClone({...combo.snapshot(),spectators:0}));
+}
 for(const [age,s] of samples) await writeFile(dir+'/'+age+'.json',JSON.stringify(s));
 await writeFile(dir+'/rules.json',JSON.stringify({rules:RULES,url:'local'}));
 const game=await serve({port:0,screenPort:0});
@@ -123,8 +150,13 @@ try{
     await page.evaluate(()=>{ws.onmessage=null;frame=null;});
     const show=async (age,focus=1,watching=false)=>{
       const state=samples.get(age);
-      const view=mobile?{...nearby(state,watching?{watching:focus}:state.players[focus-1]),
-        selfId:watching?0:focus,ultimate:watching?undefined:age>=900 || (age>=300 && age<=360)?'매화무영검':focus===1?'백팔나한권':'만천화우',used:!watching}:state;
+      let view=mobile?{...nearby(state,watching?{watching:focus}:state.players[focus-1]),
+        selfId:watching?0:focus,ultimate:watching?undefined:(age>=900 && age<1000) || (age>=300 && age<=360)?'매화무영검':focus===1?'백팔나한권':'만천화우',used:!watching}:state;
+      if(mobile && age>=1000){
+        const {encodeFrame,decodeFrame}=globalThis.battleFrame;
+        const names=Object.fromEntries(view.players.map(p=>[p.id,p.nickname]));
+        view=decodeFrame(encodeFrame(view,{id:view.selfId},RULES),RULES,view,names);
+      }
       return page.evaluate(state=>{
         performance.now=()=>state.tick*rules.tickMs;
         update(state);
@@ -275,6 +307,24 @@ try{
     assert.deepEqual(await show(808),{afterimage:462});
     assert.deepEqual(await show(808),{afterimage:462});
     assert.deepEqual(await show(833),{});
+    for(const [focus,watching] of mobile?[[1,false],[2,false],[1,true]]:[[1,false]]){
+      await page.evaluate(()=>{frame=null;});
+      const pull=age=>show(1000+age,focus,watching);
+      assert.deepEqual(await pull(0),{});
+      assert.deepEqual(await pull(1),{hundredStep:0});
+      assert.deepEqual(await pull(2),{hundredStep:1});
+      assert.deepEqual(await pull(2),{hundredStep:1});
+      if(!watching && focus===1)await page.screenshot({path:dir+'/pull-'+screen+'.png'});
+      assert.deepEqual(await pull(3),{hundredStep:3});
+      assert.deepEqual(await pull(9),{hundredStep:12});
+      assert.deepEqual(await pull(11),{});
+    }
+    await page.evaluate(()=>{frame=null;});
+    assert.deepEqual(await show(1100),{});
+    assert.deepEqual(await show(1101),{hundredStep:0});
+    assert.deepEqual(await show(1102),{hundredStep:1});
+    assert.deepEqual(await show(1109),{fist:13});
+    assert.deepEqual(await show(1160),{fist:90});
     // Identical poses can occupy one position. A later cast has its own clock.
     const overlap=await page.evaluate(()=>{
       const image={x:690,y:450,walkFrame:0,hair:0,right:false,until:56};
@@ -317,7 +367,7 @@ try{
   // The web sheets are lossless WebP. Read stored pixels through WebGL, because a 2D canvas
   // premultiplies alpha and rounds the two formats differently.
   const compare=await browser.newPage();
-  for(const name of ['Fist','Gold','Mint','Fan','Rain','Wall','InkSlash','PlumSeal','PlumBlink','VeilBack','VeilFront','Parry','QiGuard','QiGuardHit','ForceStack','ForceCombo','WhirlBack','WhirlFront','PlumAfterimage']){
+  for(const name of ['HundredStepFist','Fist','Gold','Mint','Fan','Rain','Wall','InkSlash','PlumSeal','PlumBlink','VeilBack','VeilFront','Parry','QiGuard','QiGuardHit','ForceStack','ForceCombo','WhirlBack','WhirlFront','PlumAfterimage']){
     const web=await readFile('public/Skill'+name+'.webp','base64');
     const unity=await readFile('../Assets/Resources/Skill'+name+'.png.bytes','base64');
     const same=await compare.evaluate(async urls=>{
@@ -342,7 +392,7 @@ try{
     assert.ok(same,'Skill'+name+' differs from the Unity sheet');
   }
   assert.deepEqual(errors,[]);
-  console.log('Verified all nineteen sheets including Plum Afterimage, Whirlwind Sword, Qi Guard, Sword Veil and three parries, burst/finisher frames, expiry, camera cut, repeated snapshot and Unity pixel parity');
+  console.log('Verified all twenty sheets including Hundred Step Fist, Plum Afterimage, Whirlwind Sword, Qi Guard, Sword Veil and three parries, burst/finisher frames, expiry, camera cut, repeated snapshot and Unity pixel parity');
 }finally{
   await browser?.close();
   game.close();
