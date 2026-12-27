@@ -323,16 +323,20 @@ test('only the public arena files allow anonymous cross-origin reads',async()=>{
     assert.equal((await read(path)).headers.get('access-control-allow-origin'),null);
   assert.equal((await read('/arena/index.html')).status,404);
   assert.equal((await read('/arena/app.js','POST')).status,405);
+  const policy=(await read('/admin')).headers.get('content-security-policy');
+  assert.match(policy,/frame-src https:\/\/\*\.trycloudflare\.com;/);
+  assert.match(policy,/frame-ancestors 'none'/);
 });
 
 test('multi-room invitations resolve only on the signed PC and never expose host credentials', async t=>{
   const site=setup(), grant='a'.repeat(64), key='b'.repeat(64);
   const rooms={mode:'rooms',admin:true,protected:true,grant};
+  let wallUrl='https://other.trycloudflare.com/watch/'+'a'.repeat(48);
   assert.equal(await site.put({mode:'rooms'}),400);
   t.mock.method(globalThis,'fetch',async (url,opts)=>{
     if(url.endsWith('/host-ready')) return new Response('ready');
     assert.equal(opts.headers['X-Arena-Room-Key'],key);
-    return Response.json({round:'x',phase:'waiting',roster:[]});
+    return Response.json({round:'x',phase:'waiting',roster:[],wallUrl});
   });
   assert.equal(await site.put(rooms),204);
   assert.deepEqual(await (await site.publicInfo()).json(),{mode:'rooms'});
@@ -342,7 +346,10 @@ test('multi-room invitations resolve only on the signed PC and never expose host
     assert.equal(result.headers.get('cache-control'),'no-store');
   }
   assert.equal((await site.call('/room/123')).status,404);
-  assert.equal((await site.host({action:'status'},undefined,undefined,{'x-arena-room-key':key})).status,200);
+  const status=async()=> (await site.host({action:'status'},undefined,undefined,{'x-arena-room-key':key})).json();
+  assert.equal((await status()).wallUrl,undefined);
+  wallUrl=wallUrl.replace('other.','match.');
+  assert.equal((await status()).wallUrl,wallUrl);
   site.expire();
   assert.equal((await site.call('/room/12345678')).headers.get('location'),'/?closed');
 });

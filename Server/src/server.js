@@ -100,11 +100,12 @@ async function createArena({display, origin, openTunnel, portal, adminCode, stan
   const retired = new Set();
   let lobbyId = randomBytes(12).toString('hex');
   let key, path, adminRound, rotating = false;
+  let displayedResult, previousRound;
   let admission = adminCode && !standby ? createAdmission() : undefined;
   let room = new Room(match);
   const connections = new Map();
-  // Players, spectators and unnamed lobby clients share one budget. The local
-  // display and admin requests do not occupy a phone seat.
+  // Players, spectators and unnamed lobby clients share one budget.
+  // Displays and admin requests do not occupy a phone seat.
   const phoneLimit = RULES.capacity, screenLimit = 8;
   function seats() {
     let reserved = 0;
@@ -124,6 +125,9 @@ async function createArena({display, origin, openTunnel, portal, adminCode, stan
   const sockets = new WebSocketServer({noServer: true, maxPayload: 512, perMessageDeflate: false});
   let qr, timer, heartbeat, disposed = false;
   const roomUrl = roomNumber && (portal ? portalUrl : origin) + '/room/' + lobbyId;
+  // Only the authenticated host receives this room-scoped display link.
+  // It survives round changes independently of the QR and player sessions.
+  const wallPath = roomNumber && adminCode && '/watch/' + randomBytes(24).toString('hex');
 
   async function invite() {
     const nextKey = randomBytes(12).toString('hex');
@@ -133,10 +137,14 @@ async function createArena({display, origin, openTunnel, portal, adminCode, stan
         {margin:4, scale:6, errorCorrectionLevel:'M'});
       qr = image.toString('base64');
     }
+    setRoundPath(nextKey);
+  }
+
+  function setRoundPath(nextKey) {
     if (path) retired.add(path);
     key = nextKey;
     adminRound = randomBytes(12).toString('hex');
-    path = nextPath;
+    path = '/join/' + key;
   }
 
   function snapshot() {
@@ -148,7 +156,39 @@ async function createArena({display, origin, openTunnel, portal, adminCode, stan
   }
 
   function wallState(state) {
+    if (displayedResult) return displayedResult;
     return roomNumber && !standby ? {...state,roomNumber} : state;
+  }
+
+  function resetRoster(required) {
+    admission = adminCode && !standby ? createAdmission() : undefined;
+    match = new Match({fullRoster:required === RULES.capacity});
+    match.required = required;
+    connections.clear();
+    room = new Room(match);
+  }
+
+  // Numbered rooms keep the same QR. Commit the result and open admission in
+  // one tick, even when all viewers have temporarily disconnected.
+  function finishHostedRound() {
+    const final = snapshot();
+    const records = new Map();
+    for (const [token,member] of room.members) {
+      const ws = connections.get(member);
+      const view = room.view(final,member);
+      const {selfId,record} = view;
+      records.set(token,{selfId,record,kills:member.player?.kills ?? 0});
+      // The last frame must not be skipped by the normal slow-link filter.
+      if (ws) {
+        sendView(ws,final,{...view,canReturn:true});
+        ws.close(4007,'Results');
+      }
+    }
+    previousRound = {path,records,result:final.result};
+    displayedResult = {...final,phase:'finished',roomNumber,acceptingNext:true};
+    setRoundPath(randomBytes(12).toString('hex'));
+    resetRoster(match.required);
+    broadcast();
   }
 
   async function nextRound(expectedKey, required = match.required, closing = false) {
@@ -159,18 +199,15 @@ async function createArena({display, origin, openTunnel, portal, adminCode, stan
       if (disposed) return false;
       if (closing) {
         standby = true;
-        admission = undefined;
+        displayedResult = previousRound = undefined;
         retired.clear();
         lobbyId = randomBytes(12).toString('hex');
-      } else admission = adminCode ? createAdmission() : undefined;
-      match = new Match({fullRoster:required === RULES.capacity});
-      match.required = required;
-      connections.clear();
-      room = new Room(match);
+      }
+      resetRoster(required);
       announce(snapshot());
       // A new socket also renews the Unity welcome/QR. Old inputs lose ownership first.
       for (const ws of sockets.clients) {
-        if (closing && ws.member) ws.close(4005, 'Room closed');
+        if (closing && (ws.member || ws.remoteWall)) ws.close(4005, 'Room closed');
         else ws.close(ws.member ? 4003 : 4004, 'New round');
       }
       return true;
@@ -203,27 +240,36 @@ async function createArena({display, origin, openTunnel, portal, adminCode, stan
       ws?.close(4006,'Removed by host');
       broadcast();
     } else if (action === 'start' || action === 'startWithBots') {
-      if (standby || match.result) return null;
+      if (standby || match.result || displayedResult) return null;
       const now = performance.now();
       const started = action === 'startWithBots' ? room.startWithBots(now) : room.start(now);
       if (!started) return null;
+      broadcast();
+    } else if (action === 'next' && roomNumber) {
+      if (!displayedResult) return null;
+      displayedResult = undefined;
+      match.required = required;
+      match.fullRoster = required === RULES.capacity;
       broadcast();
     } else if (action === 'next' || action === 'close') {
       if (!await nextRound(key,required,action === 'close')) return null;
     }
     return {...hostStatus(adminRound,snapshot(),admission),seats:seats(),
-      ...(roomNumber && !standby ? {roomNumber,roomUrl,qr} : {})};
+      ...(displayedResult ? {showingResult:true} : {}),
+      ...(roomNumber && !standby ? {roomNumber,roomUrl,qr,wallUrl:origin + wallPath} : {})};
   }
 
   function handleRequest(screen, req, res) {
     res.setHeader('Cache-Control', 'no-store');
     const expectedHost = screen ? display.host : origin && new URL(origin).host;
     const wsOrigin = screen ? 'ws://' + expectedHost : origin?.replace(/^http/, 'ws');
+    const remoteWall = !screen && req.url === wallPath;
+    const parent = origin.startsWith('https:') ? portalUrl : 'http://127.0.0.1:*';
     const fromSite = !screen && portal && adminCode && openTunnel && req.url === path;
     const assets = fromSite ? ' '+assetRoot : '';
     res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'"+assets+
       "; style-src 'self'"+assets+"; img-src 'self' data:"+assets+"; connect-src 'self' " +
-      wsOrigin + "; frame-ancestors 'none'; base-uri 'none'; object-src 'none'");
+      wsOrigin + "; frame-ancestors " + (remoteWall ? parent : "'none'") + "; base-uri 'none'; object-src 'none'");
     res.setHeader('Referrer-Policy', 'no-referrer');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     if (!screen && qr && adminCode && req.headers.host === expectedHost) {
@@ -231,21 +277,32 @@ async function createArena({display, origin, openTunnel, portal, adminCode, stan
         return res.writeHead(200,{'Content-Type':'text/plain'}).end('ready');
       if (req.url === '/host' || req.url === '/host-session')
         return host(req,res).catch(() => res.writeHead(500).end());
+      // This page contains no result data. It restores the tab's history entry.
+      if (multi && req.url === '/result' && req.method === 'GET')
+        return res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}).end(pages.get('/phone')[0]);
       if (standby && !(multi && pages.has(req.url))) return res.writeHead(404).end('Waiting for the host.');
     }
     if (!screen && qr && req.method === 'GET' && req.headers.host === expectedHost && retired.has(req.url)) {
+      // Recover a missed final frame only for the previous round's own cookie.
+      const record = previousRound?.path === req.url && previousRound.records.get(session(req));
+      if (record) {
+        const data = encodeURIComponent(JSON.stringify({...record,result:previousRound.result,lobbyId}));
+        const body = pages.get('/phone')[0].toString('utf8').replace('<body>','<body data-recap="'+data+'">');
+        return res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}).end(body);
+      }
       res.writeHead(302, {Location:path}).end();
       return;
     }
-    const entry = req.url === (screen ? '/' : path);
+    const entry = remoteWall || req.url === (screen ? '/' : path);
     let asset;
-    if (entry) asset = pages.get(screen ? '/wall' : '/phone');
+    if (entry) asset = pages.get(screen || remoteWall ? '/wall' : '/phone');
     else if (!['/phone','/wall','/entry'].includes(req.url)) asset = pages.get(req.url);
     if (!qr || req.method !== 'GET' || !asset || req.headers.host !== expectedHost) {
       res.writeHead(404).end('This match is unavailable.');
       return;
     }
-    if (entry && !screen && (admission || !hasSeat(session(req)))) {
+    const phoneEntry = entry && !screen && !remoteWall;
+    if (phoneEntry && (admission || !hasSeat(session(req)))) {
       if (match.result) admission?.expire();
       const token = session(req);
       const action = admission ? admission.entry(token,res,path,origin.startsWith('https:'),!hasSeat(token)) : 'full';
@@ -255,7 +312,7 @@ async function createArena({display, origin, openTunnel, portal, adminCode, stan
         return res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}).end(body);
       }
       if (fromSite) return res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}).end(sitePhone);
-    } else if (entry && !screen && !session(req)) {
+    } else if (phoneEntry && !session(req)) {
       const secure = origin.startsWith('https:') ? '; Secure' : '';
       res.setHeader('Set-Cookie', 'hyunja=' + randomBytes(24).toString('base64url') +
         '; Path=' + path + '; HttpOnly; SameSite=Lax' + secure);
@@ -275,13 +332,15 @@ async function createArena({display, origin, openTunnel, portal, adminCode, stan
     }
     res.writeHead(200, {'Content-Type': asset[1].startsWith('text/') ? asset[1] + '; charset=utf-8' : asset[1]}).end(asset[0]);
   }
-  function upgrade(screen, req, socket, head) {
+  function upgrade(localScreen, req, socket, head) {
       const token = session(req);
-      const allowed = screen
+      const remoteWall = !localScreen && req.url === wallPath;
+      const screen = localScreen || remoteWall;
+      const allowed = localScreen
         ? req.url === '/screen' && req.headers.host === display.host &&
           (!req.headers.origin || req.headers.origin === 'http://' + display.host)
-        : !standby && origin && req.url === path + '/play' && token && req.headers.origin === origin &&
-          req.headers.host === new URL(origin).host && (!adminCode || admission?.canConnect(token));
+        : !standby && origin && req.headers.origin === origin && req.headers.host === new URL(origin).host &&
+          (remoteWall || (req.url === path + '/play' && token && (!adminCode || admission?.canConnect(token))));
       if (!qr || !allowed) return socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
       const refuse = () => socket.end('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n');
       if (screen) {
@@ -306,9 +365,10 @@ async function createArena({display, origin, openTunnel, portal, adminCode, stan
         ws.on('pong', () => { ws.active = true; });
         ws.active = true;
         if (screen) {
+          ws.remoteWall = remoteWall;
           screens++;
           ws.once('close', () => { screens--; });
-          send(ws, {type:'welcome', key:adminCode ? undefined : key, qr, url:origin + path, roomNumber, rules:RULES, allowBots,
+          send(ws, {type:'welcome', key:adminCode ? undefined : key, qr, url:roomUrl || origin + path, roomNumber, rules:RULES, allowBots,
             botCards:allowBots ? cards.map(({id,name,sect,round}) => ({id,name,sect,round})) : undefined});
           send(ws, wallState(snapshot()));
           if (adminCode) return; // Display sockets never accept commands in hosted games.
@@ -399,9 +459,10 @@ async function createArena({display, origin, openTunnel, portal, adminCode, stan
 
   // Positions change every frame and travel as binary. Names are fixed for a round and sent once.
   // Everything else is resent only when it differs.
-  function sendView(ws, state) {
+  function sendView(ws, state, view) {
     if (ws.readyState !== WebSocket.OPEN) return;
-    const {tick, alive, players, hits, swings, cues, walls, images, feedback, gauge, targetNames, ...rest} = room.view(state, ws.member);
+    view ??= room.view(state,ws.member);
+    const {tick, alive, players, hits, swings, cues, walls, images, feedback, gauge, targetNames, ...rest} = view;
     if (room.started && !ws.named) {
       ws.named = true;
       send(ws, {type:'names', names:Object.fromEntries(state.players.map(p => [p.id, p.nickname]))});
@@ -428,7 +489,12 @@ async function createArena({display, origin, openTunnel, portal, adminCode, stan
     for (const ws of sockets.clients) {
       // A slow link skips to the newest state. The heartbeat drops one that never recovers.
       if (ws.bufferedAmount > 1024) continue;
-      if (!ws.member) send(ws, wallState(state));
+      if (!ws.member) {
+        // Refresh a stationary result below the browser's six-second timeout.
+        if (displayedResult && ws.nextResultAt > performance.now()) continue;
+        ws.nextResultAt = displayedResult ? performance.now()+2000 : 0;
+        send(ws, wallState(state));
+      }
       else if (connections.get(ws.member) === ws) sendView(ws, state);
     }
   }
@@ -477,6 +543,7 @@ async function createArena({display, origin, openTunnel, portal, adminCode, stan
       while (now >= due) {
         const placing = room.zoneEnd !== null;
         room.step(due);
+        if (roomNumber && match.result) finishHostedRound();
         // Publish the exact starting sites before any catch-up movement.
         if (placing && room.zoneEnd === null) {
           broadcast();
@@ -500,8 +567,8 @@ async function createArena({display, origin, openTunnel, portal, adminCode, stan
     return {handleRequest,upgrade,manage,refreshDisplays,
       get url() { return origin + path; },
       get lobbyId() { return lobbyId; },
-      get idle() { return !connections.size && (room.waiting || !!match.result); },
-      accepts(route) { return path === route || retired.has(route); },
+      get idle() { return !connections.size && !(displayedResult && screens) && (room.waiting || !!match.result); },
+      accepts(route) { return path === route || wallPath === route || retired.has(route); },
       restart:() => nextRound(key), reconnectTunnel, close};
   } catch (error) {
     close();
@@ -538,7 +605,7 @@ export async function serve({port = 8787, screenPort = 8788, publicOrigin, openT
     (arena || base).handleRequest(screen,req,res);
   }
   const phones = http.createServer((req,res)=>request(false,req,res));
-  // A separate loopback-only listener keeps Unity and the browser wall out of the tunnel.
+  // Unity and local controls stay on loopback. Remote walls use their own read-only links.
   const display = http.createServer((req,res)=>request(true,req,res));
   for (const server of [phones,display]) {
     server.on('upgrade',(req,socket,head)=>{

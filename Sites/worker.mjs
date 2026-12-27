@@ -144,6 +144,7 @@ async function manage(request,env) {
     const state = await upstream.json();
     if (login) return /^[a-f0-9]{64}$/.test(state?.token) ? Response.json({token:state.token},{headers}) : empty(502);
     if (typeof state.round !== 'string' || !Array.isArray(state.roster)) return empty(502);
+    if (state.wallUrl && !state.wallUrl.startsWith(new URL(match.url).origin+'/watch/')) delete state.wallUrl;
     if (state.phase === 'standby' || state.phase === 'finished') delete state.entryCode;
     state.canChangePassword=owner && !delegated;
     return Response.json(state,{headers});
@@ -179,8 +180,11 @@ export async function handle(request,env,assets) {
         'cache-control':'public, no-cache, no-transform'}
     });
   }
+  const frameHosts = ['https://*.trycloudflare.com'];
+  if (/^https:\/\/[a-z0-9.-]+(:[0-9]+)?$/i.test(env.ARENA_ORIGIN))
+    frameHosts.push(env.ARENA_ORIGIN);
   return new Response(request.method === 'HEAD' ? null : binary ? imageBytes(asset) : body, {
-    headers:{...headers,...(path === '/admin' ? {'content-security-policy':"default-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"} : {}),
+    headers:{...headers,...(path === '/admin' ? {'content-security-policy':"default-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'self'; frame-src "+frameHosts.join(' ')+"; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"} : {}),
       'content-type':type,'cache-control':path === '/admin' ? 'no-store' : binary ? 'public,max-age=3600' : 'no-cache'}
   });
 }

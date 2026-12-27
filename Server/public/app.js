@@ -1,6 +1,7 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const wall = Boolean($('invite'));
+if (wall && window !== window.top) document.querySelector('.wall').classList.add('embedded');
 const buttons = [...document.querySelectorAll('button[data-mode]')];
 const names = {attack:'공격', guard:'수비', evade:'회피'};
 const colors = {attack:'#ff9776', guard:'#59e3ba', evade:'#95c7ff'};
@@ -1904,10 +1905,11 @@ function showRoomCode(code) {
 }
 
 function showWall(state) {
-  showRoomCode(state.standby || state.result ? null : state.roomNumber);
+  const closed = !!state.result && !state.acceptingNext;
+  showRoomCode(state.standby || closed ? null : state.roomNumber);
   const waiting = state.phase === 'waiting' && !state.standby;
-  $('invite').hidden = !!state.result;
-  $('closed').hidden = !state.result;
+  $('invite').hidden = closed;
+  $('closed').hidden = !closed;
   $('next').hidden = !roomKey || !state.result;
   $('fill').hidden = !allowBots || !waiting || state.count === rules.capacity;
   $('botSetup').hidden = !allowBots || !waiting || state.bots !== rules.capacity;
@@ -1917,9 +1919,9 @@ function showWall(state) {
   $('start').hidden = !roomKey || !waiting;
   $('start').disabled = !roomKey || !waiting || state.count < state.required;
   label('start', state.count < state.required ? state.required + '명 모이면 시작 가능' : '게임 시작');
-  label('spectators', '관전 ' + state.spectators + '명');
+  label('spectators', state.acceptingNext ? '다음 경기 접수 중' : '관전 ' + state.spectators + '명');
   $('link').hidden = !!state.standby;
-  const action = state.standby ? '개설 대기' : !state.canJoin ? '관전하기' : '참가하기';
+  const action = state.acceptingNext ? '다음 경기 참가' : state.standby ? '개설 대기' : !state.canJoin ? '관전하기' : '참가하기';
   label('join', state.standby ? '경기 개설 대기 중' : ($('link').href.startsWith('https:') ? 'QR로 ' : '이 PC에서 ') + action);
   $('qr').alt = action + ' QR 코드';
   if (!state.result) return;
@@ -2123,11 +2125,38 @@ function update(state) {
   draw();
 }
 
+// Keep only the information displayed on this phone, independent of the new
+// lobby. Refreshing this history entry must never claim a seat.
+function showRecap({result,record,selfId,kills,lobbyId}) {
+  stopped = true;
+  clearTimeout(reconnect);
+  frame = null;
+  resetEffects();
+  credits.close();
+  enable(false);
+  zonePanel.hidden = $('lobby').hidden = true;
+  document.querySelector('.phone').classList.add('recap');
+  document.querySelector('.controls').hidden = document.querySelector('.vitals').hidden = true;
+  document.querySelector('.arena').hidden = document.querySelector('.records').hidden = false;
+  status('경기 종료');
+  me = selfId;
+  showOutcome(result);
+  showRecord({result,record,kills});
+  $('returnLobby').hidden = false;
+  $('returnLobby').onclick = () => location.replace('/room/'+lobbyId);
+  if (location.pathname !== '/result') {
+    try { history.replaceState({result,record,selfId,kills,lobbyId},'', '/result'); }
+    catch { /* The last round can still be recovered with its original cookie. */ }
+  }
+}
+
 function connect() {
   if (stopped) return;
   clearTimeout(reconnect);
   const roomNumber = new URLSearchParams(location.search).get('room');
-  const screenPath = roomNumber && /^\d{8}$/.test(roomNumber) ? '/screen/'+roomNumber : '/screen';
+  const remoteWall = wall && location.pathname.startsWith('/watch/');
+  const screenPath = remoteWall ? location.pathname :
+    roomNumber && /^\d{8}$/.test(roomNumber) ? '/screen/'+roomNumber : '/screen';
   const endpoint = new URL(wall ? screenPath : location.pathname + '/play', location.href);
   endpoint.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
   const socket = ws = new WebSocket(endpoint);
@@ -2137,7 +2166,11 @@ function connect() {
     if (socket !== ws) return;
     lastUpdate = Date.now();
     if (typeof event.data !== 'string') {
-      update(decodeFrame(event.data, rules, info, nicknames));
+      const state = decodeFrame(event.data, rules, info, nicknames);
+      if (state.canReturn && state.result) {
+        sound?.update(state);
+        showRecap({...state,lobbyId});
+      } else update(state);
       return;
     }
     const msg = JSON.parse(event.data);
@@ -2222,6 +2255,8 @@ function connect() {
   };
   socket.onclose = event => {
     if (socket !== ws) return;
+    if (stopped) return;
+    if (!wall && event.code === 4007) return location.reload();
     resetEffects();
     if (stopped || event.code === 4003 || event.code === 4004) sound?.reset();
     else sound?.disconnect();
@@ -2244,12 +2279,17 @@ function connect() {
       return;
     }
     const reason = {
-      4001:'다른 탭에서 참가 중입니다', 4002:'전장 정원이 찼습니다', 4005:'대기실이 닫혔습니다. 새 경기에는 QR로 다시 참가하세요.',
+      4001:'다른 탭에서 참가 중입니다', 4002:'전장 정원이 찼습니다',
+      4005:remoteWall ? '방이 닫혔습니다. 진행자에게 새 공용 화면 링크를 받으세요.' : '대기실이 닫혔습니다. 새 경기에는 QR로 다시 참가하세요.',
       4006:'진행자가 퇴장 처리했습니다. 이번 경기에는 다시 입장할 수 없습니다.'
     }[event.code];
     if (reason) {
       stopped = true;
       status('연결 종료');
+      if (remoteWall) {
+        $('lobby').hidden = $('outcome').hidden = $('invite').hidden = $('closed').hidden = true;
+        label('count','');
+      }
       label('notice', reason);
       if (!wall) {
         saved(reason);
@@ -2263,13 +2303,15 @@ function connect() {
       return;
     }
     status('다시 연결 중');
-    label('notice', attempt > 3 ? '서버와 최신 QR 코드를 확인하세요' : '연결 복구 중');
+    const hint = remoteWall ? '경기 관리에서 공용 화면 링크를 다시 확인하세요' : '서버와 최신 QR 코드를 확인하세요';
+    label('notice', attempt > 3 ? hint : '연결 복구 중');
+    if (remoteWall && attempt > 3) label('lobbyHint',hint);
     // A sleeping phone can miss the round-change close frame.
     if (!wall && event.code === 1006) {
       fetch(location.pathname).then(async response => {
         if (socket !== ws || stopped) return;
         if (response.redirected) location.replace(response.url);
-        else if (response.ok && (await response.text()).includes('id="entryTitle"') &&
+        else if (response.ok && /id="entryTitle"|<body data-recap=/.test(await response.text()) &&
                  socket === ws && !stopped) location.reload();
       }).catch(() => {});
     }
@@ -2280,10 +2322,10 @@ window.addEventListener('pagehide', () => {
   stopped = true;
   sound?.reset();
   clearTimeout(reconnect);
-  ws.close();
+  ws?.close();
 });
 window.addEventListener('pageshow', event => {
-  if (event.persisted && (wall || $('exitReason').hidden)) {
+  if (event.persisted && (wall || ($('exitReason').hidden && $('returnLobby').hidden))) {
     stopped = false;
     enable(false);
     pending.clear();
@@ -2309,4 +2351,14 @@ setInterval(() => {
     }
   }
 }, 1000);
-connect();
+if (!wall && document.body.dataset.recap) {
+  showRecap(JSON.parse(decodeURIComponent(document.body.dataset.recap)));
+} else if (!wall && location.pathname === '/result') {
+  if (history.state?.result && /^[a-f0-9]{24}$/.test(history.state.lobbyId)) showRecap(history.state);
+  else {
+    stopped = true;
+    status('결과 없음');
+    $('exitReason').textContent = '이 탭에 저장된 결과가 없습니다. 방 QR로 다시 입장하세요.';
+    $('exitReason').hidden = false;
+  }
+} else connect();

@@ -75,7 +75,7 @@ export function createDirectory(base, create) {
       for (const arena of rooms.values()) if (arena.lobbyId === id) return arena;
     },
     forRoute(route) {
-      if (route.startsWith('/join/'))
+      if (route.startsWith('/join/') || route.startsWith('/watch/'))
         for (const arena of rooms.values()) if (arena.accepts(route)) return arena;
     },
     reconnect(origin) {

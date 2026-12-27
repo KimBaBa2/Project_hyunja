@@ -66,6 +66,27 @@ aside p,#settings p,#empty{color:#46546a;font-size:.94rem}
 #roster .away{color:#8b3726}
 #invite{width:248px;flex-direction:column;gap:12px;padding:24px;text-align:center}
 #invite img{width:100%;image-rendering:pixelated;border:1px solid #ddd3c3}
+#wallTools{width:100%;border-top:1px solid #d6c6ad;padding-top:16px}
+#wallLink{display:block;font-weight:700;text-decoration:underline;text-underline-offset:4px}
+#copyWall{margin:10px 0}
+#localWall{font-size:.9rem;color:#46546a}
+body.live{overflow:hidden;background:#0b1527}
+body.live>header,body.live:not(.managing)>main,body.live #invite,body.live #access,body.live #security,
+body.managing #back{display:none}
+#liveWall{position:fixed;inset:0;width:100%;height:100%;border:0;background:#0b1527}
+#manage,#back{position:fixed;z-index:3;color:#edf6ff;background:#142d4d;border:1px solid #497c83;
+  border-radius:10px;box-shadow:0 4px 20px #06152955}
+#manage{right:16px;top:max(20px,env(safe-area-inset-top));font-size:14px;min-height:38px;padding:0 15px}
+#back{bottom:max(7vh,env(safe-area-inset-bottom));left:calc(50% - clamp(115px,11.5vw,173px) - 13px);transform:translateX(-50%);
+  font-size:18px;padding:10px 30px;background:#59e3ba;color:#0b192d;white-space:nowrap}
+#manage:hover,#back:hover{border-color:white}
+body.managing>main{position:fixed;z-index:2;inset:0 0 0 auto;display:block;overflow:auto;min-height:0;
+  width:min(420px,100%);padding:70px 16px 24px;background:#09162ce8}
+body.managing #console{width:100%;padding:20px}
+@media(max-width:760px){
+  #back{left:50%;bottom:max(18px,env(safe-area-inset-bottom))}
+  body.live:has(#back:not([hidden])) #liveWall{height:calc(100% - 80px)}
+}
 dialog{width:min(398px,92vw);padding:26px}
 dialog p{margin:14px 0 22px}
 dialog button,dialog .primary{flex:1;margin:0}
