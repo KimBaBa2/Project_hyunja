@@ -38,7 +38,7 @@ const frameFeedbackCodes = new Map(frameFeedbackKinds.map((kind,i) => [kind,i]))
 // Zero means the fighter has no cards and the page falls back to the sect defaults.
 const tenths = value => Math.round((value ?? 0) * 10);
 
-function encodeFrame({tick, alive, players, hits, swings, cues = [], walls = [], images = [], feedback = [], gauge, skillCasts = []}, self, rules, withPoison = true, withScent = withPoison, withStrong = withScent) {
+function encodeFrame({tick, alive, players, hits, swings, cues = [], walls = [], images = [], feedback = [], gauge, skillCasts = [], ranking}, self, rules, withPoison = true, withScent = withPoison, withStrong = withScent) {
   const stealthLeft = Math.max(0, (self.stealthReady ?? 0) - tick);
   // H07, H12, H14 and S07 follow a visible fighter. Reuse that row instead of retransmitting ID and position.
   let cueSize = 0;
@@ -53,8 +53,11 @@ function encodeFrame({tick, alive, players, hits, swings, cues = [], walls = [],
   const imageCountBytes = images.length >= 255 ? 2 : 0;
   // The swing count's high bit marks an optional list after images. Tick identifies
   // the batch. Each byte holds up to four activations in execution order.
-  if (swings.length > 0x7fff || skillCasts.length > 255) throw new RangeError('Phone frame count overflow');
+  // The next bit marks the live ranking, sent only to observers when it changes.
+  if (swings.length > 0x3fff || skillCasts.length > 255) throw new RangeError('Phone frame count overflow');
   const castBytes = skillCasts.length ? 1 + Math.ceil(skillCasts.length / 4) : 0;
+  // Row counts share one byte, then this phone's two places and up to five rows each.
+  const rankingBytes = ranking ? 3 + ranking.damage.length * 4 + ranking.kills.length * 3 : 0;
   // Keep the kills and stealth bytes before the optional feedback extension.
   const extension = feedback.length * feedbackBytes + (gauge ? gaugeBytes : 0);
   const personalBytes = stealthLeft || extension ? 2 : self.kills ? 1 : 0;
@@ -67,14 +70,14 @@ function encodeFrame({tick, alive, players, hits, swings, cues = [], walls = [],
   const mountainBytes = mountainRows ? Math.ceil(players.length / 8) + mountainRows : 0;
   const view = new DataView(new ArrayBuffer(headerBytes + mountainBytes + players.length * playerBytes +
     hits.length * hitBytes + swings.length * swingBytes + cueSize +
-    (walls.length + images.length) * spotBytes + imageCountBytes + cueCountBytes + castBytes + personalBytes + extension));
+    (walls.length + images.length) * spotBytes + imageCountBytes + cueCountBytes + castBytes + rankingBytes + personalBytes + extension));
   view.setUint32(0, tick);
   view.setUint8(4, alive);
   view.setUint16(5, self.id);
   view.setUint32(7, self.seq);
   view.setUint8(11, players.length);
   view.setUint16(12, hits.length | (modeLeft << 10) | (mountainRows ? mountainFlag : 0));
-  view.setUint16(14, swings.length | (castBytes ? 0x8000 : 0));
+  view.setUint16(14, swings.length | (castBytes ? 0x8000 : 0) | (ranking ? 0x4000 : 0));
   view.setUint8(16, Math.min(255,cues.length));
   view.setUint8(17, walls.length);
   view.setUint8(18, Math.min(255,images.length));
@@ -301,6 +304,21 @@ function encodeFrame({tick, alive, players, hits, swings, cues = [], walls = [],
       view.setUint8(at++, packed);
     }
   }
+  if (ranking) {
+    view.setUint8(at++, ranking.damage.length << 4 | ranking.kills.length);
+    view.setUint8(at++, ranking.mine.damage);
+    view.setUint8(at++, ranking.mine.kills);
+    for (const row of ranking.damage) {
+      view.setUint16(at, row.id);
+      view.setUint16(at + 2, Math.min(65535, row.value));
+      at += 4;
+    }
+    for (const row of ranking.kills) {
+      view.setUint16(at, row.id);
+      view.setUint8(at + 2, row.value);
+      at += 3;
+    }
+  }
   // Only the owner sees this counter. One optional byte covers all 149 opponents.
   if (personalBytes) view.setUint8(at++, self.kills ?? 0);
   if (personalBytes === 2) view.setUint8(at++, stealthLeft);
@@ -391,7 +409,7 @@ function decodeFrame(data, rules, info, names) {
       ...(kind && {kind})});
   }
   const swingFlags = view.getUint16(14);
-  for (let i = swingFlags & 0x7fff; i > 0; i--, at += swingBytes) {
+  for (let i = swingFlags & 0x3fff; i > 0; i--, at += swingBytes) {
     const x = view.getUint16(at + 3), y = view.getUint16(at + 5), packed = view.getUint16(at + 9);
     const reach = packed & 2047, pull = (packed >> 11) * 5;
     const width = view.getUint16(at + 11);
@@ -499,6 +517,16 @@ function decodeFrame(data, rules, info, names) {
       skillCasts.push(view.getUint8(at + (i >> 2)) >> (2*(i & 3)) & 3);
     at += Math.ceil(count/4);
   }
+  let ranking;
+  if (swingFlags & 0x4000) {
+    const counts = view.getUint8(at);
+    ranking = {damage:[], kills:[], mine:{damage:view.getUint8(at + 1), kills:view.getUint8(at + 2)}};
+    at += 3;
+    for (let i = counts >> 4; i > 0; i--, at += 4)
+      ranking.damage.push({id:view.getUint16(at), value:view.getUint16(at + 2)});
+    for (let i = counts & 15; i > 0; i--, at += 3)
+      ranking.kills.push({id:view.getUint16(at), value:view.getUint8(at + 2)});
+  }
   const kills = at < view.byteLength ? view.getUint8(at++) : 0;
   const stealthLeft = at < view.byteLength ? view.getUint8(at++) : 0;
   // A 4-byte gauge precedes the 9-byte rows. The remainder gives its presence without a count byte.
@@ -514,8 +542,8 @@ function decodeFrame(data, rules, info, names) {
     feedback.push({tick:tick - (packed >> 9 & 1), kind:frameFeedbackKinds[packed >> 10], value:packed & 511,
       owner:view.getUint16(at), target:view.getUint16(at + 2), x:xy >> 4, y:(xy & 15) << 8 | view.getUint8(at + 8)});
   }
-  return {...info, type:'state', kills, stealthLeft, modeLeft:(hitFlags >> 10) & 31, feedback, gauge, skillCasts, targetNames:info.targets?.map(id => names[id]),
+  return {...info, type:'state', kills, stealthLeft, modeLeft:(hitFlags >> 10) & 31, feedback, gauge, skillCasts, ranking, targetNames:info.targets?.map(id => names[id]),
     tick, alive:view.getUint8(4), players, hits, swings, cues, walls, images};
 }
 
-globalThis.battleFrame = {encodeFrame, decodeFrame, protocol:'arena-scent-v2'};
+globalThis.battleFrame = {encodeFrame, decodeFrame, protocol:'arena-ranking-v1'};

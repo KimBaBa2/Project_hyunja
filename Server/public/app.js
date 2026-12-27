@@ -2275,7 +2275,40 @@ function showWall(state) {
   label('note', '다음 경기를 열면 참가자가 새 대기실로 이동합니다.');
 }
 
+// Kept between frames. The server resends it only after a change.
+let ranking = null;
+
+// The leader comes first. This phone's own row follows when it is outside the top five.
+function drawRanking(list, top, place, value, unit) {
+  const rows = top.map(row => ({...row, place:1 + top.findIndex(r => r.value === row.value)}));
+  if (place && !rows.some(row => row.id === me)) rows.push({id:me, value, place});
+  while (list.children.length > rows.length) list.lastChild.remove();
+  while (list.children.length < rows.length) {
+    const item = document.createElement('li');
+    item.append(...['small','span','b','i'].map(tag => document.createElement(tag)));
+    list.append(item);
+  }
+  for (const [i,row] of rows.entries()) {
+    const item = list.children[i], [rank,name,amount,bar] = item.children;
+    item.classList.toggle('mine', row.id === me);
+    rank.textContent = row.place + '위';
+    name.textContent = row.id === me ? '나' : row.nickname || nicknames[row.id] || '#' + row.id;
+    amount.textContent = row.value.toLocaleString('ko-KR') + unit;
+    bar.style.width = 100 * row.value / top[0].value + '%';
+  }
+}
+
+function showRanking(state) {
+  const final = state.result?.ranking, board = final || ranking;
+  $('ranking').hidden = !board;
+  if (!board) return;
+  const mine = (final ? state.record?.places : board.mine) || {};
+  drawRanking($('damageRanking'), board.damage, mine.damage, state.record?.dealt, '');
+  drawRanking($('killRanking'), board.kills, mine.kills, state.kills, '킬');
+}
+
 function showRecord(state) {
+  showRanking(state);
   const record = state.record;
   $('stats').hidden = !record;
   if (record) {
@@ -2434,11 +2467,13 @@ function update(state) {
   }
   if (lobby) {
     if (!wall && !previous && state.editable && !state.registered && !$('nickname').value) restoreName();
+    ranking = null;
     showLobby(state);
     label('count', '참가 ' + state.count + ' / ' + rules.capacity + '명');
     showOutcome(null);
     return;
   }
+  if (state.ranking) ranking = state.ranking;
   const id = state.watching || me;
   const focus = wall ? null : state.players.find(p => p.id === id);
   const count = wall ? state.players.filter(p => p.hp && p.augment).length : 0;
@@ -2463,7 +2498,7 @@ function update(state) {
     document.querySelector('.track').hidden = !focus;
     $('health').style.width = (100 * (focus?.hp || 0) / rules.maxHp) + '%';
     document.querySelector('.controls').hidden = observing;
-    document.querySelector('.records').hidden = !observing || (!me && !!state.result);
+    document.querySelector('.records').hidden = !observing;
     if (observing) {
       if (active || canAugment) enable(false);
       showRecord(state);

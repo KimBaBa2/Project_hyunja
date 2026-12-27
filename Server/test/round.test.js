@@ -207,7 +207,7 @@ test('four phones, observer reconnect, target loss, result and a clean local-onl
   const cookie = await ticket(old);
   const phones=[];
   for (let i=0; i<4; i++) {
-    const phone = peer(old, i ? await ticket(old) : cookie);
+    const phone = peer(old, i ? await ticket(old) : cookie, globalThis.battleFrame.protocol);
     await phone.ready;
     assert.equal(await phone.profile('현자'+(i+1),'승리 대사 '+(i+1)), 'saved');
     phones.push(phone);
@@ -234,20 +234,36 @@ test('four phones, observer reconnect, target loss, result and a clean local-onl
     attacker.target = match.players[index];
     Object.assign(match.players[index],{x:attacker.x,y:attacker.y,hp:1});
   }
+  // Only observers get the live ranking, never a survivor.
+  let leaked=false;
+  const survived=c.until(m=>{
+    leaked ||= Boolean(m.ranking);
+    return m.phase==='finished';
+  },30000);
+  const ranked=a.until(m=>m.ranking?.kills.length);
   eliminate(0);
   const view=await a.until(m=>m.record?.rank===4);
   assert.deepEqual(view.targets,[2,3,4]);
+  // A reconnect receives the live ranking again.
+  assert.deepEqual((await ranked).ranking.kills,[{id:3,value:1}]);
   assert.ok(view.players.some(p=>p.id===view.watching && p.hp));
   assert.equal((await inspect(a,view.watching)).length,6);
   assert.equal(await request(a,2),true);
   assert.equal((await a.send(choose('evade'))).status,'out');
   assert.equal(match.players[1].mode,'attack');
   await a.close();
-  const back = peer(old,cookie);
+  const back = peer(old,cookie,globalThis.battleFrame.protocol);
+  const again = back.until(m=>m.ranking);
   await back.ready;
   assert.equal((await back.until(m=>m.type==='state')).watching,2);
   assert.equal((await back.send(choose('guard'))).status,'out');
-  const late = peer(old,await ticket(old));
+  assert.deepEqual((await again).ranking.kills,[{id:3,value:1}]);
+  // A page from before the ranking must never receive its bytes.
+  const late = peer(old,await ticket(old),'arena-scent-v2');
+  const older = late.until(m=>{
+    leaked ||= Boolean(m.ranking);
+    return m.phase==='finished';
+  },30000);
   assert.equal((await late.ready).id,0);
   const initial = await late.until(m=>m.type==='state');
   assert.ok(initial.players.some(p=>p.id===initial.watching && p.hp));
@@ -271,6 +287,8 @@ test('four phones, observer reconnect, target loss, result and a clean local-onl
   Object.assign(match.players[2],{x:480,y:300,hp:4,ready:0});
   Object.assign(match.players[3],{x:480,y:300,hp:3,ready:0});
   const end = await Promise.all([wall,back,b,c,d,late].map(p=>p.until(m=>m.phase==='finished')));
+  await Promise.all([survived,older]);
+  assert.equal(leaked,false);
   for (const frame of end) {
     assert.deepEqual(frame.result,end[0].result);
     assert.equal(frame.result.winner,3);
@@ -278,6 +296,8 @@ test('four phones, observer reconnect, target loss, result and a clean local-onl
     assert.equal(frame.result.victoryLine,'승리 대사 3');
     assert.equal(frame.result.reason,'health');
     assert.deepEqual(frame.result.topKills,{nickname:'현자3',value:3});
+    assert.deepEqual(frame.result.ranking.kills[0],{id:3,nickname:'현자3',value:3});
+    assert.equal(frame.result.ranking.damage[0].value,frame.result.topDamage.value);
     assert.equal(frame.result.topDamage.value,Math.max(...match.players.map(p => p.dealt)));
   }
   assert.equal(end[3].kills,3); // Two early eliminations and the simultaneous final blow.

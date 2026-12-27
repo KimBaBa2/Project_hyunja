@@ -10,9 +10,10 @@ export async function ticket(url) {
   return cookie;
 }
 
-export function peer(url, cookie) {
+// A protocol selects the current phone format. Without one, the peer acts as an older page.
+export function peer(url, cookie, protocol = []) {
   const options = cookie ? {headers:{Cookie:cookie},origin:new URL(url).origin} : {};
-  const ws = new WebSocket(cookie ? url.replace(/^http/,'ws') + '/play' : url, options);
+  const ws = new WebSocket(cookie ? url.replace(/^http/,'ws') + '/play' : url, protocol, options);
   const waiting = new Set();
   let state, hello, info, names = {};
   function until(check, ms = 4000) {

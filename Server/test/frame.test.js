@@ -886,3 +886,27 @@ test('T03 pursuit and T04 burst coexist without changing health or position',()=
     assert.equal(view.poisonAge,strong?4:undefined);
   }
 });
+
+test('live ranking fits beside every optional tail and stays under 40 bytes',()=>{
+  const m=new Match();
+  const a=m.join(), b=m.join();
+  for(let i=0;i<6;i++) m.join();
+  for(const [i,p] of m.players.entries()) Object.assign(p,{dealt:i*1000,kills:i%3});
+  Object.assign(b,{dealt:70000,kills:149});
+  const top=m.liveRanking();
+  assert.deepEqual(top.damage.map(r=>r.id),[2,8,7,6,5]);
+  assert.deepEqual(top.kills.map(r=>r.value),[149,2,2,1,1]);
+  assert.deepEqual([m.places(a),m.places(b),m.places(m.players[2])],
+    [{damage:0,kills:0},{damage:1,kills:1},{damage:7,kills:2}]);
+  const view=nearby(m.snapshot(),b);
+  const rows=list=>list.map(({id,value})=>({id,value:Math.min(65535,value)}));
+  for(const kills of [0,3]) for(const skillCasts of [[],[1,2,3]]) for(const gauge of [undefined,{power:3,timer:9,flags:5,target:300}]){
+    const self={id:2,seq:4,kills};
+    const pack=ranking=>encodeFrame({...view,skillCasts,gauge,ranking},self,RULES);
+    const data=pack({...top,mine:{damage:150,kills:12}}), read=decodeFrame(data,RULES,{},{});
+    assert.equal(data.byteLength-pack().byteLength,38);
+    assert.deepEqual(read.ranking,{damage:rows(top.damage),kills:rows(top.kills),mine:{damage:150,kills:12}});
+    assert.deepEqual([read.kills,read.skillCasts,read.gauge],[kills,skillCasts,gauge]);
+    assert.equal(decodeFrame(pack(),RULES,{},{}).ranking,undefined);
+  }
+});
