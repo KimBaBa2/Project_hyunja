@@ -116,6 +116,17 @@ namespace Hyunja
         public bool online = false;
     }
 
+    [Serializable] internal class FeatureEvent
+    {
+        public int id = 0, tick = 0, seq = 0;
+        public string title = "", detail = "";
+    }
+
+    [Serializable] internal class BroadcastView
+    {
+        public FeatureEvent focus = null;
+    }
+
     [Serializable] internal class BattleState
     {
         public int tick = 0, count = 0, alive = 0;
@@ -127,6 +138,7 @@ namespace Hyunja
         public string phase = "";
         public int[] density = Array.Empty<int>();
         public RoundResult result = null;
+        public BroadcastView broadcast = null;
         public Fighter[] players = Array.Empty<Fighter>();
         public Hit[] hits = Array.Empty<Hit>();
         public CombatFeedback[] feedback = Array.Empty<CombatFeedback>();
@@ -239,7 +251,8 @@ namespace Hyunja
                 double age = Age(now);
                 flash = age < FlashSeconds ? kind : 0;
                 float depth = kind == 1 ? .04f : Strength(now).depth;
-                float t = Mathf.SmoothStep(0, 1, (float)(age / ReboundSeconds));
+                double hold = kind == 2 && Strength(now).hold >= .07 ? Strength(now).hold - FlashSeconds : 0;
+                float t = Mathf.SmoothStep(0, 1, (float)((age - hold) / (ReboundSeconds - hold)));
                 offset = (second != 0 && now >= last ? secondPush : firstPush) * (1 - t);
                 var stretch = new Vector2(-.5f, .75f);
                 var shape = age < ReboundSeconds
@@ -388,11 +401,13 @@ namespace Hyunja
             forceStack = LoadSheet("SkillForceStack.png");
             forceCombo = LoadSheet("SkillForceCombo.png");
             feed = new ArenaFeed(new Uri("ws://127.0.0.1:8788/screen"));
+            if (!Application.isBatchMode) StartCoroutine(CaptureDuel());
             font = Font.CreateDynamicFontFromOSFont(new[] {"Malgun Gothic", "Apple SD Gothic Neo", "Arial"}, 20);
         }
 
         void OnDisable()
         {
+            StopAllCoroutines();
             feed?.Dispose();
             feed = null;
             lighting?.Dispose();
@@ -483,6 +498,7 @@ namespace Hyunja
             connected = feed.Read(out string greeting, out string frame);
             if (!connected)
             {
+                ClearReplay();
                 lighting.Reset();
                 return;
             }
@@ -507,6 +523,7 @@ namespace Hyunja
                 UpdateDust(next, now);
                 lighting.Snapshot(state, next, fighters);
                 UpdateEffects(next, now);
+                UpdateBroadcast(next, now);
                 state = next;
                 if (state.phase == "battle" && state.alive > DetailLimit) LayoutCrowd();
                 arrived = now;
@@ -596,6 +613,10 @@ namespace Hyunja
 
         void ResetEffects()
         {
+            ClearReplay();
+            castId = 0;
+            feature = null;
+            castStart = -10;
             following = false;
             inkSlashes.Clear();
             fanTails.Clear();
@@ -1593,6 +1614,77 @@ namespace Hyunja
             Label(x + 300, y + 12, 86, $"{leader.value:N0}{unit}", 17, Gold, TextAnchor.MiddleRight);
         }
 
+        // Keep only the last second of the duel, in GPU memory. Never rewind
+        // the feed, replay UpdateEffects or stall the next round for the recap.
+        readonly RenderTexture[] duelFrames = new RenderTexture[10];
+        readonly double[] captureTimes = new double[10];
+        int recorded, writeIndex;
+        double lastCapture = -1, endingAt = -1;
+
+        void ClearReplay()
+        {
+            for (int i = 0; i < duelFrames.Length; i++)
+            {
+                if (duelFrames[i]) Destroy(duelFrames[i]);
+                duelFrames[i] = null;
+            }
+            recorded = writeIndex = 0;
+            lastCapture = endingAt = -1;
+        }
+
+        System.Collections.IEnumerator CaptureDuel()
+        {
+            var endOfFrame = new WaitForEndOfFrame();
+            while (true)
+            {
+                yield return endOfFrame;
+                if (!connected || state == null || Screen.width < 2 || Screen.height < 2) continue;
+                double now = Time.unscaledTimeAsDouble;
+                bool last = endingAt >= 0 && lastCapture < endingAt;
+                if (!last && (state.phase != "battle" || state.alive != 2 || now - lastCapture < .09)) continue;
+                int w = Screen.width, h = Screen.height;
+                float scale = Mathf.Min(w / 1440f, h / 900f);
+                var size = new Vector2(960*scale/w,600*scale/h);
+                var origin = new Vector2(.5f + (68-720)*scale/w,.5f + (450-815)*scale/h);
+                var screen = RenderTexture.GetTemporary(w, h, 0, RenderTextureFormat.ARGB32);
+                var previous = RenderTexture.active;
+                try
+                {
+                    ScreenCapture.CaptureScreenshotIntoRenderTexture(screen);
+                    if (!duelFrames[writeIndex])
+                        duelFrames[writeIndex] = new RenderTexture(800,500,0,RenderTextureFormat.ARGB32);
+                    Graphics.Blit(screen, duelFrames[writeIndex], size, origin);
+                    lastCapture = captureTimes[writeIndex] = now;
+                    writeIndex = (writeIndex+1) % duelFrames.Length;
+                    recorded = Mathf.Min(recorded+1,duelFrames.Length);
+                }
+                finally
+                {
+                    RenderTexture.active = previous;
+                    RenderTexture.ReleaseTemporary(screen);
+                }
+            }
+        }
+
+        bool DrawReplay()
+        {
+            if (endingAt < 0) return false;
+            double elapsed = Time.unscaledTimeAsDouble - endingAt;
+            if (elapsed > 2.05 || (elapsed > .15 && lastCapture < endingAt))
+            {
+                ClearReplay();
+                return false;
+            }
+            if (lastCapture < endingAt) return true; // Capture the final blow before overlaying results.
+            double at = elapsed < .15 ? endingAt : endingAt - .85 + (elapsed-.15)*.5;
+            int i = (writeIndex + duelFrames.Length - 1) % duelFrames.Length;
+            for (int n=1; n<recorded && captureTimes[i]>at; n++)
+                i = (i+duelFrames.Length-1) % duelFrames.Length;
+            GUI.DrawTexture(new Rect(68,215,960,600),duelFrames[i]);
+            Label(68,814,960,"마지막 일격   × 0.5",18,Gold,TextAnchor.MiddleCenter);
+            return true;
+        }
+
         void DrawResult()
         {
             var result = state.result;
@@ -1934,6 +2026,78 @@ namespace Hyunja
         Vector2 Project(Vector2 point) => point * boardZoom + boardOffset;
         Vector2 FighterPoint(float x, float y) => new Vector2(68,215) + Project(ArenaPoint(x,y));
 
+        FeatureEvent feature;
+        double featureStart, castStart;
+        int castId;
+        string castTitle;
+        Color castColor;
+
+        static string UltimateName(string kind) => kind switch
+        {
+            "HU1" => "일섬", "HU2" => "이십사수매화검법", "HU3" => "매화무영검",
+            "SU1" => "백팔나한권", "SU2" => "역근회생공", "SU3" => "금강복마진",
+            "TU1" => "만독귀원", "TU2" => "독무천리", "TU3" => "만천화우", _ => null
+        };
+
+        void UpdateBroadcast(BattleState next, double now)
+        {
+            if (state?.phase != "battle" || next.tick <= state.tick) return;
+            if (next.phase == "finished")
+            {
+                if (state.alive == 2 && recorded >= 4 && now - lastCapture < .25)
+                    endingAt = now;
+                return;
+            }
+            if (next.phase != "battle") return;
+            bool Fresh(int tick) => tick > state.tick && tick <= next.tick && next.tick - tick < 2;
+            var story = next.broadcast?.focus;
+            if (story == null || story.id == 0 || (next.alive == 2 && story.title != "기사회생"))
+                feature = null;
+            else if (Fresh(story.tick) && story.seq != feature?.seq)
+            {
+                feature = story;
+                featureStart = now;
+            }
+            if (now - castStart < (next.alive > DetailLimit ? 4 : 1)) return;
+            foreach (var cue in next.cues)
+            {
+                if (!Fresh(cue.start) || !fighters.TryGetValue(cue.owner, out var p) || p.hp <= 0) continue;
+                string title = UltimateName(cue.kind);
+                if (title == null) continue;
+                castStart = now;
+                castId = cue.owner;
+                castTitle = title;
+                castColor = cue.kind[0] == 'H' ? Red : cue.kind[0] == 'S' ? Gold : Mint;
+                break;
+            }
+        }
+
+        float FeatureWeight()
+        {
+            if (feature == null) return 0;
+            float age = (float)(Time.unscaledTimeAsDouble - featureStart);
+            return Mathf.Clamp01(Mathf.Min(age/.26f, (2.1f-age)/.55f));
+        }
+
+        void DrawSpotlight(bool dense)
+        {
+            if (state.phase != "battle") return;
+            float age = (float)(Time.unscaledTimeAsDouble - castStart);
+            float weight = FeatureWeight();
+            bool casting = castId != 0 && age < 1;
+            if (!casting && weight <= 0) return;
+            int id = casting ? castId : feature.id;
+            if (!fighters.TryGetValue(id, out var p) || (casting && p.hp <= 0)) return;
+            var point = ScreenPoint(p.x,p.y);
+            if (dense && markers.TryGetValue(id, out var mark))
+                point = new Vector2(68,215) + (mark - new Vector2(68,215) - boardOffset) / boardZoom;
+            if (casting) weight = Mathf.Clamp01(Mathf.Min(age/.12f,(1-age)/.34f));
+            Box(68,215,960,600,new Color(.02f,.03f,.10f,weight * (dense ? .25f : .46f)));
+            Color light = casting ? castColor : Gold;
+            light.a = weight * .09f;
+            for (int i = 1; i <= 4; i++) Disc(point, (18 + 20*i) / boardZoom, light);
+        }
+
         void UpdateCamera(float dt)
         {
             if (state.phase == "finished" && following) return;
@@ -1968,12 +2132,16 @@ namespace Hyunja
             float cap = state.alive <= 2 ? 3.6f : state.alive <= 4 ? 2.8f : state.alive <= 8 ? 2.1f : 1.6f;
             var half = new Vector2(407,238);
             var span = max - min;
-            float target = Mathf.Min(cap * 960 / 1150 / ArenaScale,
+            float weight = FeatureWeight();
+            var center = (min + max) / 2;
+            if (weight > 0 && fighters.TryGetValue(feature.id, out var featured))
+                center = Vector2.Lerp(center, Position(featured), .6f * weight);
+            float target = Mathf.Min(cap * (1 + .14f * weight) * 960 / 1150 / ArenaScale,
                 Mathf.Min(2*half.x / Mathf.Max(1,span.x), 2*half.y / Mathf.Max(1,span.y)));
             // Ease inward, but immediately widen and constrain the pan to keep everyone visible.
             float blend = following ? 1 - Mathf.Exp(-dt / .165f) : 1;
             boardZoom = Mathf.Min(target, Mathf.Lerp(boardZoom, target, blend));
-            cameraCenter = Vector2.Lerp(cameraCenter, (min + max) / 2, blend);
+            cameraCenter = Vector2.Lerp(cameraCenter, center, blend);
             var extent = half / boardZoom;
             cameraCenter = Vector2.Max(max - extent, Vector2.Min(min + extent, cameraCenter));
             boardOffset = new Vector2(480,300) - cameraCenter * boardZoom;
@@ -2089,9 +2257,14 @@ namespace Hyunja
                 // Restore the existing board coordinates for every effect inside this clip.
                 GUI.BeginGroup(new Rect(-clip.x,-clip.y,1440,900));
             }
-            GUI.color = new Color(1f, 1f, 1f, .8f);
+            float brightness = state.phase != "battle" ? .8f : state.alive switch
+            {
+                <= 2 => .41f, <= 4 => .5f, <= 8 => .58f, <= 16 => .65f, <= 50 => .73f, _ => .8f
+            };
+            GUI.color = new Color(1f, 1f, 1f, brightness);
             GUI.DrawTexture(new Rect(68, 215, 960, 600), background, ScaleMode.ScaleToFit);
             GUI.color = Color.white;
+            DrawSpotlight(dense);
 
             bool crowded = compact;
             if (!transformed) lighting.DrawShadows();
@@ -2248,8 +2421,18 @@ namespace Hyunja
                 }
             }
             DrawDamage(dense);
-            Label(520, 162, 240, state.phase == "selection" ? $"선택 완료 {state.picked}/{state.selecting}명" : $"문파 {augmented}명", 17, Gold);
-            if (state.phase == "finished") DrawResult();
+            string heading = state.phase == "selection" ? $"선택 완료 {state.picked}/{state.selecting}명" :
+                state.alive == 2 ? "최후의 결투" : $"문파 {augmented}명";
+            Label(420, 162, 280, heading, 17, Gold, TextAnchor.MiddleCenter);
+            if (state.phase == "battle")
+            {
+                if (FeatureWeight() > 0 && fighters.TryGetValue(feature.id, out var hero))
+                    Label(68, 814, 960, $"{hero.nickname}   {feature.title}   {feature.detail}", 18, Gold, TextAnchor.MiddleCenter);
+                else if (castId != 0 && Time.unscaledTimeAsDouble - castStart < 1 &&
+                         fighters.TryGetValue(castId, out var caster) && caster.hp > 0)
+                    Label(68, 814, 960, $"{caster.nickname}   ·   {castTitle}", 18, castColor, TextAnchor.MiddleCenter);
+            }
+            if (state.phase == "finished" && !DrawReplay()) DrawResult();
             DrawInvite();
             Box(1076, 652, 320, 198, Panel);
             Label(1098, 667, 275, "최근 전투", 18, Mint);

@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { Room } from '../src/room.js';
 import { Match, RULES, nearby } from '../src/match.js';
 import { ultimate, privateState } from '../src/effects.js';
 import '../public/frame.js';
@@ -53,7 +54,7 @@ test('wall phases fire once, even with a frozen clock, and never leak to phones'
     ['countdown',{remaining:5},['count']],
     ['countdown',{remaining:4},['count']],
     ['selection',{round:1},['pick']],
-    ['selection',{round:2},['round']],
+    ['selection',{round:2},[]],
     ['zone',{},['zone']],
     ['battle',{},['battle']],
     ['finished',{result:{winner:1}},['victory']]
@@ -137,7 +138,7 @@ test('poison explosion, healing under fire and confirmed defenses use distinct f
     players:[fighter(1,{hp:297,impact:2}),fighter(2)],
     feedback:[row(12,'T04',72),row(12,'poison',36),row(12,'T12',3),row(12,'heal',3)]
   });
-  assert.deepEqual(phone.send(exchange), ['hit','venomHit','heal']);
+  assert.deepEqual(phone.send(exchange), ['hit','rupture','heal']);
   const guard = (tick,kind) => state(tick,{players:exchange.players.map(p=>({...p,impact:0})),
     feedback:[row(tick,kind)]});
   assert.deepEqual(phone.send(guard(14,'S07')), ['parry']);
@@ -176,7 +177,7 @@ test('public cut survives caster elimination but personal combat stops', () => {
   const start = state(22,{alive:3,cues:[warning]});
   wall.send(start); phone.send(start);
   const end = state(24,{...out,cues:[warning]});
-  assert.deepEqual(wall.send(end), ['down']);
+  assert.deepEqual(wall.send(end), ['duel']);
   assert.deepEqual(phone.send(end), ['defeat']);
   const last = state(26,{...out,cues:[warning]});
   wall.send(last); phone.send(last);
@@ -330,5 +331,84 @@ test('health tiebreaks and draws do not report a personal defeat for the winner 
       result:{winner,reason:winner ? 'health' : 'draw'}});
     assert.deepEqual(phone.send(final), winner === 2 ? ['defeat'] : []);
     assert.deepEqual(phone.send(final), []);
+  }
+});
+
+test('Room auto-watch announces a newly eliminated owner once through the binary camera', () => {
+  const match = new Match({fullRoster:true}), room = new Room(match), phone = listen(false);
+  match.fillWithBots();
+  match.assignSects();
+  const player = match.players[0];
+  function send(tick) {
+    match.tick = tick;
+    const view = room.view(match.snapshot(), {player});
+    const {encodeFrame,decodeFrame} = globalThis.battleFrame;
+    return phone.send(decodeFrame(encodeFrame(view,player,RULES),RULES,view,{}));
+  }
+  assert.deepEqual(send(10),[]);
+  Object.assign(player,{hp:0,rank:150,ended:11});
+  assert.deepEqual(send(12),['defeat']);
+  assert.ok(player.watching);
+  assert.deepEqual(send(12),[]);
+  match.players.find(p=>p.id===player.watching).hp=0;
+  assert.deepEqual(send(14),[]);
+  phone.reset();
+  assert.deepEqual(send(16),[]);
+});
+
+test('shared selection has one start and five deadline ticks without a round number', () => {
+  const wall = listen();
+  wall.send(state(0,{phase:'countdown',remaining:1}));
+  for (const remaining of [60,6,5,4,3,2,1,0]) {
+    const view=state(0,{phase:'selection',remaining});
+    assert.deepEqual(wall.send(view),remaining===60 ? ['pick'] : remaining>0 && remaining<=5 ? ['deadline'] : []);
+    assert.deepEqual(wall.send(view),[]);
+  }
+});
+
+test('danger follows personal geometry and low health only sounds once', () => {
+  const phone = listen(false);
+  const rock={id:1,kind:'rock',x:435,y:300,radius:10,start:10,due:40};
+  const line={id:2,kind:'club',x:390,y:300,endX:460,endY:300,radius:5,start:26,due:46};
+  const send=(tick,x,hp,h=rock)=>phone.send(state(tick,{hazards:[h],players:[fighter(1,{x,hp})]}));
+  send(10,420,100);
+  assert.deepEqual(send(12,425,60),['pulse','danger']);
+  assert.deepEqual(send(14,430,50),[]);
+  assert.deepEqual(send(16,430,100),['heal']);
+  assert.deepEqual(send(18,430,40),[]);
+  assert.deepEqual(send(26,430,40,line),['danger']);
+  assert.deepEqual(send(42,430,40,rock),[]);
+});
+
+test('midfield rotates weapons, stages replace down and volleys reserve voice slots', () => {
+  const wall = listen();
+  wall.send(state(10,{alive:16}));
+  for (const [tick,expected] of [[12,['sword']],[14,[]],[16,['fist']]]) {
+    assert.deepEqual(wall.send(state(tick,{alive:16,swings:[{tick,from:1},{tick,from:2,thrust:true}]})),expected);
+  }
+  for (const [tick,alive,key] of [[18,8,'eight'],[20,4,'four'],[22,2,'duel']]) {
+    const frame = state(tick,{alive});
+    assert.deepEqual(wall.send(frame),[key]);
+    assert.deepEqual(wall.send(frame),[]);
+  }
+  const cues=['HU1','HU2','SU1','TU1','TU3'].map(kind=>({kind,start:23,owner:1}));
+  assert.equal(wall.send(state(24,{cues})).length,3);
+});
+
+test('martial effects follow confirmed changes without speculative hits', () => {
+  const wall=listen();
+  const send=(tick,kind,guards)=>wall.send(state(tick,{cues:[{owner:1,kind,start:tick,guards}]}));
+  wall.send(state(10));
+  assert.deepEqual(send(12,'H07Parry',0),['shatter']);
+  assert.deepEqual(send(14,'H14'),['whirl']);
+  assert.deepEqual(send(16,'S13'),['roar']);
+  assert.deepEqual(send(18,'TU1'),['TU1']);
+  wall.send(state(40,{cues:[{owner:1,kind:'TU1',start:18}]}));
+  assert.deepEqual(wall.send(state(42)),['mist']);
+  assert.deepEqual(wall.send(state(44)),[]);
+  for (const [tick,kind] of [[46,'S04'],[48,'S11']]) {
+    const f={tick,kind,owner:1,target:2,value:24};
+    assert.deepEqual(wall.send(state(tick,{feedback:[f]})),['crush']);
+    assert.deepEqual(wall.send(state(tick+1,{feedback:[{...f,tick:tick+1,value:0}]})),[]);
   }
 });

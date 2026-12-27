@@ -147,19 +147,41 @@ function setupSound() {
   const toggle = $('soundToggle');
   let audio, events;
   try {
-    audio = globalThis.createSfx?.({wall});
+    audio = globalThis.createSfx?.({wall,report:text=>label('nowPlaying',text)});
     if (!audio || !toggle) return;
     events = globalThis.createSfxEvents?.(play);
   } catch { return; }
 
   const voice = wall ? globalThis.createVictoryVoice?.() : null;
   let enabled = wall, waitingForGesture = wall, generation = 0;
-  let disconnected = false, pendingVoice;
+  let disconnected = false, pendingVoice, voiceLevel=.85;
+  if (wall) {
+    const panel = $('mixPanel'), file = $('finalTrack');
+    $('mixOpen').onclick = () => panel.showModal();
+    const effect = $('effectLevel'), music = $('musicLevel'), speech = $('voiceLevel');
+    for (const input of [effect,music,speech]) {
+      const key = 'arena.'+input.id;
+      try { input.value = localStorage.getItem(key) ?? input.value; } catch {}
+      input.oninput = () => {
+        input.nextElementSibling.textContent = input.value+'%';
+        audio.levelsChanged(effect.value/100,music.value/100);
+        voiceLevel=speech.value/100;
+        if (!voiceLevel) voice?.cancel();
+        try { localStorage.setItem(key,input.value); } catch {}
+      };
+      input.oninput();
+    }
+    file.onchange = () => {
+      if (enabled) audio.choose(file.files[0]);
+      else label('nowPlaying','소리를 켜면 선택한 결승곡을 준비합니다');
+    };
+    $('defaultTrack').onclick = () => { file.value=''; audio.choose(null); };
+  }
   function showSetting(on) {
     enabled = on;
     toggle.setAttribute('aria-pressed', String(on));
     toggle.title = on ? '소리 끄기' : '소리 켜기';
-    label('soundToggle', on ? '효과음 켬' : '효과음 끔');
+    label('soundToggle', (wall ? '소리' : '효과음') + (on ? ' 켬' : ' 끔'));
   }
   function mute() {
     pendingVoice = undefined;
@@ -172,11 +194,11 @@ function setupSound() {
     if (!enabled || waitingForGesture || (!wall && document.hidden)) return;
     const onComplete = voice && key === 'victory' ? () => {
       const round = victoryFrame.voiceRound;
-      if (!round || !enabled || !voice.available() || ws.readyState !== WebSocket.OPEN) return;
+      if (!round || !enabled || !voiceLevel || !voice.available() || ws.readyState !== WebSocket.OPEN) return;
       pendingVoice = victoryFrame;
       ws.send(JSON.stringify({type:'claimVoice', round}));
     } : undefined;
-    try { audio.play(key, onComplete); } catch { mute(); }
+    try { audio.play(key, onComplete, studio?.finaleDelay); } catch { mute(); }
   }
   async function unlock(feedback) {
     const request = ++generation;
@@ -185,13 +207,17 @@ function setupSound() {
     try { ready = await audio.enable(); } catch { /* Allow a manual retry. */ }
     if (request !== generation) return;
     if (!ready) mute();
-    else if (feedback) play('confirm');
+    else {
+      if (wall && $('finalTrack').files.length) audio.choose($('finalTrack').files[0]);
+      if (wall && frame) audio.mix(frame.alive,null,frame.tick,arena.dataset.peril,!!spotlight,frame.phase);
+      if (feedback) play('confirm');
+    }
   }
   function playVoice(round) {
     if (!enabled || !pendingVoice || pendingVoice.voiceRound !== round) return;
     const winner = pendingVoice;
     pendingVoice = undefined;
-    voice.speak(winner);
+    if (voiceLevel) voice.speak(winner,voiceLevel);
   }
   function reset() {
     pendingVoice = undefined;
@@ -201,9 +227,10 @@ function setupSound() {
   function update(state) {
     if (!wall && document.hidden) return;
     try {
-      if (wall) audio.mix?.(state.alive, state.phase==='battle' ? state.broadcast?.focus : null, state.tick);
+      audio.mix?.(state.alive, state.phase==='battle' ? state.broadcast?.focus : null,
+        state.tick, arena.dataset.peril, !!spotlight, state.phase);
       audio.syncFlurries(state.cues,state.selfId??me);
-      events?.update(state,wall,me);
+      events?.update(state,wall,me,rules?.maxHp);
     } catch { mute(); }
   }
 
@@ -462,6 +489,8 @@ if (!wall) {
   <p>박민영</p>
   <h3>아트</h3>
   <p><span>오지현 백하은</span> <span>박진우 신수현</span></p>
+  <h3>배경음</h3>
+  <small>BiteMe Games · Lotus Pond / Dragon Dance (CC0)</small>
   <form method="dialog"><button>닫기</button></form>`;
 $('openCredits').addEventListener('click', () => {
   credits.showModal();
@@ -639,6 +668,8 @@ if (!wall) {
 
 // Gameplay stays on the server. Only the sprite pose and the local camera pause here.
 const flashMs = 32, reboundMs = 120, impactMs = 220, shakeMs = 100;
+const arena = canvas.parentElement;
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const impacts = new Map();
 let shake = null;
 
@@ -746,7 +777,7 @@ function updateSkillTitle(state, now) {
   skillTitle.classList.toggle('ultimate',slot === 3);
   skillTitle.hidden = false;
   skillAnimation?.cancel();
-  skillAnimation = skillTitle.animate([
+  skillAnimation = skillTitle.animate(reducedMotion.matches ? [{opacity:1},{opacity:1}] : [
     {opacity:0.6, transform:'scale(.88)'},
     {opacity:1, transform:'scale(1)', offset:.09},
     {opacity:1, offset:.74},
@@ -757,8 +788,74 @@ function updateSkillTitle(state, now) {
   };
 }
 
+// Keep presentation local to this view. A cue is eligible only on its first
+// broadcast. Phone skillCasts also cover the monk's wall, which has no phone cue.
+const ultimateNames = {
+  HU1:'일섬', HU2:'이십사수매화검법', HU3:'매화무영검',
+  SU1:'백팔나한권', SU2:'역근회생공', SU3:'금강복마진',
+  TU1:'만독귀원', TU2:'독무천리', TU3:'만천화우'
+};
+const sectLight = {H:'#ff927f', S:'#ffce68', T:'#57eab2'};
+let spotlight = null, nextSpot = 0;
+
+function clearSpotlight() {
+  spotlight = null;
+  if (wall) $('castName').hidden = true;
+}
+
+function updateSpotlight(state,now) {
+  if (state.phase!=='battle' || state.result || state.watching || state.record) {
+    clearSpotlight();
+    return;
+  }
+  if (spotlight && !state.players.some(p=>p.id===spotlight.id && p.hp)) clearSpotlight();
+  if (frame?.phase!=='battle' || state.tick<=frame.tick || now<nextSpot) return;
+  const cue = state.cues?.find(c=>ultimateNames[c.kind] && c.start>frame.tick &&
+    state.tick-c.start>=0 && state.tick-c.start<2 && (wall || c.owner===state.selfId));
+  const slot = !wall && state.skillCasts?.includes(3) && state.cards?.[5];
+  const kind = cue?.kind || slot;
+  if (!ultimateNames[kind]) return;
+  const caster = state.players.find(p=>p.id===(cue?.owner || state.selfId) && p.hp);
+  if (!caster) return;
+  const color = sectLight[kind[0]];
+  spotlight = {id:caster.id, kind, color, start:now, duration:kind[0]==='S' ? 1080 : 900};
+  nextSpot = now + (wall && state.alive>16 ? 4000 : spotlight.duration);
+  if (wall) {
+    const title = $('castName');
+    title.style.setProperty('--sect',color);
+    title.textContent = caster.nickname+'　·　'+ultimateNames[kind];
+    title.hidden = false;
+  } else skillTitle.style.setProperty('--sect',color);
+}
+
+// Paint below the attack ranges, hazard warnings, sprites and HUD.
+function drawSpotlight(points,now,w,h,r) {
+  if (!spotlight) return;
+  const {id,kind,color,start,duration} = spotlight;
+  const age = now-start;
+  if (age>=duration) return clearSpotlight();
+  const at = points.get(id);
+  if (!at || reducedMotion.matches) return;
+  const rise = kind[0]==='T' ? 330 : 110;
+  const power = Math.min(1,age/rise,(duration-age)/340);
+  const radius = Math.max(3*r,Math.min(w,h)*.17);
+  const light = ctx.createRadialGradient(at.x,at.y,0,at.x,at.y,radius*1.85);
+  light.addColorStop(0,color+'9c');
+  light.addColorStop(.24,color+'45');
+  light.addColorStop(.55,'#090d2055');
+  light.addColorStop(1,'#070a1abb');
+  ctx.save();
+  ctx.globalAlpha = power*(wall && frame.alive>16 ? .64 : 1);
+  ctx.fillStyle = light;
+  ctx.fillRect(0,0,w,h);
+  ctx.restore();
+}
+
 function resetEffects() {
   closeInspection();
+  delete arena.dataset.peril;
+  clearSpotlight();
+  nextSpot = 0;
   inspectPoints.length = 0;
   canvas.classList.remove('inspectable');
   clearSkillTitle();
@@ -787,6 +884,17 @@ function updateEffects(state, now) {
     state.tick < frame.tick || !playing;
   if (cut) resetEffects();
   updateSkillTitle(state,now);
+  if (!cut) updateSpotlight(state,now);
+  if (!wall) {
+    const own = state.phase==='battle' && !state.watching && !state.record && !state.result &&
+      state.players.find(p=>p.id===state.selfId);
+    const hp = own?.hp / rules.maxHp;
+    const peril = hp>0 && hp<=.3 ? hp<=.05 ? 'last' : hp<=.15 ? 'critical' : 'low' : '';
+    if (peril !== (arena.dataset.peril||'')) {
+      if (peril) arena.dataset.peril=peril;
+      else delete arena.dataset.peril;
+    }
+  }
   if (playing) {
     const continuing = !cut && (frame.phase === 'battle' || frame.phase === 'finished');
     rememberAfterimages(state,continuing ? frame.tick : -1);
@@ -811,7 +919,7 @@ function updateEffects(state, now) {
     }
   }
   if (state.tick === frame.tick || frame.phase !== 'battle') return;
-  feedback.collect(state,frame,now,rules.tickMs,augments.get('tang')?.reach);
+  feedback.collect(state,frame,now,rules.tickMs,augments.get('tang')?.reach,rules.maxHp);
   // Do not let a simultaneous heal erase impact strength. Two broadcast
   // ticks may contain very different hits on the same fighter.
   const losses = new Map();
@@ -906,7 +1014,7 @@ function updateEffects(state, now) {
     const dir = first===2 && recoil(p,state.tick-(older?1:0),state.hits,players);
     const nextDir = second===2 && recoil(p,state.tick,state.hits,players);
     impacts.set(p.id,{start:now,last,first,second,own,tier,nextTier,dir,nextDir,pose:prev.walkFrame});
-    if (own && (first === 2 || second === 2)) {
+    if (!reducedMotion.matches && own && (first === 2 || second === 2)) {
       shake = {start:first === 2 ? now : last, strength:shakeStrength(Math.max(damage,nextDamage,prev.hp-p.hp))};
     }
   }
@@ -924,11 +1032,15 @@ function impactPose(hit,now) {
   const {stop,squash} = kind===1 ? shieldHit : follow ? hit.nextTier : hit.tier;
   const power = squash*(hit.own ? 1 : .5);
   const rising = age < reboundMs;
-  const t = rising ? age/reboundMs : (age-reboundMs)/(impactMs-reboundMs);
+  // Hold only the struck sprite at maximum compression. It rejoins the
+  // original animation by 120 ms, even on consecutive hits.
+  const hold = reducedMotion.matches || kind!==2 || stop<70 ? 0 : stop-32;
+  const t = rising ? Math.max(0,age-hold)/(reboundMs-hold) : (age-reboundMs)/(impactMs-reboundMs);
   const ease = smooth(t);
   const dir = follow ? hit.nextDir : hit.dir;
   const kick = dir && rising ? (hit.own ? 4 : 2)*(1-ease) : 0;
   return {
+    accent:hold && age<reboundMs ? (1-t)**2 : 0,
     flash:age < flashMs ? kind : 0,
     pose:age < stop ? hit.pose : null,
     x:kick ? dir.x*kick : 0, y:kick ? dir.y*kick : 0,
@@ -969,17 +1081,18 @@ function drawDust(ox, oy, scale, r) {
   }
 }
 
-// Each sheet is a lossless WebP with the same pixels as the Unity Resources PNG. Time comes from
-// the server tick, never from the first snapshot that happened to arrive.
-function skillSheet(name, width, height, columns) {
-  const image = loadImage('Skill' + name + '.webp');
+// Each sheet is a lossless WebP. tools/shrink-sheets.py limits the largest ones to 256 colours;
+// the rest keep the exact pixels of the Unity Resources PNG. Time comes from the server tick, never from the first snapshot that happened to arrive.
+function skillSheet(name, width, height, columns, version = '') {
+  const image = loadImage('Skill' + name + '.webp' + version);
   return {image, width, height, columns};
 }
 const skills = {
   roar:skillSheet('LionRoar',240,240,7),
   palm:skillSheet('WallBreakPalm',128,128,9),
   weight:skillSheet('ThousandWeight',144,144,12),
-  guarding:skillSheet('GuardingQi',44,44,90),
+  // One row per frame, so the version keeps an hour-old cached copy of the previous layout out.
+  guarding:skillSheet('GuardingQi',44,44,72,'?v=2'),
   step:skillSheet('DiamondStep',100,100,32),
   ink:skillSheet('InkSlash',192,96,8),
   plum:skillSheet('PlumSeal',128,128,6),
@@ -998,11 +1111,11 @@ const skills = {
   parry:skillSheet('Parry',96,96,6),
   fist:skillSheet('Fist',160,100,12),
   quickFist:skillSheet('QuickFist',168,144,5),
-  strongWind:{image:loadImage('SkillPoisonWindStrong.png'),width:192,height:192,columns:5},
-  strongScent:{image:loadImage('SkillSoulScentStrong.png'),width:192,height:192,columns:9},
-  scent:{image:loadImage('SkillSoulScent.png'),width:192,height:192,columns:9},
-  poisonStrong:{image:loadImage('SkillPoisonStackStrong.png'),width:128,height:128,columns:16},
-  poison:{image:loadImage('SkillPoisonStack.png'),width:64,height:64,columns:16},
+  strongWind:skillSheet('PoisonWindStrong',192,192,5),
+  strongScent:skillSheet('SoulScentStrong',192,192,9),
+  scent:skillSheet('SoulScent',192,192,9),
+  poisonStrong:skillSheet('PoisonStackStrong',128,128,16),
+  poison:skillSheet('PoisonStack',64,64,16),
   mountainMark:skillSheet('MountainBreakFistMark',112,112,12),
   hundredStep:skillSheet('HundredStepFist',200,112,5),
   gold:skillSheet('Gold',64,60,12),
@@ -1171,7 +1284,7 @@ function drawSkills(positions,ox,oy,scale,r,crowded,now) {
     switch(c.kind){
       case 'S09': if(i<60)anchors.set(c.owner,i); continue;
       case 'S09Eye': if(i<36)eyes.set(c.owner,60+i); continue;
-      case 'S12': if(i<90)guarding.set(c.owner,(c.guards-1)*90+i); continue;
+      case 'S12': if(i<90)guarding.set(c.owner,i*72+c.guards-1); continue;
       case 'S15Gather': if(i<27)gathering.set(c.owner,26+i); continue;
     }
     // Draw around the final sprite position, including displaced crowd markers.
@@ -1845,7 +1958,7 @@ function draw() {
   const nearest = wall ? 0 : Math.min(rules.sight, ...frame.players
     .filter(p => p.id !== focusId && p.hp)
     .map(p => Math.hypot(world.get(p.id).x - focus.x, world.get(p.id).y - focus.y)));
-  const top = studio?.duel ? 96 : wall && w > 600 ? 40 : 58;
+  const top = studio?.duel || (wall && frame.result && studio?.lastLens?.duel) ? 96 : wall && w > 600 ? 40 : 58;
   const living = frame.players.filter(p=>p.hp);
   const hideDetails = frame.alive > detailLimit;
   const dense = frame.phase==='battle' && (hideDetails || (!wall && living.length>6));
@@ -1873,7 +1986,7 @@ function draw() {
     ({scale,ox,oy}=studio.camera(living,world,frame.hazards,w,h,top,now));
   if (wall && frame.result && studio?.lastLens) {
     const lens=studio.lastLens;
-    scale=lens.scale;
+    scale=lens.scale*Math.min(w/lens.w, (h-top-46)/(lens.h-lens.top-46));
     ox=w/2-lens.x*scale;
     oy=(h+top-46)/2-lens.y*scale;
     const winner=world.get(frame.result.winner);
@@ -1925,6 +2038,8 @@ function draw() {
   const markers = dense || (compactFinal && !studio?.duel) ? crowdMarkers(players,positions,focusId,w,h,top,focusColor,hideDetails,r,now) : null;
   if (wall && !markers) followWallLayout(players,positions,null,now,w,h,top,r);
   const tick = frame.tick + (now-tickArrived)/rules.tickMs;
+  if (studio && !spotlight) studio.backdrop(ctx,markers || positions,w,h,now);
+  drawSpotlight(markers || positions,now,w,h,r);
   lighting.ground(ctx,players.filter(p=>p.hp && (!markers || markers.has(p.id))),markers || positions,r);
   drawScent(players,markers || positions,r,false);
   drawPlumBlinks(tick,ox,oy,scale,crowded,false);
@@ -2030,6 +2145,16 @@ function draw() {
         ctx.restore();
       }
     }
+    if (impact?.accent && (!crowded || hit.own)) {
+      ctx.save();
+      ctx.globalAlpha = impact.accent*.8;
+      ctx.strokeStyle = '#ffe5ad';
+      ctx.lineWidth = 1+2*impact.accent;
+      ctx.beginPath();
+      ctx.ellipse(x,y+r*.2,r*(2.3-impact.accent),r*(1.45-impact.accent*.55),-.18,0,2*Math.PI);
+      ctx.stroke();
+      ctx.restore();
+    }
     const color = p.hp ? colors[p.mode] : '#8898ad';
     if(anchors.has(p.id))skillFrame(skills.weight,anchors.get(p.id),x,y,6.75*r,.5,.5,0,1);
     const whirl = whirls.get(p.id);
@@ -2063,7 +2188,7 @@ function draw() {
       if(gathering.has(p.id))
         skillFrame(skills.step,cell*53+gathering.get(p.id),left+size/2,top+size/2,size*3.75,.5,.5,0,1);
       if(guarding.has(p.id))
-        skillFrame(skills.guarding,cell*360+guarding.get(p.id),left+size/2,top+size/2,size*2.25,.5,.5,0,1);
+        skillFrame(skills.guarding,cell*4+guarding.get(p.id),left+size/2,top+size/2,size*2.25,.5,.5,0,1);
       const diamond = diamonds.get(p.id);
       if (diamond!=null) {
         const diamondIndex = cell*72+diamond;
@@ -2214,7 +2339,7 @@ function draw() {
   const moving = frame.players.some(p => world.get(p.id).x !== p.x || world.get(p.id).y !== p.y);
   const effects = (fanTails.size || inkSlashes.size || plumBlinks.size || frame.hazards.length || frame.cues?.length || frame.walls?.length) &&
     now-tickArrived < (frame.phase==='finished' ? 2000 : 150);
-  if ((animatingBars || studio?.tracking || layoutMoving || moving || posing || feedback.active || dust.length || swingWarning || effects || plumActive || forceCombos.size || slashes.length || impacts.size || shake || lighting.lights.length) && !animation) {
+  if ((animatingBars || spotlight || studio?.tracking || layoutMoving || moving || posing || feedback.active || dust.length || swingWarning || effects || plumActive || forceCombos.size || slashes.length || impacts.size || shake || lighting.lights.length) && !animation) {
     animation = requestAnimationFrame(() => {
       animation = 0;
       draw();
@@ -2222,7 +2347,7 @@ function draw() {
   }
 }
 
-new ResizeObserver(() => {
+function sizeMap() {
   // Let a 3x phone render at native resolution without allocating a huge wall canvas.
   const limit = Math.sqrt(4096000 / Math.max(1,canvas.clientWidth * canvas.clientHeight));
   const dpr = Math.min(limit, window.devicePixelRatio || 1);
@@ -2230,6 +2355,9 @@ new ResizeObserver(() => {
   canvas.width = Math.round(canvas.clientWidth * dpr);
   canvas.height = Math.round(canvas.clientHeight * dpr);
   ctx.setTransform(canvas.width/(canvas.clientWidth||1),0,0,canvas.height/(canvas.clientHeight||1),0,0);
+}
+new ResizeObserver(() => {
+  sizeMap();
   draw();
 }).observe(canvas);
 
@@ -2716,6 +2844,9 @@ function update(state) {
       showAugment(focus.augment);
     }
   }
+  // The result restores the sidebar synchronously. Resize before copying
+  // that frame, otherwise the wider duel canvas retains a stale right edge.
+  if (wall && state.result && previous?.phase==='battle') sizeMap();
   draw();
   if (wall) studio?.record(state);
 }
@@ -2836,7 +2967,7 @@ function connect() {
         label('current','시전 불가 · 대상과 거리 확인');
       } else if (frame?.cards?.[5] === 'SU3') {
         // Phone frames omit the caster of a wall. Confirm only our own request.
-        sound?.play('ready');
+        sound?.play('stone');
       }
     } else if (['cardAck','augmentAck','customAck','zoneAck'].includes(msg.type)) {
       if (msg.type === 'cardAck') choosing = false;

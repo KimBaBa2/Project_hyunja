@@ -6,6 +6,7 @@
   <title>공용 전장 · 천하제일 현자대회</title>
   <link rel="stylesheet" href="/style.css">
   <script defer src="/lighting.js"></script>
+  <script defer src="/music.js"></script>
   <script defer src="/sfx.js"></script>
   <script defer src="/sfx-events.js"></script>
   <script defer src="/victory-voice.js"></script>
@@ -22,9 +23,26 @@
       <div id="roomCodePanel" hidden>방 번호 <strong id="roomCode"></strong></div>
       <div class="row">
         <b id="count"></b><span id="connection">연결 중</span>
-        <button type="button" id="soundToggle" aria-label="효과음" aria-pressed="false" hidden>효과음 끔</button>
+        <div class="sound-actions">
+          <button type="button" id="soundToggle" aria-label="전체 소리" aria-pressed="false" hidden>소리 끔</button>
+          <button type="button" id="mixOpen" aria-haspopup="dialog" aria-controls="mixPanel">음량</button>
+        </div>
       </div>
     </header>
+    <dialog id="mixPanel" aria-labelledby="mixTitle">
+      <h2 id="mixTitle">공용 전장 음량</h2>
+      <p id="nowPlaying" role="status">재생 대기</p>
+      <label>배경음<input id="musicLevel" type="range" min="0" max="100" value="55"><output></output></label>
+      <label>효과음<input id="effectLevel" type="range" min="0" max="100" value="85"><output></output></label>
+      <label>승리 음성<input id="voiceLevel" type="range" min="0" max="100" value="85"><output></output></label>
+      <details>
+        <summary>최후의 8인 결승곡 선택</summary>
+        <p>이 화면에서만 사용합니다. 파일을 선택하지 않으면 Dragon Dance가 이어집니다.</p>
+        <input id="finalTrack" aria-label="결승곡" type="file" accept="audio/*">
+        <button id="defaultTrack" type="button">기본곡 복원</button>
+      </details>
+      <form method="dialog"><button>닫기</button></form>
+    </dialog>
     <section class="arena" aria-label="전체 전장">
       <div id="lobby" hidden>
         <div class="lobby-title">
@@ -40,6 +58,7 @@
       <canvas id="map"></canvas>
       <div class="row overlay"><span id="tick"></span><span class="legend">공격　<span>수비</span>　<em>회피</em></span></div>
       <div id="duel" hidden><div></div><b>VS</b><div></div></div>
+      <strong id="castName" hidden></strong>
       <div id="headline" hidden role="status"></div>
       <div id="outcome" hidden role="status">
         <small id="verdict">경기 종료</small>

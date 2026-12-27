@@ -47,7 +47,12 @@ canvas { position:absolute; width:100%; height:100% }
   text-shadow:0 2px 3px #071326, 0 0 7px #071326, 0 0 14px #071326;
   -webkit-text-stroke:2.5px #071326; paint-order:stroke fill;
 }
-#skillTitle.ultimate { color:var(--amber) }
+#skillTitle.ultimate {
+  color:var(--amber); font-family:Batang,"BatangChe",serif;
+  text-shadow:0 2px 4px #040712,0 0 14px var(--sect,#050915);
+  background:linear-gradient(100deg,transparent 3%,#070a1acc 36% 64%,transparent 97%);
+  padding:.12em 0;
+}
 .overlay { top:12px; color:var(--dim); font-size:13px; font-weight:600 }
 #notice { top:27%; color:var(--amber); font-size:16px; text-shadow:0 1px 5px #081226 }
 #hit { font-size:13px; white-space:pre-line; line-height:2; color:#c0d4eb }
@@ -905,4 +910,23 @@ body { background:linear-gradient(#16342a12,#08282547),var(--land) center/cover 
   .phone:not(.recap):has(.arena:not([hidden])) .arena { min-width:0; height:100% }
   .phone #lobby:has(#appearance:not([hidden])) #hairOptions:not([hidden]) { grid-template-columns:repeat(4,minmax(0,1fr)) }
   .phone #lobby #profile input { max-width:100% }
+}
+
+/* Only darken the perimeter of the player's view. Alerts and inputs stay on top. */
+.phone .arena[data-peril]::before {
+  content:""; position:absolute; inset:56px 0 44px; z-index:1; pointer-events:none;
+  background:radial-gradient(ellipse closest-side,transparent 58%,#0a081115 82%,#0906178f 144%);
+  box-shadow:inset 0 0 32px #13091499;
+}
+.phone .arena:is([data-peril=critical],[data-peril=last])::before {
+  background:radial-gradient(ellipse closest-side,transparent 63%,#92182522 87%,#810b2388 138%);
+  box-shadow:inset 0 0 30px #ff384775;
+  animation:perilPulse 1.1s ease-out infinite;
+}
+.phone .arena[data-peril=last]::before { animation-duration:.77s; box-shadow:inset 0 0 40px #ff293fb0 }
+.phone:has([data-peril]) #hp { color:#ff9679 }
+.phone .arena[data-peril] #skillTitle { z-index:2 }
+@keyframes perilPulse { 0%,28%,100% {opacity:.52} 10% {opacity:1} 40% {opacity:.83} 64% {opacity:.45} }
+@media(prefers-reduced-motion:reduce) {
+  .phone .arena[data-peril]::before { animation:none }
 }
