@@ -13,6 +13,7 @@ export const punchDamage=27;
 const unit=36;
 const stealthTicks=20, stealthCooldown=200;
 const healingTicks=80;
+const limitBladeBonusFrom=3;
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y)/unit;
 const has=(p,id)=>p.cards?.includes(id);
 const near=(list,p,r,center=p)=>list.filter(q=>q!==p && q.hp && dist(q,center)<=r+1e-8);
@@ -225,7 +226,7 @@ function cast(p,c,list,hits,game){
         }
         if(!stopped){
           swordPose(p,direction(p,q),4);
-          contact(rows,p,q,6,'HU2',i?'followUp':undefined);
+          contact(rows,p,q,6,'HU2',i&&p.kills>=limitBladeBonusFrom?'followUp':undefined);
         }
       });
       break;
@@ -415,9 +416,10 @@ export function slash(p,list,hits,q,period=6){
       // Charge and echo belong to the first blade, including for guard and kill bonuses.
       const charged=i===0?force:0, echoed=i===0&&echo;
       const bonus=4*charged+(echoed?3:0);
-      // Rapid cuts against one target share a kill bonus. Switching targets starts a new chain.
-      const follow=i>0||(p.bonusTarget===q&&p.bonusReady>p.now);
-      if(!follow&&p.kills){
+      // Check on release, including delayed cuts. Earlier kills must not start the 20-tick timer.
+      const limited=p.kills>=limitBladeBonusFrom;
+      const follow=limited&&(i>0||(p.bonusTarget===q&&p.bonusReady>p.now));
+      if(limited&&!follow){
         p.bonusTarget=q;
         p.bonusReady=p.now+20;
       }

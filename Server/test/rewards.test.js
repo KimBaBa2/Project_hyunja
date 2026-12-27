@@ -55,6 +55,36 @@ test('poison can earn multiple kills with uncapped attack, without scaling later
   assert.deepEqual([p.kills,p.hp,p.dealt],[102,p.maxHp,169]);
 });
 
+test('ordinary blades and HU2 award every hit at one or two kills and limit at three',()=>{
+  for(const [kills,follow] of [[1,7],[2,8],[3,6]]){
+    const [m,p]=fight('hwasan','shaolin');
+    p.kills=kills;
+    p.ready=0;
+    for(let i=0;i<7;i++)m.step();
+    assert.deepEqual(m.hits.map(h=>h.damage),[6+kills,follow]);
+    p.ready=1000;
+    p.cards[5]='HU2';
+    assert.equal(ultimate(p,m.tick,m.players),'applied');
+    for(let i=0;i<=20;i++)m.step();
+    assert.deepEqual(m.hits.slice(2).map(h=>h.damage),[6+kills,follow,follow,follow,follow,follow]);
+  }
+});
+
+test('a third kill takes effect after the tick, even during H02 and HU2, with a fresh blade timer',()=>{
+  const [m,p,q,other]=fight('hwasan','shaolin','shaolin');
+  Object.assign(p,{kills:2,first:true,ready:0,target:q});
+  p.cards[5]='HU2';
+  assert.equal(ultimate(p,m.tick,m.players),'applied');
+  other.hp=1;
+  p.extra.push([p,other,1]);
+  m.step();
+  assert.equal(p.kills,3);
+  assert.deepEqual(m.tickHits.map(h=>h.damage),[8,8,1]);
+  while(m.tick<27)m.step();
+  assert.deepEqual(m.hits.filter(h=>h.to===q.id).map(h=>[h.tick,h.damage]),
+    [[21,8],[21,8],[23,6],[25,6],[25,6],[27,9]]);
+});
+
 test('same-target blades refresh at 20 ticks and switching targets starts a separate chain',()=>{
   const [m,p,a,b]=fight('hwasan','shaolin','shaolin');
   p.kills=5;

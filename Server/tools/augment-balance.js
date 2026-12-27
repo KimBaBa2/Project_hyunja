@@ -128,8 +128,11 @@ function duels(kills){
 
 const scenarios={rotation:()=>arena('rotation'),mixed:()=>arena('mixed'),attack:()=>arena('attack'),
   duel0:()=>duels(0),duel5:()=>duels(5)};
+// Preserve the original five-scenario run. Request duel1, duel2 or duel3 to test the threshold.
+const defaults=Object.keys(scenarios);
+for(const k of [1,2,3])scenarios['duel'+k]=()=>duels(k);
 const requested=process.argv.slice(2);
-for(const name of requested.length?requested:Object.keys(scenarios)){
+for(const name of requested.length?requested:defaults){
   assert.ok(Object.hasOwn(scenarios,name),'Unknown scenario '+name);
   const {matches,meanSeconds,rows}=scenarios[name]();
   const duel=name.startsWith('duel');

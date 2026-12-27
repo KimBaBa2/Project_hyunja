@@ -304,7 +304,7 @@ function cardPicker(state,previous) {
     $('picker').close();
     label('pickerTitle',category+' 선택');
     const sword=round===1&&state.options?.[0]?.sect==='hwasan';
-    label('pickerCondition',sword?condition+' · 같은 적 연속 검격 시 처치 보너스는 1초에 한 번':condition);
+    label('pickerCondition',sword?'공격 기술과 지속 효과 획득 · 3처치부터 같은 적 검격 보너스는 초당 1회':condition);
     $('picker').querySelector('.eyebrow').textContent=round+' / '+cardCategories.length;
     $('choices').replaceChildren(...(done ? [] : state.options).map((c,index)=>{
       const button=document.createElement('button');
