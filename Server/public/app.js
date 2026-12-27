@@ -751,6 +751,7 @@ const skills = {
   plum:skillSheet('PlumSeal',128,128,6),
   blink:skillSheet('PlumBlink',176,176,20),
   diamond:skillSheet('DiamondBody',66,66,36),
+  rebound:skillSheet('Rebound',244,244,5),
   afterimage:skillSheet('PlumAfterimage',64,64,50),
   qiGuard:skillSheet('QiGuard',100,100,27),
   qiGuardHit:skillSheet('QiGuardHit',108,108,8),
@@ -925,6 +926,12 @@ function drawSkills(positions,ox,oy,scale,r,crowded,now) {
     const owner = positions.get(c.owner);
     const cx = owner?.x ?? x, cy = owner?.y ?? y;
     switch (c.kind) {
+      case 'rebound': {
+        // Follow the interpolated body until the server supplies the impact point.
+        const follow = frame.tick-c.start < 5;
+        skillFrame(skills.rebound,Math.floor(t*30),follow?cx:x,follow?cy:y,86.4*scale*44/19,.5,.5,0,1);
+        break;
+      }
       case 'HU2': {
         const target = positions.get(c.target);
         if (target) skillFrame(skills.plum,Math.floor(t*30),target.x,target.y,128*scale,.5,.5,0,alpha);

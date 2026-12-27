@@ -157,7 +157,7 @@ namespace Hyunja
         readonly Dictionary<int, double[]> forceMarks = new();
         readonly List<(Swing blade, double start)> forceCombos = new();
         readonly List<(Swing swing, double start)> specialPunches = new();
-        Texture2D plumAfterimage, diamondBody;
+        Texture2D plumAfterimage, diamondBody, rebound;
         readonly List<PlumImage> afterimages = new();
         // HU1 leaves the snapshot after eight ticks. Keep its original line through the petal tail.
         readonly List<Hazard> inkSlashes = new();
@@ -347,6 +347,7 @@ namespace Hyunja
             skillPlum = LoadSheet("SkillPlumSeal.png");
             skillPlumBlink = LoadSheet("SkillPlumBlink.png");
             diamondBody = LoadSheet("SkillDiamondBody.png");
+            rebound = LoadSheet("SkillRebound.png");
             plumAfterimage = LoadSheet("SkillPlumAfterimage.png");
             qiGuard = LoadSheet("SkillQiGuard.png");
             qiGuardHit = LoadSheet("SkillQiGuardHit.png");
@@ -387,6 +388,7 @@ namespace Hyunja
             if (skillPlum) Destroy(skillPlum);
             if (skillPlumBlink) Destroy(skillPlumBlink);
             if (diamondBody) Destroy(diamondBody);
+            if (rebound) Destroy(rebound);
             if (plumAfterimage) Destroy(plumAfterimage);
             if (qiGuard) Destroy(qiGuard);
             if (qiGuardHit) Destroy(qiGuardHit);
@@ -831,7 +833,7 @@ namespace Hyunja
                 "H01" or "H03" or "H04" or "H09" or "H10" or "H13" or "H14" => Accent.Cut,
                 "S04" or "S05" or "S11" or "SU1" => Accent.Punch,
                 "S07" or "S09" or "S15" or "guard" or "charge" or "T09" or "T14" or "evade" => Accent.Ward,
-                "counter" or "S13" or "T07" or "T15" => Accent.Wave,
+                "S13" or "T07" or "T15" => Accent.Wave,
                 "heal" or "S10" or "SU2" or "T12" => Accent.Heal,
                 "stack" => Accent.Stack,
                 "T08" => Accent.Mark,
@@ -1185,6 +1187,11 @@ namespace Hyunja
                 var center = fighters.TryGetValue(cue.owner, out var owner) ? Position(owner) : at;
                 switch (cue.kind)
                 {
+                    case "rebound":
+                        // The graph's 44-unit square contains a radius of 19. Freeze at release.
+                        SkillFrame(rebound, 5, 4, (int)(t * 30), state.tick - cue.start < 5 ? center : at,
+                            86.4f * ArenaScale * 44 / 19, .5f, .5f, 0, 1);
+                        break;
                     case "HU2":
                         if (fighters.TryGetValue(cue.target, out var target))
                             SkillFrame(skillPlum, 6, 6, (int)(t * 30), Position(target), 128 * ArenaScale, .5f, .5f, 0, opacity);

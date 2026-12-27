@@ -70,7 +70,9 @@ test('a Shaolin wall collision after ordinary damage grants the same kill reward
   m.walls.push({x:p.x,y:p.y,until:100,owner:p.id});
   q.ready=0; q.hp=25;
   m.step();
-  assert.deepEqual(m.tickHits.map(h=>h.damage),[3,25]);
+  assert.deepEqual(m.tickHits.map(h=>h.damage),[3]);
+  for(let i=0;i<5;i++)m.step();
+  assert.deepEqual(m.tickHits.map(h=>h.damage),[25]);
   assert.deepEqual([p.kills,p.hp,q.hp],[2,187,0]);
   assert.deepEqual(m.result.topKills,{nickname:'#1',value:2});
   assert.deepEqual(m.result.topDamage,{nickname:'#1',value:25});

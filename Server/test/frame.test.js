@@ -9,6 +9,32 @@ import { peer, ticket } from '../tools/peer.js';
 
 const {encodeFrame, decodeFrame} = globalThis.battleFrame;
 
+test('rebound follows only the focus, then carries a fixed 11/10-bit impact point',()=>{
+  const m=new Match();
+  const monk=Object.assign(m.join(),{x:560,y:440,augment:'shaolin',mode:'guard',ready:999,
+    cards:'S02 S06 S08 S12 S13 SU1'.split(' ')});
+  const other=Object.assign(m.join(),{x:800,y:450,augment:'tang',ready:999});
+  for(let age=0;age<=13;age++){
+    m.step();
+    const state=m.snapshot();
+    assert.deepEqual(nearby(state,other).cues,[]);
+    for(const self of [monk,{watching:monk.id,id:0}]){
+      const view=nearby(state,self);
+      assert.equal(view.cues.length,age<13?1:0);
+      const pack=cues=>encodeFrame({...view,cues},self,RULES);
+      const data=pack(view.cues);
+      assert.equal(data.byteLength-pack([]).byteLength,age<5?2:age<13?5:0);
+      assert.deepEqual(decodeFrame(data,RULES,{},{}).cues,view.cues);
+      if(age===5){
+        const max={...view.cues[0],x:2047,y:1023};
+        assert.deepEqual(decodeFrame(pack([max]),RULES,{},{}).cues,[max]);
+        for(const bad of [{x:2048},{y:1024},{owner:999},{start:-10},{start:10}])
+          assert.throws(()=>pack([{...max,...bad}]),RangeError);
+      }
+    }
+  }
+});
+
 test('Hwasan cuts share the nine aim bits without growing any of 150 player rows',()=>{
   const players=Array.from({length:150},(_,i)=>({
     id:i+1, mode:'attack', augment:'hwasan', aim:-1, walkFrame:i%6, hair:i%4, stunUntil:163,
@@ -491,7 +517,7 @@ test('card ranges, shields, ultimates, walls and afterimages travel in the binar
       if (view.players.some(p=>p.hidden)) seen.add('hidden');
     }
   }
-  assert.deepEqual([...seen].sort(),['H07','H07Parry','H12','H12Hit','H14','HU1','HU2','HU3','HU3Bloom','S07','S07Hit','SU1','SU1Finish','SU2','TU1','TU2','TU3','TU3Burst','hidden','image','shield','wall']);
+  assert.deepEqual([...seen].sort(),['H07','H07Parry','H12','H12Hit','H14','HU1','HU2','HU3','HU3Bloom','S07','S07Hit','SU1','SU1Finish','SU2','TU1','TU2','TU3','TU3Burst','hidden','image','rebound','shield','wall']);
 });
 
 test('Plum Blink freezes each cut and landing even if the caster is omitted',()=>{

@@ -133,6 +133,8 @@ test('wall collision and retaliatory poison preserve separate origins in one tic
   q.poison.set(p,{count:2,until:40});
   m.tick=20;
   m.walls=[{x:p.x,y:p.y,owner:p.id,until:100}];
+  advance(m,25);
+  assert.equal(q.hp,q.maxHp);
   m.step();
   assert.deepEqual(m.snapshot().feedback.filter(e=>e.target!==e.owner).map(e=>[e.owner,e.kind,e.value]),
     [[1,'S11',20],[2,'T08',0],[2,'poison',21]]);

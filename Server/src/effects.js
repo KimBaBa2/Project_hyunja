@@ -74,16 +74,26 @@ export function ultimate(p,t,alive){
   return 'applied';
 }
 
-function counter(p,list){
+const reboundDelay=5;
+export const reboundLifetime=13;
+function counter(p){
   if(p.now<p.counterReady)return;
   p.counter=0;p.counterReady=p.now+40;
+  p.rebound={start:p.now};
+}
+
+// Resolve after movement, before this tick's attacks. Only living casters reach this phase.
+export function releaseCounter(p,list,hits){
+  if(!p.rebound || p.now-p.rebound.start!==reboundDelay)return;
+  p.rebound.x=Math.round(p.x);
+  p.rebound.y=Math.round(p.y);
   const victims=near(list,p,2.4);
   if(has(p,'S12')&&victims.length)addShield(p,5*Math.min(4,victims.length),60);
   let moved=0;
   for(const q of victims){
     const x=q.x,y=q.y;
     const collision=shift(q,direction(p,q),1.2,true);
-    if(collision&&has(p,'S11'))contact(p.extra,p,q,24,'S11');
+    if(collision&&has(p,'S11'))contact(hits,p,q,24,'S11','collision');
     if(collision||x!==q.x||y!==q.y)moved++;
   }
   if(moved)note(p,'counter',p,moved);
@@ -256,7 +266,7 @@ function skill(p,id,list,hits,game){
       for(const v of list)if(v.target===p){v.target=null;v.ignore=p;v.ignoreUntil=t+16;}
       break;
     case 'S07':p.iron=t+20;p.ironHit=null;break;
-    case 'S08':counter(p,list);break;
+    case 'S08':counter(p);break;
     case 'S09':
       p.anchor=t+40;
       for(const v of near(list,p,2.5).sort((x,y)=>dist(x,p)-dist(y,p)).slice(0,3)){
@@ -441,7 +451,7 @@ export function damage(hit,list,cues){
 export function finish(list){
   for(const p of list){
     if(!p.hp||!p.cards.length)continue;
-    if(p.counter>=18)counter(p,list);
+    if(p.counter>=18)counter(p);
     if(p.regen>p.now||p.now-p.lastCombat>=80){
       if(++p.regenTicks>=20){heal(p,4,p.regen>p.now?'SU2':'heal');p.regenTicks=0;}
     }else p.regenTicks=0;
