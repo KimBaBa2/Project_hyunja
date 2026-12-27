@@ -958,6 +958,7 @@ const skills = {
   fist:skillSheet('Fist',160,100,12),
   quickFist:skillSheet('QuickFist',168,144,5),
   scent:{image:loadImage('SkillSoulScent.png'),width:192,height:192,columns:9},
+  poisonStrong:{image:loadImage('SkillPoisonStackStrong.png'),width:128,height:128,columns:16},
   poison:{image:loadImage('SkillPoisonStack.png'),width:64,height:64,columns:16},
   mountainMark:skillSheet('MountainBreakFistMark',112,112,12),
   hundredStep:skillSheet('HundredStepFist',200,112,5),
@@ -1066,7 +1067,7 @@ function drawGuardHits(id,x,y,r,tick) {
 }
 
 function effectGap(p) {
-  return bodyEffectGap(p) + (p.poisonStage ? 28 : 0);
+  return bodyEffectGap(p) + (p.poisonStrong ? 48 : p.poisonStage ? 28 : 0);
 }
 
 function bodyEffectGap(p) {
@@ -1959,7 +1960,15 @@ function draw() {
     }
     if (drawMountainMark(p,x,y,r,now)) posing = true;
     drawGuardHits(p.id,x,y,r,tick);
-    if (p.hp && p.poisonStage) {
+    if (p.hp && p.poisonStage && p.poisonStrong) {
+      const burst = p.poisonStage === 5;
+      const age = burst ? p.poisonAge : 0;
+      const index = burst ? 64+age : (p.poisonStage-1)*16 + Math.floor(frame.tick/2)%16;
+      // The shader's floor is 9.6 units below the head in a 50-unit square.
+      const head = y-r-bodyEffectGap(p), floor = y+r-100*9.6/50;
+      const drop = age < 2 ? 0 : age === 2 ? .36 : 1;
+      skillFrame(skills.poisonStrong,index,x,head+(floor-head)*drop,100,.5,.5,0,1);
+    } else if (p.hp && p.poisonStage) {
       const index = (p.poisonStage-1)*16 + Math.floor(frame.tick/2)%16;
       skillFrame(skills.poison,index,x,y-r-bodyEffectGap(p)-14,28,.5,.5,0,1);
     }

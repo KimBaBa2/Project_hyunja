@@ -4,8 +4,10 @@ import {note,strike as contact} from './feedback.js';
 
 export const poisonThreshold=5;
 // Only a real detonation starts the six-tick highlight. Expiry never does.
-export function showPoisonBurst(target,tick){
-  target.poisonBurstUntil=tick+6;
+export const poisonBurstTicks=6;
+export function showPoisonBurst(target,tick,enhanced=false){
+  target.poisonBurstUntil=tick+poisonBurstTicks;
+  if(enhanced)target.strongBurstUntil=target.poisonBurstUntil;
 }
 export const punchDamage=27;
 const unit=36;
@@ -129,7 +131,7 @@ function poison(p,q,n,list,hits,chain){
   const enhanced=has(p,'T04');
   const until=p.now+(has(p,'T10')?44:30);
   if(count<poisonThreshold){p.poison.set(q,{count,until});note(p,'stack',q,count);return;}
-  showPoisonBurst(q,p.now);
+  showPoisonBurst(q,p.now,enhanced);
   const residual=has(p,'T05');
   if(residual)p.poison.set(q,{count:1,until});else p.poison.delete(q);
   contact(hits,p,q,residual?26:enhanced?72:36,residual?'T05':enhanced?'T04':'poison','poison');

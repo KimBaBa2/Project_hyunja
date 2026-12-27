@@ -47,6 +47,7 @@ const pages = new Map([
   ['/Hair_run_dang_2_1.png', ['Hair_run_dang_2_1.png', 'image/png']],
   ['/Hair_run_dang_3_3.png', ['Hair_run_dang_3_3.png', 'image/png']],
   ['/SkillSoulScent.png', ['SkillSoulScent.png', 'image/png']],
+  ['/SkillPoisonStackStrong.png', ['SkillPoisonStackStrong.png', 'image/png']],
   ['/SkillPoisonStack.png', ['SkillPoisonStack.png', 'image/png']],
   ['/characters.png', ['characters.png', 'image/png']],
   ['/sage.png', ['sage.png', 'image/png']],
@@ -530,7 +531,8 @@ async function createArena({display, origin, openTunnel, portal, adminCode, stan
       stealthReady:player?.stealthReady, modeReady:player?.hp && !state.result ? player.modeReady : 0};
     // A skipped broadcast leaves the owner's activations queued until the next writable frame.
     const skillCasts = player?.hp && !state.result ? player.skillCasts?.splice(0,255) : undefined;
-    const withScent = ws.protocol === globalThis.battleFrame.protocol;
+    const withStrong = ws.protocol === globalThis.battleFrame.protocol;
+    const withScent = withStrong || ws.protocol === 'arena-scent-v1';
     const withPoison = withScent || ws.protocol === 'arena-poison-v1';
     if (withPoison && player?.augment === 'tang' && gauge) {
       // Keep spray bonuses and card flags, omit the obsolete personal poison meter.
@@ -538,7 +540,7 @@ async function createArena({display, origin, openTunnel, portal, adminCode, stan
       gauge = power || gauge.flags ? {power,flags:gauge.flags,timer:0,target:0} : undefined;
     }
     ws.send(globalThis.battleFrame.encodeFrame({tick, alive, players, hits, swings, cues, walls, images,
-      feedback:withPoison ? feedback?.filter(e=>e.kind!=='stack') : feedback, gauge, skillCasts}, self, RULES, withPoison, withScent));
+      feedback:withPoison ? feedback?.filter(e=>e.kind!=='stack') : feedback, gauge, skillCasts}, self, RULES, withPoison, withScent, withStrong));
   }
 
   function broadcast() {

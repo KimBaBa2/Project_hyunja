@@ -190,3 +190,34 @@ test('a T05 detonation shows the full crest for six ticks before returning to on
   advance(m,7);
   assert.equal(stage(),1);
 });
+
+test('T04 wins ties in either order, keeps its burst clock and releases the crest on expiry',()=>{
+  const {m,p,q}=duel('T02 T04 T07 T12 T13 TU1');
+  const other=Object.assign(m.join(),{x:1200,y:500,ready:999,augment:'tang'});
+  const crest=()=>nearby(m.snapshot(),q).players.find(v=>v.id===q.id);
+  other.poison.set(q,{count:4,until:30});
+  p.poison.set(q,{count:2,until:30});
+  assert.equal(crest().poisonStage,4);
+  assert.equal(crest().poisonStrong,undefined);
+  p.poison.set(q,{count:4,until:30});
+  assert.equal(crest().poisonStrong,true);
+  m.players.reverse();
+  assert.equal(crest().poisonStrong,true);
+  advance(m,1);
+  for(let age=0;age<6;age++){
+    advance(m,age+1);
+    if(age===2)q.poisonBurstUntil=m.tick+6;
+    const v=crest();
+    assert.equal(v.poisonStage,5);
+    assert.equal(v.poisonStrong,true);
+    assert.equal(v.poisonAge,age);
+  }
+  advance(m,7);
+  assert.equal(crest().poisonStage,5);
+  assert.equal(crest().poisonStrong,undefined);
+  advance(m,9);
+  assert.equal(crest().poisonStage,4);
+  assert.equal(crest().poisonStrong,undefined);
+  other.hp=0;
+  assert.equal(crest().poisonStage,undefined);
+});

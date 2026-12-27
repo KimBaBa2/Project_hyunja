@@ -843,3 +843,46 @@ test('scent uses view slots even for large IDs, omitting targets outside the cam
   s.players.shift();
   assert.equal(read().at(-1).scentTarget,undefined);
 });
+
+test('strong poison preserves coordinates and frame length for v2, v1 and unversioned phones',()=>{
+  const players=Array.from({length:150},(_,i)=>({
+    id:i+1,x:8191-i,y:i?i:8191,hp:i?300:8191,mode:'guard',poisonStrong:true,
+    poisonStage:Math.min(5,1+i%10),poisonAge:Math.max(0,i%10-4)
+  }));
+  const pack=(poison,strong)=>encodeFrame({tick:12,alive:150,players,hits:[],swings:[]},players[0],RULES,poison,strong);
+  for(const [poison,strong] of [[true,true],[true,false],[false,false]]){
+    const data=pack(poison,strong);
+    assert.equal(data.byteLength,19+150*16);
+    const decoded=decodeFrame(data,RULES,{},{}).players;
+    players.forEach((p,i)=>{
+      const q=decoded[i];
+      assert.equal(q.x,p.x);
+      assert.equal(q.y,p.y);
+      assert.equal(q.poisonStage,poison?p.poisonStage:undefined);
+      assert.equal(q.hp,p.hp);
+      assert.equal(!!q.poisonStrong,strong);
+      assert.equal(q.poisonAge,strong&&p.poisonStage===5?p.poisonAge:undefined);
+      if(!strong)assert.equal(new DataView(data).getUint16(19+i*16+6),p.hp);
+    });
+  }
+  players[0].hp=8192;
+  assert.throws(()=>pack(true,true),RangeError);
+  Object.assign(players[0],{hp:300,poisonStage:5,poisonAge:6});
+  assert.throws(()=>pack(true,true),RangeError);
+});
+
+test('T03 pursuit and T04 burst coexist without changing health or position',()=>{
+  const m=new Match();
+  const p=Object.assign(m.join(),{augment:'tang',x:400,y:500});
+  const q=m.join();
+  const s=m.snapshot();
+  Object.assign(s.players[0],{scentTarget:q.id,scentAge:18,scentMoving:true,poisonStage:5,poisonStrong:true,poisonAge:4});
+  for(const strong of [true,false]){
+    const data=encodeFrame(s,p,RULES,true,true,strong);
+    const view=decodeFrame(data,RULES,{},{}).players[0];
+    for(const key of ['scentTarget','scentAge','scentMoving','x','y','hp','poisonStage'])
+      assert.equal(view[key],s.players[0][key],key);
+    assert.equal(!!view.poisonStrong,strong);
+    assert.equal(view.poisonAge,strong?4:undefined);
+  }
+});
