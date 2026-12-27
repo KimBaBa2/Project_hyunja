@@ -251,8 +251,8 @@ Server 폴더에서 `node tools/crowd-check.js`를 실행하면 크롬에서 구
 
 | 검격 | Unity `Assets/Resources` | 웹·휴대폰 `Server/public` |
 |---|---|---|
-| 차력검 소모 없는 기본 검격 | `Attack.png.bytes` | `attack.png` |
-| 차력검 소모 없는 매화오결 강화 검격 | `AttackStrong.png.bytes` | `attack-strong.png` |
+| 차력검 소모 없는 기본 검격 | `Attack.png.bytes` | `attack.webp` |
+| 차력검 소모 없는 매화오결 강화 검격 | `AttackStrong.png.bytes` | `attack-strong.webp` |
 
 같은 행의 두 파일은 동일한 PNG다. 참가자가 밀집하면 베기를 반투명하게 표시하되 반경은 유지한다. 휴대폰은 화면에 표시된 공격자와 시점 중심에서 사거리 안에 있는 공격자의 베기를 받는다.
 
@@ -359,7 +359,7 @@ Server 폴더에서 `node tools/crowd-check.js`를 실행하면 크롬에서 구
 
 ## 경기장 배경과 이동 범위
 
-웹은 `public/BG.webp`를, Unity는 같은 그림을 PNG로 변환한 `Assets/Resources/BG.png.bytes`를 사용한다. 1080×600 그림을 1440×900 전장 너비에 맞추고 세로로 가운데 정렬한다. Unity 공용 화면은 전장 전체를 960×600 영역에 표시한다. 휴대폰과 관전 화면도 같은 전장 좌표계를 따라 확대한다.
+웹은 `public/BG.webp`를, Unity는 같은 그림의 무손실 PNG인 `Assets/Resources/BG.png.bytes`를 사용한다. 웹 파일은 첫 입장 용량을 줄이려고 손실 WebP(품질 92)로 저장한다. 1080×600 그림을 1440×900 전장 너비에 맞추고 세로로 가운데 정렬한다. Unity 공용 화면은 전장 전체를 960×600 영역에 표시한다. 휴대폰과 관전 화면도 같은 전장 좌표계를 따라 확대한다.
 
 `src/arena.js`의 `outline`은 원본 그림 왼쪽 위를 기준으로 시계 방향으로 지정한 현자 중심의 이동 한계다. 바닥의 타원선은 통과할 수 있고 난간, 기둥과 계단 앞에서 멈춘다. 배경을 교체할 때는 이 좌표와 화면 비율을 함께 확인한다.
 

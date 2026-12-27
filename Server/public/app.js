@@ -49,8 +49,8 @@ if (!wall) {
     };
   }
 }
-const attack = loadImage('attack.png');
-const attackStrong = loadImage('attack-strong.png');
+const attack = loadImage('attack.webp');
+const attackStrong = loadImage('attack-strong.webp');
 const dustSheet = loadImage('foot-dust.png');
 const dustMs = 300;
 const dust = [];
