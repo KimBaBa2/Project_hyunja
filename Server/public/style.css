@@ -246,6 +246,20 @@ dl div { flex:1; text-align:center; border-right:1px solid #324964 }
 dl div:last-child { border:0 }
 dt, #watchHint { color:var(--dim); font-size:12px }
 dd { font-weight:700; font-size:18px; margin:2px 0 0 }
+#ranking { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin-top:8px }
+#ranking section { padding:10px 12px; background:#152741; border-radius:12px }
+#ranking h3 { margin:0; font-size:12px; font-weight:400; color:var(--dim) }
+#ranking ol { --bar:#e0714e; list-style:none; margin:0; padding:0 }
+#ranking #killRanking { --bar:#4f93dd }
+#ranking ol:empty::after { content:'아직 없음'; display:block; margin-top:6px; font-size:12px; color:var(--dim) }
+#ranking li { display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:3px 5px; align-items:baseline;
+  margin-top:6px; font-size:12px; line-height:1.2 }
+#ranking small { color:var(--dim); font-size:11px }
+#ranking span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+#ranking b { font-variant-numeric:tabular-nums }
+#ranking i { grid-column:1 / -1; min-width:2px; height:6px; border-radius:0 4px 4px 0; background:var(--bar); transition:width .3s }
+#ranking .mine span, #ranking .mine b { color:var(--amber); font-weight:700 }
+@media (prefers-reduced-motion:reduce) { #ranking i { transition:none } }
 #watchHint { display:block; margin:12px 0 6px }
 #target { display:block; width:100%; border:1px solid #497c83; border-radius:11px; background:#173645;
   color:var(--sea); padding:10px; font:inherit; font-weight:700 }

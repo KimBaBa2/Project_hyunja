@@ -505,6 +505,18 @@ async function createArena({display, origin, openTunnel, portal, adminCode, stan
       });
   }
 
+  // Fighters never receive this. Observers get it on arrival and whenever a row or their own place changes.
+  function freshRanking(ws, player) {
+    const live = match.liveRanking();
+    if (ws.rankingTick === live.tick) return;
+    ws.rankingTick = live.tick;
+    const ranking = {damage:live.damage, kills:live.kills, mine:player ? match.places(player) : {damage:0, kills:0}};
+    const key = JSON.stringify(ranking);
+    if (key === ws.ranking) return;
+    ws.ranking = key;
+    return ranking;
+  }
+
   // Positions change every frame and travel as binary. Names are fixed for a round and sent once.
   // Everything else is resent only when it differs.
   function sendView(ws, state, view) {
@@ -531,16 +543,19 @@ async function createArena({display, origin, openTunnel, portal, adminCode, stan
       stealthReady:player?.stealthReady, modeReady:player?.hp && !state.result ? player.modeReady : 0};
     // A skipped broadcast leaves the owner's activations queued until the next writable frame.
     const skillCasts = player?.hp && !state.result ? player.skillCasts?.splice(0,255) : undefined;
-    const withStrong = ws.protocol === globalThis.battleFrame.protocol;
+    // Pages opened before an update keep the format that they can read.
+    const withRanking = ws.protocol === globalThis.battleFrame.protocol;
+    const withStrong = withRanking || ws.protocol === 'arena-scent-v2';
     const withScent = withStrong || ws.protocol === 'arena-scent-v1';
     const withPoison = withScent || ws.protocol === 'arena-poison-v1';
+    const ranking = withRanking && state.phase === 'battle' && !player?.hp ? freshRanking(ws, player) : undefined;
     if (withPoison && player?.augment === 'tang' && gauge) {
       // Keep spray bonuses and card flags, omit the obsolete personal poison meter.
       const power = gauge.power & 24;
       gauge = power || gauge.flags ? {power,flags:gauge.flags,timer:0,target:0} : undefined;
     }
     ws.send(globalThis.battleFrame.encodeFrame({tick, alive, players, hits, swings, cues, walls, images,
-      feedback:withPoison ? feedback?.filter(e=>e.kind!=='stack') : feedback, gauge, skillCasts}, self, RULES, withPoison, withScent, withStrong));
+      feedback:withPoison ? feedback?.filter(e=>e.kind!=='stack') : feedback, gauge, skillCasts, ranking}, self, RULES, withPoison, withScent, withStrong));
   }
 
   function broadcast() {

@@ -27,6 +27,13 @@ function roundLeader(players, stat) {
   if (best[stat] > 0) return {nickname:best.nickname || '#' + best.id, value:best[stat]};
 }
 
+// Highest first. Ties follow the same order as the round leaders.
+function topFive(players, stat) {
+  return players.filter(p => p[stat] > 0)
+    .sort((a, b) => b[stat] - a[stat] || a.rank - b.rank || a.id - b.id)
+    .slice(0, 5).map(p => ({id:p.id, nickname:p.nickname, value:p[stat]}));
+}
+
 function resolveDamage(hit, alive, cues) {
   const [source, target] = hit;
   if (source) hit[2] += source.kills * RULES.attackPerKill;
@@ -323,6 +330,8 @@ export class Match {
       this.hazards = new Hazards();
       this.result.topKills = roundLeader(this.players, 'kills');
       this.result.topDamage = roundLeader(this.players, 'dealt');
+      this.result.ranking = {damage:topFive(this.players, 'dealt'), kills:topFive(this.players, 'kills')};
+      for (const p of this.players) p.places = this.places(p);
     }
     if (this.result?.winner) {
       const winner = alive.find(p => p.id === this.result.winner);
@@ -331,6 +340,19 @@ export class Match {
     }
     // Keep the last target until the next phone view can use its death position.
     if (this.result) for (const p of this.players) p.watching = 0;
+  }
+
+  // A phone's own places, or zero before it has scored.
+  places(player) {
+    const place = stat => player[stat] > 0 ? 1 + this.players.filter(p => p[stat] > player[stat]).length : 0;
+    return {damage:place('dealt'), kills:place('kills')};
+  }
+
+  // Observers share one ranking, recalculated at most twice a second.
+  liveRanking() {
+    if (!this.ranking || this.tick - this.ranking.tick >= second / 2)
+      this.ranking = {tick:this.tick, damage:topFive(this.players, 'dealt'), kills:topFive(this.players, 'kills')};
+    return this.ranking;
   }
 
   // Snapshot the same six-frame cycle for live fighters and H15 before movement.
@@ -492,7 +514,8 @@ export function nearby(state, self) {
     (focus && distance2(s,focus) <= (s.reach?s.reach**2+(s.width/2)**2:s.thrust ? fist.reach**2 + (fist.width/2)**2 : sword.reach**2)));
   const record = self.rank ? {
     rank:self.rank, tied:self.tied, dealt:self.dealt, environment:self.environment, received:self.received,
-    seconds:Math.floor((self.ended - self.joined) / second)
+    seconds:Math.floor((self.ended - self.joined) / second),
+    ...(state.result && {places:self.places})
   } : null;
   const live = !self.hp && !state.result ? state.players.filter(p => p.hp) : [];
   const hazards = focus ? state.hazards.filter(h=>inSight(h,focus,RULES.sight)) : [];
