@@ -2,6 +2,7 @@
 // Browser playback calls and transfers are measurable here. Speaker quality needs a listening test.
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 import { Match, nearby, RULES } from '../src/match.js';
 import { serve } from '../src/server.js';
@@ -9,13 +10,14 @@ import { serve } from '../src/server.js';
 function measureAudio() {
   const decoded = new WeakSet();
   const active = new Set();
-  const stats = window.audioStats = {decoded:0, peak:0, active:0, starts:[], failures:0};
+  const stats = window.audioStats = {decoded:0, music:[], loops:0, peak:0, active:0, starts:[], failures:0};
   const decode = AudioContext.prototype.decodeAudioData;
   AudioContext.prototype.decodeAudioData = function (...args) {
     const result = decode.apply(this,args);
     result.then(buffer => {
       decoded.add(buffer);
-      stats.decoded++;
+      if (buffer.duration>30) stats.music.push(buffer.duration);
+      else stats.decoded++;
     }, () => stats.failures++);
     return result;
   };
@@ -28,6 +30,11 @@ function measureAudio() {
     start.apply(this,args);
     // Ignore any silent startup buffer. Only count actual decoded audio.
     if (!decoded.has(this.buffer)) return;
+    if (this.loop) {
+      stats.loops++;
+      this.addEventListener('ended',()=>stats.loops--,{once:true});
+      return;
+    }
     active.add(this);
     stats.active = active.size;
     stats.peak = Math.max(stats.peak, active.size);
@@ -84,6 +91,7 @@ async function check(page, label, banks, limit) {
   assert.equal(failures,0,label);
   assert.equal(decoded,expected,label);
   const paths = expected ? ['/sfx.json', ...banks] : [];
+  if (banks.includes(manifest.wall.file)) paths.push('/lotus-pond.mp3','/dragon-dance.mp3');
   assert.deepEqual(files.map(f => f.file).sort(),paths.sort(),label);
   assert.ok(peak <= limit && (expected ? starts.length > 0 : !starts.length),label);
   console.log(label, {files, decoded, starts:starts.length, peak});
@@ -149,6 +157,13 @@ try {
   await wall.click('#openCredits');
   await waitForAudio(wall,2);
   await wall.click('#credits button');
+  await wall.waitForFunction(()=>audioStats.loops===1 && audioStats.music.length===1);
+  await wall.click('#mixOpen');
+  await wall.locator('#musicLevel').press('Home');
+  await wall.waitForFunction(()=>audioStats.loops===0);
+  await wall.locator('#musicLevel').press('End');
+  await wall.waitForFunction(()=>audioStats.loops===1);
+  await wall.locator('#mixPanel form button').click();
   await wall.waitForFunction(() => audioStats.starts.length > 0);
   await a.tap('#soundToggle');
   await waitForAudio(a,1);
@@ -197,9 +212,21 @@ try {
   console.log('150 bots', {countdown,battle});
   assert.ok(countdown >= 2 && battle > 5 && peak > 1, 'Expected countdown and overlapping battle sounds');
   await check(wall,'Display in battle',wallFiles,8);
+  assert.equal((await report(wall)).loops,1);
+  assert.equal((await report(wall)).music.length,2);
+  assert.equal(await wall.textContent('#nowPlaying'),'Dragon Dance');
   await check(b,'Phone never enabled',[],0);
   await checkPlum(wall,a);
+  // Reuse the bundled waiting track as a user-selected final. No file upload.
+  await wall.click('#mixOpen');
+  await wall.setInputFiles('#finalTrack',fileURLToPath(new URL('../public/lotus-pond.mp3',import.meta.url)));
+  await wall.waitForFunction(()=>document.getElementById('nowPlaying').textContent==='선택한 결승곡');
+  await wall.click('#mixPanel form button');
+  await wall.evaluate(()=>sound.update({...frame,phase:'finished',tick:frame.tick+2,result:{winner:1}}));
+  await wall.waitForFunction(()=>audioStats.loops===0);
+  assert.equal(await wall.textContent('#nowPlaying'),'경기 종료');
   await wall.click('#soundToggle');
+  await wall.waitForFunction(()=>audioStats.loops===0);
   assert.equal((await report(wall)).active,0);
   assert.equal(await pressed(a),'true');
   assert.deepEqual(errors,[]);

@@ -147,19 +147,41 @@ function setupSound() {
   const toggle = $('soundToggle');
   let audio, events;
   try {
-    audio = globalThis.createSfx?.({wall});
+    audio = globalThis.createSfx?.({wall,report:text=>label('nowPlaying',text)});
     if (!audio || !toggle) return;
     events = globalThis.createSfxEvents?.(play);
   } catch { return; }
 
   const voice = wall ? globalThis.createVictoryVoice?.() : null;
   let enabled = wall, waitingForGesture = wall, generation = 0;
-  let disconnected = false, pendingVoice;
+  let disconnected = false, pendingVoice, voiceLevel=.85;
+  if (wall) {
+    const panel = $('mixPanel'), file = $('finalTrack');
+    $('mixOpen').onclick = () => panel.showModal();
+    const effect = $('effectLevel'), music = $('musicLevel'), speech = $('voiceLevel');
+    for (const input of [effect,music,speech]) {
+      const key = 'arena.'+input.id;
+      try { input.value = localStorage.getItem(key) ?? input.value; } catch {}
+      input.oninput = () => {
+        input.nextElementSibling.textContent = input.value+'%';
+        audio.levelsChanged(effect.value/100,music.value/100);
+        voiceLevel=speech.value/100;
+        if (!voiceLevel) voice?.cancel();
+        try { localStorage.setItem(key,input.value); } catch {}
+      };
+      input.oninput();
+    }
+    file.onchange = () => {
+      if (enabled) audio.choose(file.files[0]);
+      else label('nowPlaying','소리를 켜면 선택한 결승곡을 준비합니다');
+    };
+    $('defaultTrack').onclick = () => { file.value=''; audio.choose(null); };
+  }
   function showSetting(on) {
     enabled = on;
     toggle.setAttribute('aria-pressed', String(on));
     toggle.title = on ? '소리 끄기' : '소리 켜기';
-    label('soundToggle', on ? '효과음 켬' : '효과음 끔');
+    label('soundToggle', (wall ? '소리' : '효과음') + (on ? ' 켬' : ' 끔'));
   }
   function mute() {
     pendingVoice = undefined;
@@ -172,7 +194,7 @@ function setupSound() {
     if (!enabled || waitingForGesture || (!wall && document.hidden)) return;
     const onComplete = voice && key === 'victory' ? () => {
       const round = victoryFrame.voiceRound;
-      if (!round || !enabled || !voice.available() || ws.readyState !== WebSocket.OPEN) return;
+      if (!round || !enabled || !voiceLevel || !voice.available() || ws.readyState !== WebSocket.OPEN) return;
       pendingVoice = victoryFrame;
       ws.send(JSON.stringify({type:'claimVoice', round}));
     } : undefined;
@@ -185,13 +207,17 @@ function setupSound() {
     try { ready = await audio.enable(); } catch { /* Allow a manual retry. */ }
     if (request !== generation) return;
     if (!ready) mute();
-    else if (feedback) play('confirm');
+    else {
+      if (wall && $('finalTrack').files.length) audio.choose($('finalTrack').files[0]);
+      if (wall && frame) audio.mix(frame.alive,null,frame.tick,arena.dataset.peril,!!spotlight,frame.phase);
+      if (feedback) play('confirm');
+    }
   }
   function playVoice(round) {
     if (!enabled || !pendingVoice || pendingVoice.voiceRound !== round) return;
     const winner = pendingVoice;
     pendingVoice = undefined;
-    voice.speak(winner);
+    if (voiceLevel) voice.speak(winner,voiceLevel);
   }
   function reset() {
     pendingVoice = undefined;
@@ -202,9 +228,9 @@ function setupSound() {
     if (!wall && document.hidden) return;
     try {
       audio.mix?.(state.alive, state.phase==='battle' ? state.broadcast?.focus : null,
-        state.tick, arena.dataset.peril, !!spotlight);
+        state.tick, arena.dataset.peril, !!spotlight, state.phase);
       audio.syncFlurries(state.cues,state.selfId??me);
-      events?.update(state,wall,me);
+      events?.update(state,wall,me,rules?.maxHp);
     } catch { mute(); }
   }
 
@@ -440,6 +466,8 @@ credits.innerHTML = `
   <p>박민영</p>
   <h3>아트</h3>
   <p><span>오지현 백하은</span> <span>박진우 신수현</span></p>
+  <h3>배경음</h3>
+  <small>BiteMe Games · Lotus Pond / Dragon Dance (CC0)</small>
   <form method="dialog"><button>닫기</button></form>`;
 $('openCredits').addEventListener('click', () => {
   // Keep the host's QR code and start button available beside the roster.
@@ -2790,7 +2818,7 @@ function connect() {
         label('current','시전 불가 · 대상과 거리 확인');
       } else if (frame?.cards?.[5] === 'SU3') {
         // Phone frames omit the caster of a wall. Confirm only our own request.
-        sound?.play('ready');
+        sound?.play('stone');
       }
     } else if (['cardAck','augmentAck','customAck','zoneAck'].includes(msg.type)) {
       if (msg.type === 'cardAck') choosing = false;

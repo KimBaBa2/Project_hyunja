@@ -190,3 +190,20 @@
 @media(prefers-reduced-motion:reduce) {
   .wall * {animation:none!important;transition:none!important}
 }
+
+.sound-actions {display:flex;gap:5px;flex:none}
+#mixOpen,#mixPanel button {padding:6px 10px;min-height:36px;border-radius:10px;font-size:14px}
+#mixPanel {color:var(--ink);background:#101f36;border:1px solid #425775;border-radius:18px;
+  width:min(390px,94vw);margin:auto;padding:24px;max-height:90dvh;overflow:auto}
+#mixPanel::backdrop {background:#060e1dcc}
+#mixPanel h2 {font-size:22px;margin:0}
+#mixPanel p {font-size:14px;color:#b3c8e1;line-height:1.6}
+#mixPanel #nowPlaying {color:var(--sea);margin:6px 0 18px}
+#mixPanel label {display:grid;grid-template-columns:70px 1fr 46px;gap:8px;align-items:center;
+  font-size:15px;min-height:46px}
+#mixPanel input {width:100%;min-width:0;accent-color:var(--sea)}
+#mixPanel output {text-align:right;font-variant-numeric:tabular-nums}
+#mixPanel details {font-size:14px;margin:14px 0 20px;border-top:1px solid #39516d;padding-top:16px}
+#mixPanel summary {color:var(--amber);cursor:pointer}
+#mixPanel details button {margin-top:10px}
+#mixPanel form button {width:100%;color:var(--sea);font-size:16px;padding:10px}
