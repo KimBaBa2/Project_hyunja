@@ -329,3 +329,40 @@ test('one signed rooms announcement routes both QR codes after a tunnel change',
   assert.deepEqual(updates.map(u=>u.mode),['rooms','rooms']);
   assert.equal(new URL(updates[1].url).host,host);
 });
+
+test('hosted spectator receives the last hit and result before 4007 and can recover the public record',async t=>{
+  const {manager,game}=await fixture(t);
+  const host=manager();
+  const original=Match.prototype.snapshot;
+  let match;
+  t.mock.method(Match.prototype,'snapshot',function(){
+    if (this.required===3) match=this;
+    return original.call(this);
+  });
+  const room=await host('open',(await host()).round,{required:3});
+  const link=game.local+await target(room.roomUrl);
+  const cookie=await ticket(link);
+  const viewer=peer(link,cookie,globalThis.battleFrame.protocol);
+  await viewer.ready;
+  const initial=viewer.until(s=>s.spectating);
+  match.step=()=>{};
+  const [a,b,c]=['매화','권사','현자'].map(nickname=>match.join({nickname}));
+  c.hp=0;
+  match.tick=1;
+  assert.equal((await initial).players.length,2);
+  const terminal=viewer.until(s=>s.canReturn && s.result);
+  const closed=once(viewer.ws,'close');
+  b.hp=0;
+  match.tick=3;
+  match.credits=[{id:a.id,target:b.id,from:50,to:60,total:1}];
+  match.result={winner:a.id,nickname:a.nickname,reason:'survivor',finalists:[]};
+  const result=await terminal;
+  assert.deepEqual(result.players.map(p=>p.hp),[300,0]);
+  assert.equal(result.broadcast.finish.victims[0].target,b.id);
+  assert.equal((await closed)[0],4007);
+  const html=await (await fetch(link,{headers:{cookie}})).text();
+  const saved=JSON.parse(decodeURIComponent(html.match(/data-recap="([^"]+)"/)[1]));
+  assert.equal(saved.nicknames[b.id],b.nickname);
+  assert.deepEqual(saved.broadcast,result.broadcast);
+  assert.equal((await host()).seats.used,0);
+});

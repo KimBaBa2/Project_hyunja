@@ -549,16 +549,42 @@ test('06 width grows to 2 then resets after missing',()=>{
   for(let n=0;n<5;n++)fire();
   assert.equal(fx.width(p),2);q.y=420;fire();assert.equal(fx.width(p),1);
 });
-test('07 S08 against wall deals one collision hit',()=>{
+test('SU3 protects only its owner inside the active wall, including on the cast tick',()=>{
+  const [m,p,q]=setup('shaolin','tang');
+  p.root=q.root=100;
+  assert.equal(fx.ultimate(p,m.tick,m.players),'applied');
+  q.extra.push([q,p,72,undefined,undefined,'poison']);
+  p.extra.push([p,q,20]);
+  m.step();
+  assert.deepEqual([p.hp,q.hp],[250,280]);
+  const wall=m.walls[0];
+  assert.equal(wall.until,m.tick+60);
+  assert.equal(fx.damage([null,p,10,'club'],m.players),10);
+  p.x=wall.x+72;
+  assert.equal(fx.damage([q,p,20],m.players),20);
+  p.x=wall.x;
+  advance(m,59);
+  p.mode='guard';
+  p.shield=5;
+  assert.equal(fx.damage([q,p,50],m.players),16); // 50 * 0.6 * 0.7 - 5
+  p.mode='attack';
+  q.extra.push([q,p,20]);
+  m.step();
+  assert.equal(m.walls.length,0);
+  assert.equal(p.hp,230);
+});
+
+test('S08 deals one hit plus a separate S11 collision at the wall',()=>{
   const [m,p,q]=setup('shaolin','tang');
   m.walls.push({x:p.x,y:p.y,until:100,owner:p.id});
   m.choose(p,{type:'choose',mode:'guard',seq:1});m.step();
   advance(m,4);
   assert.equal(q.hp,300);
   m.step();
-  assert.equal(q.hp,276);assert.equal(m.tickHits.length,1);
+  assert.deepEqual(m.tickHits.map(h=>h.damage),[12,24]);
+  assert.equal(q.hp,264);
   m.step();
-  assert.equal(q.hp,276);
+  assert.equal(q.hp,264);
 });
 test('S08 follows the moving caster, resolves once at tick five, then leaves the wave in place',()=>{
   const [m,p,leaving,entering]=setup('shaolin','tang','hwasan');
@@ -580,6 +606,7 @@ test('S08 follows the moving caster, resolves once at tick five, then leaves the
   assert.deepEqual([leaving.x,entering.x,p.shield],[400,560,0]);
   m.step();
   assert.deepEqual([leaving.x,entering.x,p.shield,p.shieldEnd],[400,603.2,5,m.tick+60]);
+  assert.deepEqual([leaving.hp,entering.hp],[300,288]);
   assert.deepEqual(p.recentFeedback.filter(e=>e.kind==='counter').map(e=>e.value),[1]);
   p.x=520;
   advance(m,7);
@@ -602,6 +629,7 @@ test('charged rebound counts immune fighters for S12 and caps the shield at four
     assert.equal(m.snapshot().cues.length,1);
     m.step();
     assert.equal(p.shield,Math.min(count,4)*5);
+    assert.deepEqual(targets.map(v=>v.hp),targets.map((_,i)=>i<count?288:300));
     assert.deepEqual(m.snapshot().cues.map(c=>c.kind),count?['rebound','S12']:['rebound']);
     if(count)assert.equal(m.snapshot().cues[1].guards,Math.min(count,4));
     assert.equal(p.recentFeedback.some(e=>e.kind==='counter'),false);

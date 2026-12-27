@@ -113,6 +113,7 @@ export function releaseCounter(p,list,hits,cues){
   }
   let moved=0;
   for(const q of victims){
+    contact(hits,p,q,12,'hit');
     const x=q.x,y=q.y;
     const collision=shift(q,direction(p,q),1.2,true);
     if(collision&&has(p,'S11')){
@@ -459,6 +460,7 @@ export function damage(hit,list,cues){
     }
     else value*=p.augment==='tang'?.85:.6;
   }
+  if(source && p.walls?.some(w=>w.owner===p.id && w.until>t && dist(p,w)<2))value*=.7;
   if(source&&p.veil>t){
     const ratio=Math.min(.32,.08*(p.poison.get(source)?.count||0));
     if(ratio)note(p,'T09',p,ratio*100);

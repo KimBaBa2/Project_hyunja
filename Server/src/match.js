@@ -495,7 +495,7 @@ const followCaster=new Set(['HU3','SU1','SU2','TU1','TU2','TU3']);
 const effectRadius={SU1:152,SU1Finish:180,TU1:144,TU2:172.8,TU3:144,TU3Burst:144};
 
 // The server selects the view. Spectating changes only the camera, never the socket owner.
-export function nearby(state, self) {
+export function nearby(state, self, wide = false, spectator = false) {
   const target = self.watching && !state.result && state.players.find(p => p.id === self.watching && p.hp);
   const watching = target ? target.id : 0;
   const focus = target || (self.hp !== undefined ? self : null);
@@ -503,6 +503,12 @@ export function nearby(state, self) {
   if (!focus) {
     players = [];
     hits = [];
+  } else if (wide && target) {
+    // Broadcast the entire closing field, including both sides of ranged attacks.
+    players = state.players.filter(p => p.hp);
+    const ids = new Set(players.map(p=>p.id));
+    // Include the preceding update for a skipped frame, not the entire 3s log.
+    hits = state.hits.filter(h => state.tick-h.tick<4 && (ids.has(h.to) || ids.has(h.from))).slice(-16);
   } else if (state.required === RULES.capacity || state.count > 16) {
     // Only the personal display is bounded. The simulator and wall keep all 150.
     const center = state.players.find(p => p.id === focus.id);
@@ -537,11 +543,12 @@ export function nearby(state, self) {
     ...(state.result && {places:self.places})
   } : null;
   const live = !self.hp && !state.result ? state.players.filter(p => p.hp) : [];
-  const hazards = focus ? state.hazards.filter(h=>inSight(h,focus,RULES.sight)) : [];
+  const hazards = wide ? state.hazards : focus ? state.hazards.filter(h=>inSight(h,focus,RULES.sight)) : [];
   // An area can reach the camera even if its owner isn't in the visible player list.
   const cues = state.cues.filter(c => {
     // A visible victim may be pushed by a monk outside the nearest twelve.
     // Keep fixed impacts involving the camera, including a just-eliminated victim.
+    if (wide && (visible.has(c.owner) || c.kind==='HU2' && visible.has(c.target))) return true;
     if(c.kind==='S11')
       return (visible.has(c.target)||visible.has(c.owner)) && distance2(c,focus)<=RULES.sight**2;
     if(c.kind==='S13')
@@ -553,7 +560,7 @@ export function nearby(state, self) {
       const inView=point=>distance2(point,focus)<=(RULES.sight+120)**2;
       return focus && (inView(c)||c.cuts.some(inView));
     }
-    if(c.kind==='SU3')return false;
+    if(c.kind==='SU3')return spectator && visible.has(c.owner);
     if(c.kind==='SU2'||c.kind==='H07'||c.kind==='H07Parry'||c.kind==='H12'||c.kind==='H12Hit'||c.kind==='H14'||c.kind==='S07'||c.kind==='S07Hit')return visible.has(c.owner);
     const radius=effectRadius[c.kind];
     return radius===undefined || (focus && distance2(c,focus)<=(RULES.sight+radius)**2);

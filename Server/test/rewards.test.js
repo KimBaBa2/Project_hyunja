@@ -68,14 +68,14 @@ test('a Shaolin wall collision after ordinary damage grants the same kill reward
   const [m,p,q] = fight('shaolin','hwasan');
   Object.assign(p,{hp:40,kills:1,mode:'guard',counter:17});
   m.walls.push({x:p.x,y:p.y,until:100,owner:p.id});
-  q.ready=0; q.hp=25;
+  q.ready=0; q.hp=38;
   m.step();
-  assert.deepEqual(m.tickHits.map(h=>h.damage),[3]);
+  assert.deepEqual(m.tickHits.map(h=>h.damage),[2]);
   for(let i=0;i<5;i++)m.step();
-  assert.deepEqual(m.tickHits.map(h=>h.damage),[25]);
-  assert.deepEqual([p.kills,p.hp,q.hp],[2,187,0]);
+  assert.deepEqual(m.tickHits.map(h=>h.damage),[13,25]);
+  assert.deepEqual([p.kills,p.hp,q.hp],[2,188,0]);
   assert.deepEqual(m.result.topKills,{nickname:'#1',value:2});
-  assert.deepEqual(m.result.topDamage,{nickname:'#1',value:25});
+  assert.deepEqual(m.result.topDamage,{nickname:'#1',value:38});
 });
 
 test('a fatal environmental sword grants no kill or healing',()=>{

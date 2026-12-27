@@ -40,7 +40,7 @@ const frameFeedbackCodes = new Map(frameFeedbackKinds.map((kind,i) => [kind,i]))
 // Zero means the fighter has no cards and the page falls back to the sect defaults.
 const tenths = value => Math.round((value ?? 0) * 10);
 
-function encodeFrame({tick, alive, players, healthEvents, hits, swings, cues = [], walls = [], images = [], feedback = [], gauge, skillCasts = [], ranking}, self, rules, withPoison = true, withScent = withPoison, withStrong = withScent, withPalette = withStrong) {
+function encodeFrame({tick, alive, players, healthEvents, hits, swings, cues = [], walls = [], images = [], feedback = [], gauge, skillCasts = [], ranking, camera}, self, rules, withPoison = true, withScent = withPoison, withStrong = withScent, withPalette = withStrong) {
   const stealthLeft = Math.max(0, (self.stealthReady ?? 0) - tick);
   // H07, H12, H14 and S07 follow a visible fighter. Reuse that row instead of retransmitting ID and position.
   let cueSize = 0;
@@ -60,6 +60,14 @@ function encodeFrame({tick, alive, players, healthEvents, hits, swings, cues = [
   const castBytes = skillCasts.length ? 1 + Math.ceil(skillCasts.length / 4) : 0;
   // Row counts share one byte, then this phone's two places and up to five rows each.
   const rankingBytes = ranking ? 3 + ranking.damage.length * 4 + ranking.kills.length * 3 : 0;
+  // Negotiated spectator frames only. Use a row index, never truncate lobby IDs to a byte.
+  const row = camera ? players.findIndex(p => p.id === camera.target) : -1;
+  if (camera && (row < 0 || players.length > 16)) throw new RangeError('Invalid spectator target');
+  const board = camera?.board;
+  // Three school counts, 16-bit ID + one kill byte per leader, four sects per byte.
+  const entries=board?.leaders.length ?? 0;
+  if (entries>8) throw new RangeError('Invalid broadcast standings');
+  const boardBytes=board ? 4 + entries*3 + Math.ceil(entries/4) : 0;
   // Keep the kills and stealth bytes before the optional feedback extension.
   const extension = feedback.length * feedbackBytes + (gauge ? gaugeBytes : 0);
   const personalBytes = stealthLeft || extension ? 2 : self.kills ? 1 : 0;
@@ -72,7 +80,7 @@ function encodeFrame({tick, alive, players, healthEvents, hits, swings, cues = [
   const mountainBytes = mountainRows ? Math.ceil(players.length / 8) + mountainRows : 0;
   const view = new DataView(new ArrayBuffer(headerBytes + mountainBytes + players.length * playerBytes +
     hits.length * hitBytes + swings.length * swingBytes + cueSize +
-    (walls.length + images.length) * spotBytes + imageCountBytes + cueCountBytes + castBytes + rankingBytes + personalBytes + extension));
+    (walls.length + images.length) * spotBytes + imageCountBytes + cueCountBytes + castBytes + rankingBytes + (camera ? 1+boardBytes : 0) + personalBytes + extension));
   view.setUint32(0, tick);
   view.setUint8(4, alive);
   view.setUint16(5, self.id);
@@ -329,6 +337,24 @@ function encodeFrame({tick, alive, players, healthEvents, hits, swings, cues = [
       at += 3;
     }
   }
+  if (camera) view.setUint8(at++, row | (camera.manual ? 16 : 0) | (board ? 32 : 0));
+  if (board) {
+    view.setUint8(at++,entries);
+    for (const count of [board.counts.hwasan,board.counts.shaolin,board.counts.tang]) {
+      if (!Number.isInteger(count) || count<0 || count>150) throw new RangeError('Invalid school count');
+      view.setUint8(at++,count);
+    }
+    const sects=at;
+    at+=Math.ceil(entries/4);
+    for (const [i,[id,kills,sect]] of board.leaders.entries()) {
+      if (!(id>0 && id<=65535 && kills>=0 && kills<150)) throw new RangeError('Invalid leader');
+      const index=sects+(i>>2), code=rules.augments.findIndex(a=>a.id===sect)+1;
+      view.setUint8(index,view.getUint8(index) | code<<((i%4)*2));
+      view.setUint16(at,id);
+      view.setUint8(at+2,kills);
+      at+=3;
+    }
+  }
   // Only the owner sees this counter. One optional byte covers all 149 opponents.
   if (personalBytes) view.setUint8(at++, self.kills ?? 0);
   if (personalBytes === 2) view.setUint8(at++, stealthLeft);
@@ -545,6 +571,27 @@ function decodeFrame(data, rules, info, names) {
     for (let i = counts & 15; i > 0; i--, at += 3)
       ranking.kills.push({id:view.getUint16(at), value:view.getUint8(at + 2)});
   }
+  // The info message changes once on entering/leaving spectating. Moving the
+  // camera therefore costs one byte, not a resend of the full target list.
+  let camera;
+  if (info.spectating) {
+    const flags = view.getUint8(at++);
+    const target = players[flags & 15];
+    if (!target || flags > 63) throw new RangeError('Invalid spectator row');
+    camera = {watching:target.id, manual:!!(flags & 16)};
+    if (flags & 32) {
+      const entries=view.getUint8(at++), leaders=[];
+      if (entries>8) throw new RangeError('Invalid broadcast standings');
+      const counts={hwasan:view.getUint8(at++),shaolin:view.getUint8(at++),tang:view.getUint8(at++)};
+      const sects=at;
+      at+=Math.ceil(entries/4);
+      for (let i=0;i<entries;i++,at+=3) {
+        const code=view.getUint8(sects+(i>>2))>>((i%4)*2)&3;
+        leaders.push([view.getUint16(at),view.getUint8(at+2),rules.augments[code-1]?.id ?? '']);
+      }
+      camera.board={counts,leaders};
+    }
+  }
   const kills = at < view.byteLength ? view.getUint8(at++) : 0;
   const stealthLeft = at < view.byteLength ? view.getUint8(at++) : 0;
   // A 4-byte gauge precedes the 9-byte rows. The remainder gives its presence without a count byte.
@@ -560,8 +607,8 @@ function decodeFrame(data, rules, info, names) {
     feedback.push({tick:tick - (packed >> 9 & 1), kind:frameFeedbackKinds[packed >> 10], value:packed & 511,
       owner:view.getUint16(at), target:view.getUint16(at + 2), x:xy >> 4, y:(xy & 15) << 8 | view.getUint8(at + 8)});
   }
-  return {...info, type:'state', kills, stealthLeft, modeLeft:(hitFlags >> 10) & 31, feedback, gauge, skillCasts, ranking, targetNames:info.targets?.map(id => names[id]),
+  return {...info, ...camera, type:'state', kills, stealthLeft, modeLeft:(hitFlags >> 10) & 31, feedback, gauge, skillCasts, ranking, targetNames:info.targets?.map(id => names[id]),
     tick, alive:view.getUint8(4), players, hits, swings, cues, walls, images};
 }
 
-globalThis.battleFrame = {encodeFrame, decodeFrame, protocol:'arena-health-v1'};
+globalThis.battleFrame = {encodeFrame, decodeFrame, protocol:'arena-studio-v1'};

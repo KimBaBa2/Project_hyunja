@@ -91,7 +91,7 @@ async function check(page, label, banks, limit) {
   assert.equal(failures,0,label);
   assert.equal(decoded,expected,label);
   const paths = expected ? ['/sfx.json', ...banks] : [];
-  if (banks.includes(manifest.wall.file)) paths.push('/lotus-pond.mp3','/dragon-dance.mp3');
+  if (banks.includes(manifest.wall.file)) paths.push('/lotus-pond.mp3','/epic-boss-battle.mp3');
   assert.deepEqual(files.map(f => f.file).sort(),paths.sort(),label);
   assert.ok(peak <= limit && (expected ? starts.length > 0 : !starts.length),label);
   console.log(label, {files, decoded, starts:starts.length, peak});
@@ -199,28 +199,39 @@ try {
   await wall.waitForFunction(() => frame.count === 150 && frame.bots === 150);
   await wall.click('#start');
   await a.waitForFunction(() => frame.phase === 'battle' && frame.targets.length > 0);
+  // Phone effects do not imply consent to start the spectator music.
+  assert.equal(await a.getAttribute('#soundToggle','aria-pressed'),'false');
+  await a.tap('#soundToggle');
+  await a.waitForFunction(()=>audioStats.loops===1);
   const beforeWatch = (await report(a)).starts.length;
   await a.selectOption('#target',{index:1});
   await a.waitForFunction(() => frame.watching && frame.selfId === 0);
   await wall.waitForFunction(() => frame.phase === 'battle' && frame.tick >= 120, null, {timeout:25000});
   const spectator = (await report(a)).starts.slice(beforeWatch);
-  assert.deepEqual(spectator.map(s => s.offset),[manifest.shared.clips.watch[0]],
-    'Only the watch confirmation should play');
+  assert.ok(spectator.some(s=>s.offset===manifest.shared.clips.watch[0]));
+  assert.ok(spectator.length>1,'Expected spectator mix');
+  await a.tap('#soundToggle');
   const {starts,peak} = await report(wall);
   const countdown = starts.filter(s => s.phase === 'countdown' && s.offset === manifest.wall.clips.count[0]).length;
   const battle = starts.filter(s => s.phase === 'battle').length;
   console.log('150 bots', {countdown,battle});
   assert.ok(countdown >= 2 && battle > 5 && peak > 1, 'Expected countdown and overlapping battle sounds');
   await check(wall,'Display in battle',wallFiles,8);
-  assert.equal((await report(wall)).loops,1);
-  assert.equal((await report(wall)).music.length,2);
-  assert.equal(await wall.textContent('#nowPlaying'),'Dragon Dance');
+  const {loops,music} = await report(wall);
+  assert.equal(loops,1);
+  assert.equal(music.length,2);
+  // 32 bars of 4/4 at 144 BPM. Allow less than one extra MP3 frame at the seam.
+  assert.ok(Math.abs(music[1] - 32*4*60/144) < .024);
+  assert.equal(await wall.textContent('#nowPlaying'),'Epic Boss Battle');
   await check(b,'Phone never enabled',[],0);
   await checkPlum(wall,a);
   // Reuse the bundled waiting track as a user-selected final. No file upload.
   await wall.click('#mixOpen');
   await wall.setInputFiles('#finalTrack',fileURLToPath(new URL('../public/lotus-pond.mp3',import.meta.url)));
   await wall.waitForFunction(()=>document.getElementById('nowPlaying').textContent==='선택한 결승곡');
+  await wall.click('#mixPanel summary');
+  await wall.click('#defaultTrack');
+  await wall.waitForFunction(()=>document.getElementById('nowPlaying').textContent==='Epic Boss Battle' && audioStats.loops===1);
   await wall.click('#mixPanel form button');
   await wall.evaluate(()=>sound.update({...frame,phase:'finished',tick:frame.tick+2,result:{winner:1}}));
   await wall.waitForFunction(()=>audioStats.loops===0);

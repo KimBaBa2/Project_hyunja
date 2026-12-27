@@ -8,6 +8,11 @@
   <link rel="stylesheet" href="/style.css">
   <script defer src="/frame.js"></script>
   <script defer src="/lighting.js"></script>
+  <link rel="stylesheet" href="/broadcast.css">
+  <link rel="stylesheet" href="/spectator.css">
+  <script defer src="/broadcast.js"></script>
+  <script defer src="/music.js"></script>
+  <script defer src="/victory-voice.js"></script>
   <script defer src="/sfx.js"></script>
   <script defer src="/sfx-events.js"></script>
   <script defer src="/feedback.js"></script>
@@ -16,6 +21,7 @@
 <body>
   <main class="phone">
     <header>
+      <strong id="matchStage" hidden></strong><small id="onAir"></small>
       <div class="row">
         <span id="connection" role="status">연결 중</span>
         <button type="button" id="soundToggle" aria-label="효과음" aria-pressed="false" hidden>효과음 끔</button>
@@ -35,7 +41,7 @@
       <dialog id="credits" aria-label="크레딧" closedby="closerequest"></dialog>
       <div id="profile">
         <div class="row"><label for="nickname">닉네임</label><span id="nameLength"></span></div>
-        <input id="nickname" type="text" placeholder="닉네임을 입력하면 자동 참가" autocomplete="off" enterkeyhint="next" disabled>
+        <input id="nickname" type="text" placeholder="예) 매화검객" autocomplete="off" enterkeyhint="next" disabled>
         <div class="row"><label for="victoryLine">승리 대사 <small>선택</small></label><span id="lineLength"></span></div>
         <input id="victoryLine" type="text" placeholder="우승하면 모두에게 보여 줄 한마디" autocomplete="off" enterkeyhint="done" disabled>
         <p id="saveStatus" role="status"></p>
@@ -56,14 +62,18 @@
       <button id="openCredits" aria-haspopup="dialog" aria-controls="credits">크레딧</button>
     </section>
     <section class="vitals" hidden>
-      <div class="row"><h2 id="name">현자 배정 중</h2><span id="focusAugment" hidden></span><b id="hp"></b></div>
+      <div class="row"><h2 id="name">현자 배정 중</h2><b id="hp"></b></div>
       <div class="track"><div id="healthTrail"></div><div id="health"></div></div>
     </section>
     <section class="arena" aria-label="내 현자 주변 전투">
       <canvas id="map"></canvas>
-      <div class="row overlay"><span id="count"></span><span id="tick"></span></div>
+      <div class="row overlay"><span id="count"></span><span id="sectTotals"></span><span id="tick"></span></div>
+      <div id="duel" hidden><div></div><b>VS</b><div></div></div>
+      <strong id="castName" hidden></strong>
+      <div id="headline" hidden role="status"></div>
       <div id="outcome" hidden role="status">
-        <small>최종 판정</small>
+        <small id="verdict">최종 판정</small>
+        <b id="prologue" hidden>오랜 망설임 끝에 현자는 말했다.</b>
         <strong id="winner"></strong>
         <span id="quote" hidden></span>
         <span id="reason"></span>
@@ -71,11 +81,23 @@
           <div id="topKills"><b>최다 킬</b><span id="killer"></span><strong id="kills"></strong></div>
           <div id="topDamage"><b>최다 딜</b><span id="dealer"></span><strong id="damage"></strong></div>
         </div>
+        <div id="honours">
+          <div id="highlight" hidden></div>
+          <div id="journey" hidden><span></span><canvas id="chart" width="800" height="72" aria-label="우승자 체력 변화"></canvas></div>
+          <div class="row">
+            <button id="recapPlay" hidden>▶ 마지막 순간 다시보기</button>
+            <button id="historyOpen" hidden>처치 기록</button>
+          </div>
+          <dialog id="history"><h2>우승자 처치 기록</h2><ol></ol><form method="dialog"><button>닫기</button></form></dialog>
+        </div>
       </div>
+      <div id="review" hidden><canvas id="replay"></canvas><button id="stopReplay">REPLAY　× 0.5　닫기</button></div>
       <strong id="skillTitle" role="status" hidden></strong>
       <strong id="notice">전장을 불러오는 중</strong>
       <div id="hit"></div>
+      <strong id="elimination" hidden role="status"></strong>
     </section>
+    <strong id="watchOnly" hidden role="status">관전 전용</strong>
 
     <section id="strategyPanel" class="controls" hidden>
       <div class="row"><h2>전투 전략</h2><small id="killBonus"></small><b id="current" aria-live="polite"></b></div>
@@ -100,23 +122,35 @@
         <div id="inspectCards"></div>
         <div id="inspectEffect" role="status"></div>
       </section>
-      <strong id="watchOnly" hidden>관전 전용</strong>
-      <div id="stats">
-        <div class="row"><h2 id="personal"></h2><b id="rank"></b></div>
-        <dl>
-          <div><dt>생존 시간</dt><dd id="duration"></dd></div>
-          <div><dt>준 피해</dt><dd id="dealt"></dd></div>
-          <div><dt>받은 피해</dt><dd id="received"></dd></div>
-        </dl>
-      </div>
-      <div id="ranking" hidden>
-        <section><h3 id="damageTitle">딜 순위</h3><ol id="damageRanking" aria-labelledby="damageTitle"></ol></section>
-        <section><h3 id="killTitle">킬 순위</h3><ol id="killRanking" aria-labelledby="killTitle"></ol></section>
-      </div>
+
+      <strong id="endWatch" hidden>관전 종료</strong>
+      <details id="details">
+        <summary><span id="summaryRanks">순위와 기록</span></summary>
+        <section id="desk" hidden>
+          <div class="ladder"><h2 id="ladderTitle"></h2><ol id="standings"></ol></div>
+          <div class="schools"><h2 id="schoolTitle">문파별 생존</h2><div id="schoolCounts"></div></div>
+          <div id="feed"><h2>주요 전투</h2><div id="stories"></div></div>
+          <div id="support" hidden></div>
+        </section>
+        <div id="stats">
+          <div class="row"><h2 id="personal"></h2><b id="rank"></b></div>
+          <dl>
+            <div><dt>생존 시간</dt><dd id="duration"></dd></div>
+            <div><dt>준 피해</dt><dd id="dealt"></dd></div>
+            <div><dt>받은 피해</dt><dd id="received"></dd></div>
+          </dl>
+        </div>
+        <div id="ranking" hidden>
+          <section><h3 id="damageTitle">딜 순위</h3><ol id="damageRanking" aria-labelledby="damageTitle"></ol></section>
+          <section><h3 id="killTitle">킬 순위</h3><ol id="killRanking" aria-labelledby="killTitle"></ol></section>
+        </div>
+      </details>
       <div id="watch">
         <label for="target" id="watchHint">관전대상 변경</label>
-        <div class="row"><select id="target" aria-label="관전대상 변경" disabled></select>
+        <div class="row"><div class="watch-select"><select id="target" aria-describedby="watchHelp" aria-label="관전대상 변경" disabled></select></div>
+          <button type="button" id="automatic" hidden>자동 복귀</button>
           <button type="button" id="cheer" hidden>응원</button></div>
+        <small id="watchHelp"></small>
         <div id="reactions" role="group" aria-label="공용 화면에 반응 보내기" hidden></div>
       </div>
       <button type="button" id="returnLobby" hidden>다음 경기로</button>

@@ -15,7 +15,7 @@ async function page(mobile = true) {
   const tab = await browser.newPage({viewport:mobile ? {width:390,height:844} : {width:1440,height:900},
     isMobile:mobile,hasTouch:mobile});
   tab.setDefaultTimeout(8000);
-  tab.on('pageerror', error => errors.push(error.message));
+  tab.on('pageerror', error => errors.push(error.stack));
   return tab;
 }
 async function capture(tab,name) {
@@ -57,7 +57,7 @@ try {
   for (const tab of [a]) {
     const credits = tab.getByRole('dialog',{name:'크레딧'});
     assert.deepEqual(await credits.locator('h3,p').allTextContents(),
-      ['기획','김효장 이수성 진승현','프로그래밍','박민영','아트','오지현 백하은 박진우 신수현']);
+      ['기획','김효장 이수성 진승현','프로그래밍','박민영','아트','오지현 백하은 박진우 신수현','배경음']);
     assert.ok(await credits.evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight));
   }
   await a.tap('#credits button');
@@ -78,6 +78,9 @@ try {
   await Promise.all(phones.map(p=>p.locator('[data-choice=hwasan]').tap()));
   await late.goto(url);
   await see(late,'#stage','관전 대기실');
+  await see(late,'#countdown','관전 대기');
+  await see(late,'#editing','진행시간');
+  assert.equal(await late.locator('#plan').isHidden(),true);
   assert.ok(await late.locator('#nickname').isHidden());
   await capture(wall,'countdown');
   await a.waitForSelector('#picker[open]');
@@ -102,6 +105,8 @@ try {
   assert.ok(await late.locator('#cheer').isDisabled());
   assert.ok(await a.locator('#cheer').isHidden());
   await capture(late,'spectator');
+  await late.tap('#automatic');
+  await late.waitForFunction(()=>frame.spectating && !frame.manual);
   await see(wall,'#spectators','관전 2명');
   await see(wall,'#count','4 / 4');
   await capture(wall,'battle');
@@ -132,6 +137,8 @@ try {
   const watched = await wall.evaluate(first=>frame.players.find(p=>!p.hp && p.id!==first).id,eliminated);
   const switched = watchers[survivors.indexOf(watched)];
   await checkWatching(switched, watched);
+  await switched.waitForFunction(()=>!frame.manual && studio.duel && inspectPoints.length===2);
+  assert.equal(await switched.textContent('#matchStage'),'최후의 결투');
   await capture(switched,'automatic-switch');
   assert.equal(await switched.locator('#target option[value="'+watched+'"]').count(),0);
   await switched.setViewportSize({width:740,height:360});
@@ -149,6 +156,16 @@ try {
   }
   await wall.waitForFunction(()=>frame.broadcast && frame.broadcast.kills.length===4);
   await wall.waitForTimeout(3200);
+  await late.waitForSelector('#recapPlay',{state:'visible'});
+  await late.tap('#recapPlay');
+  await late.waitForSelector('#review',{state:'visible'});
+  await late.tap('#stopReplay');
+  if (await late.locator('#historyOpen').isVisible()) {
+    await late.tap('#historyOpen');
+    await late.waitForSelector('#history li');
+    await late.tap('#history button');
+  }
+  await capture(late,'spectator-result');
   await capture(wall,'result-wall');
   await capture(a,'result-phone');
   await wall.locator('#next').click();
@@ -171,7 +188,12 @@ try {
   }
   assert.equal(await a.inputValue('#victoryLine'),'');
   assert.ok(await a.locator('.records').isHidden());
-  assert.ok(await a.locator('[data-mode=guard]').isDisabled());
+  assert.ok(await a.locator('#strategyPanel').isHidden());
+  await a.tap('#plan');
+  await a.tap('[data-mode=guard]');
+  await see(a,'#current','예약');
+  await a.tap('#planDone');
+  assert.ok(await a.locator('#strategyPanel').isHidden());
   await a.fill('#nickname','');
   await see(wall,'#joined','참가 확정 3명');
   await a.reload();

@@ -1,4 +1,4 @@
-// Room-local statistics for the public display. Never copy these into a phone view.
+import {distance2} from './combat.js';
 const schools = {hwasan:'화산파',shaolin:'소림',tang:'사천당가'};
 
 export class Broadcast {
@@ -17,6 +17,7 @@ export class Broadcast {
   best = null;
 
   constructor(rules, previousName) {
+    this.sight = rules.sight;
     this.second = 1000 / rules.tickMs;
     this.previousName = previousName;
     this.interval = this.second;
@@ -126,6 +127,50 @@ export class Broadcast {
       const index=players.findIndex(p=>p.id===result.winner);
       this.finish={hp:this.samples.map(s=>[s.tick,s.hp[index]]),victims:this.victims.get(result.winner)||[]};
     }
+  }
+
+  // A shared shot per snapshot. A phone's manual selection never moves the shared camera.
+  phone(state, match) {
+    if (this.shot?.state === state) return this.shot;
+    const {focus, events, cheers, previousName, defender, best, finish} = this.view(match);
+    const alive = match.players.filter(p => p.hp);
+    const ids = new Map(alive.map(p=>[p.id,p]));
+    const top = alive.filter(p=>cheers[p.id]).sort((a,b)=>cheers[b.id]-cheers[a.id])[0];
+    const order = alive.slice().sort((a,b)=>b.kills-a.kills || a.id-b.id);
+    // Only send standings, not all 150 fighters. HP already travels in visible rows.
+    const leaders = order.slice(0,alive.length<=8 ? 8 : 5).map(p=>[p.id,p.kills,p.augment]);
+    const counts = Object.fromEntries(Object.keys(schools).map(k=>[k,alive.filter(p=>p.augment===k).length]));
+    const board = {leaders,counts};
+    const summary = state.result
+      ? {tick:state.tick,best,finish,bot:!!match.players.find(p=>p.id===state.result.winner)?.bot}
+      : {defender,previousName};
+    const recent = state.hits.findLast(h=>h.from!==h.to && ids.has(h.from) && ids.has(h.to) &&
+      distance2(ids.get(h.from),ids.get(h.to))<=this.sight**2);
+    const last = this.shot;
+    let target = last?.target, since=last?.since ?? state.tick;
+    const featured = ids.has(focus?.id) && focus.id;
+    const cast=state.cues.find(c=>/^[HST]U[123]$/.test(c.kind) && ids.has(c.owner) &&
+      c.start>(last?.state.tick ?? state.tick) && state.tick-c.start<2);
+    const engaged = state.hits.some(h=>(h.from===target && ids.has(h.to)) || (h.to===target && ids.has(h.from)));
+    if (state.alive>16 && featured) target=featured;
+    else if (state.alive>16 && cast && state.tick-since>=2*this.second) target=cast.owner;
+    else if (!ids.has(target) || (state.alive>16 && !engaged && state.tick-last.since>=2*this.second)) {
+      since=state.tick;
+      target = recent?.from;
+      if (!target) {
+        let closest = Infinity;
+        for (let i=0;i<alive.length;i++) for (let j=i+1;j<alive.length;j++) {
+          const d=distance2(alive[i],alive[j]);
+          if (d<closest) { closest=d; target=alive[i].id; }
+        }
+      }
+    }
+    if (target!==last?.target) since=state.tick;
+    // Text and support are discrete changes. Do not put them in the player's info envelope.
+    const support = top ? {[top.id]:cheers[top.id]} : {};
+    const stories = JSON.stringify({type:'stories', events, focus, cheers:support});
+    this.shot = {state,target:target || alive[0]?.id,since,summary,stories,board,boardKey:JSON.stringify(board)};
+    return this.shot;
   }
 
   view(match) {

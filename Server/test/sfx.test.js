@@ -34,7 +34,7 @@ test('CC0 mix inventory covers every card, WAV master and shipping clip', () => 
   }
   assert.deepEqual(readdirSync(path('audio/wav')).sort(),keys.map(k=>k+'.wav').sort());
   assert.deepEqual(readdirSync(path('public')).filter(k=>k.endsWith('.mp3')).sort(),
-    ['lotus-pond.mp3','dragon-dance.mp3',...Object.values(banks).map(b=>b.file.slice(1))].sort());
+    ['lotus-pond.mp3','epic-boss-battle.mp3',...Object.values(banks).map(b=>b.file.slice(1))].sort());
   const layers = read('audio/layers.txt').toString().split(/\r?\n/).filter(x=>x && !x.startsWith('#'));
   assert.deepEqual(layers.map(x=>x.split(' ')[0]).sort(), keys.sort());
 });
@@ -47,9 +47,9 @@ test('serve only the web mixes, cache by content and revalidate the cue index', 
     const page = await fetch(base);
     assert.match(page.headers.get('content-security-policy'),/connect-src 'self' ws:\/\//);
     const html = await page.text();
-    assert.equal(html.includes('/victory-voice.js'),base !== game.url);
-    assert.equal(html.includes('/music.js'),base !== game.url);
-    if (base !== game.url) for (const route of ['/lotus-pond.mp3','/dragon-dance.mp3']) {
+    assert.ok(html.includes('/victory-voice.js'));
+    assert.ok(html.includes('/music.js'));
+    for (const route of ['/lotus-pond.mp3','/epic-boss-battle.mp3']) {
       const response = await request(route);
       assert.equal(response.headers.get('content-type'),'audio/mpeg');
       assert.equal(response.headers.get('cache-control'),'no-cache');

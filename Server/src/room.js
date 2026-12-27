@@ -310,7 +310,7 @@ export class Room {
     return {...state, entering, spectators};
   }
 
-  view(state, member) {
+  view(state, member, shot) {
     const {roster, selecting, picked, ...shared} = state;
     if (roster) return {...shared, editable:!!member.id && (!!member.nickname || roster.length < RULES.capacity),
       selfId:member.id, loadout:member.nickname ? member.loadout : null,
@@ -321,11 +321,17 @@ export class Room {
         alive:state.alive, players:[], hits:[], swings:[], cues:[], walls:[], images:[], hazards:[]};
     }
     const self = member.player || member;
-    if (state.phase === 'battle' && !self.hp)
-      self.watching = spectatorTarget(this.match.players, state.hits, self);
+    let wide = false;
+    if (state.phase === 'battle' && !self.hp) {
+      if (shot) {
+        if (!state.players.some(p=>p.hp && p.id===self.manualTarget)) self.manualTarget = 0;
+        self.watching = self.manualTarget || shot.target;
+        wide = state.alive<=2 || (!self.manualTarget && state.alive<=16);
+      } else self.watching = spectatorTarget(this.match.players, state.hits, self);
+    }
     const round = member.player && state.phase === 'selection'
       ? Math.min(self.cards.length + 1, RULES.selectionRounds) : undefined;
-    return {...nearby(shared, self), round, cards:self.cards,...privateState(self),
+    return {...nearby(shared, self, wide, !!shot), round, cards:self.cards,...privateState(self),
       options:round && self.cards.length < round ? choices(self, round) : undefined, selfId:member.player?.id || 0};
   }
 }
