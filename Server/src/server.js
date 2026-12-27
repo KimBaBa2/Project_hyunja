@@ -15,7 +15,7 @@ import { portalUrl } from './portal.js';
 import '../public/frame.js';
 import {Broadcast} from './broadcast.js';
 
-const skillSheets = ['PoisonWind','QuickFist','MountainBreakFistMark','HundredStepFist','Fist','Gold','Mint','Wall','Rain','Fan','InkSlash','PlumSeal','PlumBlink','PlumAfterimage','DiamondBody','Rebound','GuardingQi','DiamondStep','ThousandWeight','WallBreakPalm','LionRoar'].map(name=>'/Skill'+name+'.webp');
+const skillSheets = ['PoisonWind','PoisonWindStrong','PoisonStack','PoisonStackStrong','SoulScent','SoulScentStrong','QuickFist','MountainBreakFistMark','HundredStepFist','Fist','Gold','Mint','Wall','Rain','Fan','InkSlash','PlumSeal','PlumBlink','PlumAfterimage','DiamondBody','Rebound','GuardingQi','DiamondStep','ThousandWeight','WallBreakPalm','LionRoar'].map(name=>'/Skill'+name+'.webp');
 const soundBanks = Object.values(JSON.parse(readFileSync(new URL('../public/sfx.json', import.meta.url), 'utf8')));
 const previews = cards.map(c=>'previews/'+c.id+'.webp')
   .filter(file=>existsSync(new URL('../public/'+file,import.meta.url)));
@@ -46,11 +46,6 @@ const pages = new Map([
   ['/Hair_run_dang_1_1.png', ['Hair_run_dang_1_1.png', 'image/png']],
   ['/Hair_run_dang_2_1.png', ['Hair_run_dang_2_1.png', 'image/png']],
   ['/Hair_run_dang_3_3.png', ['Hair_run_dang_3_3.png', 'image/png']],
-  ['/SkillSoulScentStrong.png', ['SkillSoulScentStrong.png', 'image/png']],
-  ['/SkillPoisonWindStrong.png', ['SkillPoisonWindStrong.png', 'image/png']],
-  ['/SkillSoulScent.png', ['SkillSoulScent.png', 'image/png']],
-  ['/SkillPoisonStackStrong.png', ['SkillPoisonStackStrong.png', 'image/png']],
-  ['/SkillPoisonStack.png', ['SkillPoisonStack.png', 'image/png']],
   ['/characters.png', ['characters.png', 'image/png']],
   ['/sage.png', ['sage.png', 'image/png']],
   ['/foot-dust.png', ['foot-dust.png', 'image/png']],
@@ -77,6 +72,7 @@ const pages = new Map([
 }));
 // Bypass the previous twelve-row sheet cached by returning clients.
 pages.set('/characters.png?v=23', pages.get('/characters.png'));
+pages.set('/SkillGuardingQi.webp?v=2', pages.get('/SkillGuardingQi.webp'));
 
 // Keep the private HTML, admission and sockets on the PC. Distribute public
 // assets via the fixed Site, pinning scripts and styles to this server build.

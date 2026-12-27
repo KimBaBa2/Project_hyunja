@@ -619,17 +619,15 @@ try{
     ]});
     await page.close();
   }
-  for(const name of ['PoisonWindStrong','SoulScentStrong'])
-    assert.deepEqual(await readFile('public/Skill'+name+'.png'),await readFile('../Assets/Resources/Skill'+name+'.png.bytes'));
-  assert.deepEqual(await readFile('public/SkillSoulScent.png'),
-    await readFile('../Assets/Resources/SkillSoulScent.png.bytes'));
-  // The web sheets are lossless WebP. Read stored pixels through WebGL, because a 2D canvas
+  // The web sheets are lossless WebP. shrink-sheets.py groups the colours of the listed ones and
+  // stores GuardingQi with rows and columns of cells swapped. Read stored pixels through WebGL, because a 2D canvas
   // premultiplies alpha and rounds the two formats differently.
   const compare=await browser.newPage();
-  for(const name of ['PoisonWind','QuickFist','MountainBreakFistMark','HundredStepFist','Fist','Gold','Mint','Fan','Rain','Wall','InkSlash','PlumSeal','PlumBlink','VeilBack','VeilFront','Parry','QiGuard','QiGuardHit','ForceStack','ForceCombo','WhirlBack','WhirlFront','PlumAfterimage','DiamondBody','Rebound','LionRoar','WallBreakPalm','ThousandWeight','DiamondStep','GuardingQi']){
+  const grouped=['Fan','Rain','InkSlash','PoisonWind','PoisonWindStrong','PoisonStack','PoisonStackStrong','SoulScent','SoulScentStrong'];
+  for(const name of ['PoisonWind','PoisonWindStrong','PoisonStack','PoisonStackStrong','SoulScent','SoulScentStrong','QuickFist','MountainBreakFistMark','HundredStepFist','Fist','Gold','Mint','Fan','Rain','Wall','InkSlash','PlumSeal','PlumBlink','VeilBack','VeilFront','Parry','QiGuard','QiGuardHit','ForceStack','ForceCombo','WhirlBack','WhirlFront','PlumAfterimage','DiamondBody','Rebound','LionRoar','WallBreakPalm','ThousandWeight','DiamondStep','GuardingQi']){
     const web=await readFile('public/Skill'+name+'.webp','base64');
     const unity=await readFile('../Assets/Resources/Skill'+name+'.png.bytes','base64');
-    const same=await compare.evaluate(async ({urls,mark})=>{
+    const same=await compare.evaluate(async ({urls,mark,grouped,cell})=>{
       const [a,b]=await Promise.all(urls.map(async url=>{
         const image=new Image();
         image.src=url;
@@ -647,13 +645,23 @@ try{
         return {width,height,data};
       }));
       // Mountain Break's WebP discards RGB only where both pixels are fully transparent.
-      return a.data.some(v=>v) && a.width===b.width && a.height===b.height &&
-        a.data.every((v,i)=>v===b.data[i] || (mark && !a.data[i|3] && !b.data[i|3]));
-    },{urls:['data:image/webp;base64,'+web,'data:image/png;base64,'+unity],mark:name==='MountainBreakFistMark'});
+      const swapped=cell && a.width===b.height && a.height===b.width;
+      if(!a.data.some(v=>v) || (!swapped && (cell || a.width!==b.width || a.height!==b.height)))return false;
+      if(grouped)return a.data.every((v,i)=>i%4===3 ? Math.abs(v-b.data[i])<=24 :
+        Math.abs(v*a.data[i|3]-b.data[i]*b.data[i|3])<=32*255);
+      return a.data.every((v,i)=>{
+        let j=i;
+        if(swapped){
+          const pixel=i>>2, x=pixel%a.width, y=Math.floor(pixel/a.width);
+          j=4*((Math.floor(x/cell)*cell+y%cell)*b.width+Math.floor(y/cell)*cell+x%cell)+i%4;
+        }
+        return v===b.data[j] || ((mark || swapped) && !a.data[i|3] && !b.data[j|3]);
+      });
+    },{urls:['data:image/webp;base64,'+web,'data:image/png;base64,'+unity],mark:name==='MountainBreakFistMark',grouped:grouped.includes(name),cell:name==='GuardingQi'?44:0});
     assert.ok(same,'Skill'+name+' differs from the Unity sheet');
   }
   assert.deepEqual(errors,[]);
-  console.log('Verified Soul Scent and 30 WebP sheets including Poison Wind, five Shaolin effects, Rebound, Mountain Break Fist, Diamond Body, Quick Fist, Hundred Step Fist, Plum Afterimage, Whirlwind Sword, Qi Guard, Sword Veil and three parries, burst/finisher frames, expiry, camera cut, repeated snapshot and Unity pixel parity');
+  console.log('Verified 35 WebP sheets including Poison Wind, five Shaolin effects, Rebound, Mountain Break Fist, Diamond Body, Quick Fist, Hundred Step Fist, Plum Afterimage, Whirlwind Sword, Qi Guard, Sword Veil and three parries, burst/finisher frames, expiry, camera cut, repeated snapshot and parity with the Unity sheets');
 }finally{
   await browser?.close();
   game.close();

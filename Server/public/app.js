@@ -933,17 +933,18 @@ function drawDust(ox, oy, scale, r) {
   }
 }
 
-// Each sheet is a lossless WebP with the same pixels as the Unity Resources PNG. Time comes from
-// the server tick, never from the first snapshot that happened to arrive.
-function skillSheet(name, width, height, columns) {
-  const image = loadImage('Skill' + name + '.webp');
+// Each sheet is a lossless WebP. tools/shrink-sheets.py limits the largest ones to 256 colours;
+// the rest keep the exact pixels of the Unity Resources PNG. Time comes from the server tick, never from the first snapshot that happened to arrive.
+function skillSheet(name, width, height, columns, version = '') {
+  const image = loadImage('Skill' + name + '.webp' + version);
   return {image, width, height, columns};
 }
 const skills = {
   roar:skillSheet('LionRoar',240,240,7),
   palm:skillSheet('WallBreakPalm',128,128,9),
   weight:skillSheet('ThousandWeight',144,144,12),
-  guarding:skillSheet('GuardingQi',44,44,90),
+  // One row per frame, so the version keeps an hour-old cached copy of the previous layout out.
+  guarding:skillSheet('GuardingQi',44,44,72,'?v=2'),
   step:skillSheet('DiamondStep',100,100,32),
   ink:skillSheet('InkSlash',192,96,8),
   plum:skillSheet('PlumSeal',128,128,6),
@@ -962,11 +963,11 @@ const skills = {
   parry:skillSheet('Parry',96,96,6),
   fist:skillSheet('Fist',160,100,12),
   quickFist:skillSheet('QuickFist',168,144,5),
-  strongWind:{image:loadImage('SkillPoisonWindStrong.png'),width:192,height:192,columns:5},
-  strongScent:{image:loadImage('SkillSoulScentStrong.png'),width:192,height:192,columns:9},
-  scent:{image:loadImage('SkillSoulScent.png'),width:192,height:192,columns:9},
-  poisonStrong:{image:loadImage('SkillPoisonStackStrong.png'),width:128,height:128,columns:16},
-  poison:{image:loadImage('SkillPoisonStack.png'),width:64,height:64,columns:16},
+  strongWind:skillSheet('PoisonWindStrong',192,192,5),
+  strongScent:skillSheet('SoulScentStrong',192,192,9),
+  scent:skillSheet('SoulScent',192,192,9),
+  poisonStrong:skillSheet('PoisonStackStrong',128,128,16),
+  poison:skillSheet('PoisonStack',64,64,16),
   mountainMark:skillSheet('MountainBreakFistMark',112,112,12),
   hundredStep:skillSheet('HundredStepFist',200,112,5),
   gold:skillSheet('Gold',64,60,12),
@@ -1135,7 +1136,7 @@ function drawSkills(positions,ox,oy,scale,r,crowded,now) {
     switch(c.kind){
       case 'S09': if(i<60)anchors.set(c.owner,i); continue;
       case 'S09Eye': if(i<36)eyes.set(c.owner,60+i); continue;
-      case 'S12': if(i<90)guarding.set(c.owner,(c.guards-1)*90+i); continue;
+      case 'S12': if(i<90)guarding.set(c.owner,i*72+c.guards-1); continue;
       case 'S15Gather': if(i<27)gathering.set(c.owner,26+i); continue;
     }
     // Draw around the final sprite position, including displaced crowd markers.
@@ -1967,7 +1968,7 @@ function draw() {
       if(gathering.has(p.id))
         skillFrame(skills.step,cell*53+gathering.get(p.id),left+size/2,top+size/2,size*3.75,.5,.5,0,1);
       if(guarding.has(p.id))
-        skillFrame(skills.guarding,cell*360+guarding.get(p.id),left+size/2,top+size/2,size*2.25,.5,.5,0,1);
+        skillFrame(skills.guarding,cell*4+guarding.get(p.id),left+size/2,top+size/2,size*2.25,.5,.5,0,1);
       const diamond = diamonds.get(p.id);
       if (diamond!=null) {
         const diamondIndex = cell*72+diamond;

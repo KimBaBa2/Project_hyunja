@@ -354,7 +354,7 @@ Unity에서 제공된 픽셀 셰이더를 초당 30프레임으로 캡처했다.
 
 | 시트 | 한 칸과 배열 | 순서 |
 |---|---|---|
-| SkillGuardingQi | 44×44, 90열 72행 | 자세마다 보호막 1~4단계 각 90장 |
+| SkillGuardingQi | 44×44, Unity 90열 72행 | 자세마다 보호막 1~4단계 각 90장. 웹은 가로세로를 바꾼 72열 90행 |
 | SkillDiamondStep | 100×100, 32열 30행 | 자세마다 잔상 26장과 파편 27장 |
 | SkillThousandWeight | 144×144, 12열 8행 | 발밑 60장과 눈 36장 |
 | SkillWallBreakPalm | 128×128, 9열 9행 | 기울기 −1, 0, 1 각 27장 |
@@ -384,7 +384,7 @@ Unity에서 제공된 픽셀 셰이더를 초당 30프레임으로 캡처했다.
 
 ## 화산파·소림·사천당가 필살기 연출
 
-제공받은 그래프와 셰이더는 `Assets/SkillVFX`에 보관하고, 같은 GUID의 `Assets/Shaolin/NOISE_S.jpg`를 공유한다. Unity에서 셰이더의 픽셀 효과를 투명 PNG로 캡처했다. 시트를 교체할 때는 Unity용 PNG는 `Assets/Resources/Skill이름.png.bytes`에, 같은 그림을 무손실 WebP로 바꾼 파일은 `Server/public/Skill이름.webp`에 넣는다. WebP는 `cwebp -lossless -exact -m 6 원본.png -o Skill이름.webp`로 만들고, `node tools/skill-vfx-check.js`로 두 그림의 픽셀이 같은지 확인한다. 프레임은 왼쪽 위부터 오른쪽으로 읽고 0부터 센다.
+제공받은 그래프와 셰이더는 `Assets/SkillVFX`에 보관하고, 같은 GUID의 `Assets/Shaolin/NOISE_S.jpg`를 공유한다. Unity에서 셰이더의 픽셀 효과를 투명 PNG로 캡처했다. 시트를 교체할 때는 Unity용 PNG는 `Assets/Resources/Skill이름.png.bytes`에, 같은 그림을 무손실 WebP로 바꾼 파일은 `Server/public/Skill이름.webp`에 넣는다. WebP는 `cwebp -lossless -exact -m 6 원본.png -o Skill이름.webp`로 만들고, `node tools/skill-vfx-check.js`로 두 그림을 비교한다. 색이 많거나 자세가 많아 큰 시트 10개(`tools/shrink-sheets.py`의 목록)는 이 명령 대신 `python tools/shrink-sheets.py 이름`으로 만든다. 색을 256개로 묶거나 칸 배치를 바꿔 용량을 줄이며, Unity용 PNG는 그대로 둔다. 새 시트가 100KB를 넘으면 이 목록에 추가할 수 있는지 먼저 확인한다. 프레임은 왼쪽 위부터 오른쪽으로 읽고 0부터 센다.
 
 | 필살기 | 시트 이름과 한 칸 크기 | 표시 규칙 |
 | --- | --- | --- |
