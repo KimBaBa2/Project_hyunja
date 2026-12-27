@@ -126,7 +126,7 @@ test('phones keep images and revalidate code, but never store entry pages or err
       etag:response.headers.get('etag'), size:(await response.arrayBuffer()).byteLength};
   };
   for (const [file, cache] of [['/BG.webp','public, max-age=3600'], ['/sage.png','public, max-age=3600'],
-    ['/characters.png','public, max-age=3600'], ['/characters.png?v=16','public, max-age=3600'],
+    ['/characters.png','public, max-age=3600'], ['/characters.png?v=23','public, max-age=3600'],
     ['/app.js','no-cache'], ['/style.css','no-cache']]) {
     const first = await get(origin + file);
     assert.deepEqual([first.status, first.cache], [200, cache]);

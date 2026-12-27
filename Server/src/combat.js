@@ -215,6 +215,7 @@ export function resolveAttack(p,alive,tick,attacks,pushes) {
     }
     if (targets.length) {
       p.ready = tick+(p.mode==='guard' ? ticks(1000) : fan.period);
+      p.actionMask |= 1;
       p.sprayUntil = tick+ticks(200);
       return targets;
     }

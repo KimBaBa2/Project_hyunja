@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
+import { poisonThreshold, ultimate } from '../src/effects.js';
 import { Match, nearby, RULES } from '../src/match.js';
 import { serve } from '../src/server.js';
 
@@ -24,12 +25,12 @@ function scenario(points, attackers, action) {
 }
 
 function otherSect(augment) {
-  // A horizontal weapon can hit the caster on the same tick as the third poison stack.
-  // Keep the weapon vertical to isolate the strike under test.
+  // Trigger the detonation on the third spray, before the first club hit.
   const m = new Match({random:()=>.5});
-  Object.assign(m.join(), {x:480,y:300,augment});
-  Object.assign(m.join(), {x:540,y:300,ready:100,
+  const caster = Object.assign(m.join(), {x:480,y:300,augment});
+  const target = Object.assign(m.join(), {x:540,y:300,ready:100,
     augment:augment==='shaolin'?'tang':'hwasan',mode:augment==='shaolin'?'attack':'guard'});
+  if(augment==='tang') caster.poison.set(target,{count:poisonThreshold-3,until:30});
   const release = augment === 'shaolin' ? 7 : 25;
   while (m.tick < release-1) m.step();
   const setup = m.snapshot();
@@ -241,6 +242,61 @@ async function checkMotion(page, states, expected) {
 
 // Sample real draws at all four frame boundaries. Duplicate packets, spectator
 // changes and the initial snapshot must not replay a previous cut.
+async function checkSectFrames(page, phone) {
+  for (const [augment,base,count] of [['tang',16,4],['shaolin',20,3]]) {
+    for (let hair=0;hair<count;hair++) {
+      const fan = augment==='tang';
+      const m = new Match({random:()=>.5});
+      const cards = fan ? 'T02 T04 T07 T10 T13 TU3' : 'S01 S05 S08 S11 S15 SU1';
+      const burst = fan && hair===3;
+      const adjacent = fan && hair===2;
+      const mode = burst || adjacent ? 'attack' : fan ? 'evade' : hair===2 ? 'guard' : 'attack';
+      const actor=Object.assign(m.join(),{x:480,y:300,augment,hair,cards:cards.split(' '),mode});
+      if(burst) actor.ready=100;
+      Object.assign(m.join(),{x:516,y:300,augment:'hwasan',ready:100});
+      if(mode==='guard') for(let i=0;i<5;i++)m.step();
+      if(burst){
+        m.step();
+        assert.equal(ultimate(actor,m.tick,m.players),'applied');
+        for(let i=0;i<12;i++)m.step();
+      }
+      const states=[m.snapshot()];
+      m.step();
+      if(adjacent){
+        m.choose(actor,{type:'choose',mode:'evade',seq:1});
+        m.step();
+        assert.equal(actor.actionMask,3);
+      }
+      states.push(m.snapshot());
+      const repeat = adjacent || (!fan && mode==='attack');
+      const duration = repeat ? 150 : fan ? 250 : 280;
+      const result=await page.evaluate(([states,duration,repeat,base])=>{
+        let now=0, pose;
+        performance.now=()=>now;
+        frame=null;
+        update(states[0]);
+        const original=lighting.sprite;
+        lighting.sprite=function(ctx,row,index) {
+          if(row>=base) pose=[row,index,ctx.globalAlpha];
+          original.apply(this,arguments);
+        };
+        const samples=[];
+        try {
+          for(let i=0;i<=(repeat?8:4);i++){
+            now=100+i*duration/4;
+            if(i===0 || i===2) update(states[1]);
+            pose=null;
+            draw();
+            samples.push(pose);
+          }
+          return samples;
+        } finally { lighting.sprite=original; }
+      },[phone?cardView(states):states,duration,repeat,base]);
+      assert.deepEqual(result,[...Array.from({length:repeat?8:4},(_,i)=>[base+hair,i%4,fan ? .45 : 1]),null]);
+    }
+  }
+}
+
 async function checkSwordFrames(page, phone) {
   for (const hair of [0,1,2,3]) {
     const m = new Match({random:()=>.5});
@@ -274,10 +330,10 @@ async function checkSwordFrames(page, phone) {
         }
         frame = null;
         update(states[1]);
-        result.push(swordPoses.size);
+        result.push(attackPoses.size);
         update({...states[0],watching:2});
         update({...states[1],watching:0});
-        result.push(swordPoses.size);
+        result.push(attackPoses.size);
         return result;
       } finally { lighting.sprite = original; }
     },[phone ? cardView(pair) : pair,duration]);
@@ -466,6 +522,8 @@ try {
       skills.forceCombo.image.naturalWidth && skills.forceStack.image.naturalWidth);
     await page.evaluate(()=>{ ws.onmessage = null; });
   }
+  await checkSectFrames(wall,false);
+  await checkSectFrames(phone,true);
   await checkSwordFrames(wall,false);
   await checkSwordFrames(phone,true);
   await checkPlum(wall,false);

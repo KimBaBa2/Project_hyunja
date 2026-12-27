@@ -84,9 +84,10 @@ function encodeFrame({tick, alive, players, hits, swings, cues = [], walls = [],
     view.setUint16(at + 2, p.x);
     view.setUint16(at + 4, p.y);
     view.setUint16(at + 6, p.hp);
-    // bits: 0-1 strategy, 2 online, 3 hair high bit, 4-6 walk frame, 7 hair low bit, 8-13 augment (0 = none), 14-15 held H09 stacks
+    // bits: 0-1 strategy, 2 online, 3 hair high bit, 4-6 walk frame, 7 hair low bit, 8-11 augment (0 = none), 12-13 current/previous spray or counter, 14-15 held H09 stacks
+    if (rules.augments.length > 15 || (p.actionMask ?? 0) >>> 2) throw new RangeError('Player action overflow');
     view.setUint16(at + 8, frameModes.indexOf(p.mode) | p.online << 2 | (p.hair & 2) << 2 | (p.hair & 1) << 7 | p.walkFrame << 4 |
-      rules.augments.findIndex(option => option.id === p.augment) + 1 << 8 | p.force << 14);
+      rules.augments.findIndex(option => option.id === p.augment) + 1 << 8 | p.actionMask << 12 | p.force << 14);
     // Aim fits in 9 bits, followed by poison and up to 63 remaining stun ticks.
     const stun = p.stunUntil > tick ? p.stunUntil-tick : 0;
     let aim = (p.aim ?? -1) + 1;
@@ -137,10 +138,10 @@ function encodeFrame({tick, alive, players, hits, swings, cues = [], walls = [],
       throw new RangeError('Swing reach or pull overflow');
     view.setUint16(at + 9, reach | pull << 11);
     // The top two width bits belong to this release, independent of the owner's current stacks.
-    // Punches use bit 13 for S01 (width <= 108). Blades retain all 14 width bits.
+    // Punches use bits 12 and 13 for S05 and S01 (width <= 108). Blades retain all 14 width bits.
     const width = tenths(s.width);
-    if (s.thrust && width > 8191) throw new RangeError('Punch width overflow');
-    view.setUint16(at + 11, width | (s.thrust && s.quick ? 0x2000 : 0) | s.force << 14);
+    if (s.thrust && width > 4095) throw new RangeError('Punch width overflow');
+    view.setUint16(at + 11, width | (s.thrust && s.doublePunch ? 0x1000 : 0) | (s.thrust && s.quick ? 0x2000 : 0) | s.force << 14);
     at += swingBytes;
   }
   for (const c of cues) {
@@ -318,12 +319,13 @@ function decodeFrame(data, rules, info, names) {
     const cue = view.getUint16(at+10);
     const player = {stunUntil:cue>>10 ? tick+(cue>>10) : 0, aim:(cue & 511)-1, spraying:Boolean(cue & 512), id, nickname:names[id], x:view.getUint16(at + 2), y:view.getUint16(at + 4),
       hp:view.getUint16(at + 6), mode:frameModes[bits & 3], online:Boolean(bits & 4), hair:(bits >> 2 & 2) | (bits >> 7 & 1),
-      walkFrame:bits >> 4 & 7, augment:rules.augments[(bits >> 8 & 63) - 1]?.id ?? ''};
+      walkFrame:bits >> 4 & 7, augment:rules.augments[(bits >> 8 & 15) - 1]?.id ?? ''};
     const cut = (cue & 511) - cutBase;
     if (cut >= 0) {
       player.aim = -1;
       player.cut = {tick:tick-(cut & 1), ticks:1+(cut >> 2), right:!!(cut & 2)};
     }
+    if (bits & 0x3000) player.actionMask = bits >> 12 & 3;
     if (bits >> 14) player.force = bits >> 14;
     // Only the owner needs a confirmed request number.
     if (id === self) player.seq = view.getUint32(7);
@@ -359,8 +361,9 @@ function decodeFrame(data, rules, info, names) {
     swings.push({...(width >> 14 && {force:width >> 14}), ...(x & 0x8000 ? {thrust:true} : {}), from:view.getUint16(at), tick:tick + view.getInt8(at + 2),
       ...(y & 0x8000 ? {strong:true} : {}), ...(y & 0x4000 ? {followUp:true} : {}),
       x:x & 0x7fff, y:y & 0x3fff, angle:view.getInt16(at + 7) / 100,
+      ...(x & 0x8000 && width & 0x1000 && {doublePunch:true}),
       ...(pull && {pull}), ...(x & 0x8000 && width & 0x2000 && {quick:true}),
-      ...(reach && {reach:reach / 10, width:(width & (x & 0x8000 ? 0x1fff : 0x3fff)) / 10})});
+      ...(reach && {reach:reach / 10, width:(width & (x & 0x8000 ? 0xfff : 0x3fff)) / 10})});
   }
   const cues = [], walls = [], images = [];
   for (let i = cueCount; i > 0; i--) {

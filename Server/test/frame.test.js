@@ -87,16 +87,16 @@ test('Hwasan cuts share the nine aim bits without growing any of 150 player rows
   }
 });
 
-test('quick fists and pulls fits the original 13 bytes even for 150 fighters',()=>{
+test('double punches, quick fists and pulls fit the original 13 bytes even for 150 fighters',()=>{
   const self={id:1,seq:0};
   const state={tick:42,alive:150,players:[],hits:[],swings:[]};
   const size=encodeFrame(state,self,RULES).byteLength;
   state.swings=Array.from({length:150},(_,i)=>({from:i+1,tick:41,thrust:true,x:850,y:505,
-    angle:-86.2,width:108,reach:i===0?204.7:151.2,...(i%3 ? {pull:i%3===1?155:95} : {quick:true})}));
+    angle:-86.2,...(i%2 && {doublePunch:true}),width:i===1?409.5:108,reach:i===0?204.7:151.2,...(i%3 ? {pull:i%3===1?155:95} : {quick:true})}));
   const bytes=encodeFrame(state,self,RULES);
   assert.equal(bytes.byteLength,size+150*13);
   assert.deepEqual(decodeFrame(bytes,RULES,{},{}).swings,state.swings);
-  for(const invalid of [{width:819.2},{pull:160},{pull:94},{reach:204.8}]){
+  for(const invalid of [{width:409.6},{pull:160},{pull:94},{reach:204.8}]){
     Object.assign(state.swings[0],{pull:95},invalid);
     assert.throws(()=>encodeFrame(state,self,RULES),RangeError);
   }
@@ -193,7 +193,7 @@ test('H09 uses two bits per fighter and blade without growing a 150-player frame
   const blades=plain.map((p,i)=>({from:p.id,x:123,y:456,tick:state.tick,angle:-45,
     reach:72,width:1638.3,strong:true,...(i%4===0&&{followUp:true})}));
   const size=encodeFrame({...state,players:plain,swings:blades},m.players[0],RULES).byteLength;
-  state.players=plain.map((p,i)=>({...p,augment:RULES.augments[i%3].id,force:i%4}));
+  state.players=plain.map((p,i)=>({...p,augment:RULES.augments[i%3].id,actionMask:i%4,force:i%4}));
   state.swings=blades.map((s,i)=>i%4?{...s,force:4-i%4}:s);
   const bytes=encodeFrame(state,m.players[0],RULES);
   assert.equal(state.players.length,150);
@@ -202,6 +202,7 @@ test('H09 uses two bits per fighter and blade without growing a 150-player frame
   assert.deepEqual(view.swings,state.swings);
   for(const [i,p] of view.players.entries()){
     assert.equal(p.force??0,i%4);
+    assert.equal(p.actionMask??0,i%4);
     for(const key of ['augment','impact','hidden','shield','width','reach'])
       assert.equal(p[key],state.players[i][key]);
   }

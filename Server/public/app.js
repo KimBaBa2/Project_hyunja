@@ -19,7 +19,7 @@ function loadImage(file, onload = draw) {
     image.onerror = () => {
       image.onerror = null;
       image.src = '/' + file;
-      const css = file === 'characters.png?v=16' ? '--characters' : file === 'BG.webp' ? '--arena-bg' : null;
+      const css = file === 'characters.png?v=23' ? '--characters' : file === 'BG.webp' ? '--arena-bg' : null;
       if (css) document.documentElement.style.setProperty(css,'url("/' + file + '")');
     };
   }
@@ -34,8 +34,8 @@ const appearances = {
   hwasan: {0:3, 1:4, 2:5, 3:6},
   tang: {0:7, 1:8, 2:9, 3:10}
 };
-const attackRow = 12, lastAppearanceRow = attackRow + 3;
-const characters = loadImage('characters.png?v=16',() => {
+const attackRows = {hwasan:12, tang:16, shaolin:20}, lastAppearanceRow = 22;
+const characters = loadImage('characters.png?v=23',() => {
   for (let row = 0; row <= lastAppearanceRow; row++) lighting.warm(row);
   draw();
 });
@@ -460,7 +460,7 @@ function shakeStrength(damage) {
 
 // All offsets are local to the fighter sprite. Keep camera, shadows and hit tests fixed.
 // Sprite frames run independently of the short lunge and hit recoil.
-const swordPoses = new Map();
+const attackPoses = new Map();
 const attacks = new Map(), facingRight = new Map();
 const bladeMotion = {forward:4, tilt:8, push:40, recoil:50, recover:90};
 const fistMotion = {forward:6, tilt:10, push:50, recoil:80, recover:150};
@@ -579,7 +579,7 @@ function resetEffects() {
   afterimages.length = 0;
   impacts.clear();
   attacks.clear();
-  swordPoses.clear();
+  attackPoses.clear();
   facingRight.clear();
   shake = null;
 }
@@ -629,7 +629,7 @@ function updateEffects(state, now) {
     if (!players.has(p.id)) {
       forceMarks.delete(p.id);
       attacks.delete(p.id);
-      swordPoses.delete(p.id);
+      attackPoses.delete(p.id);
       facingRight.delete(p.id);
     }
   }
@@ -653,9 +653,16 @@ function updateEffects(state, now) {
     if (s.followUp || !players.has(s.from) || !before.has(s.from) || age >= (s.thrust ? 280 : 180)) continue;
     const prev = attacks.get(s.from);
     const windup = s.thrust && prev?.kind==='aim' ? smooth(Math.min(1,(now-prev.start)/300)) : 0;
+    if (s.thrust)
+      attackPoses.set(s.from,{start:now,duration:s.doublePunch ? 300 : 280,repeat:s.doublePunch});
     startMotion(s.from,s.thrust?'thrust':'blade',s.angle,now,windup);
   }
 
+  for (const cue of state.cues || []) {
+    if (cue.kind==='TU3Burst' && cue.start>frame.tick && cue.start<=state.tick &&
+        players.has(cue.owner) && before.has(cue.owner))
+      attackPoses.set(cue.owner,{start:now,duration:250});
+  }
   for (const p of state.players) {
     const prev = before.get(p.id);
     if (!prev) {
@@ -663,14 +670,18 @@ function updateEffects(state, now) {
       continue;
     }
     const cut = p.cut;
-    if (state.phase !== 'battle' || !p.hp || p.hidden || p.stunUntil > state.tick ||
-        p.augment !== 'hwasan' || state.cues?.some(c=>c.kind==='HU3' && c.owner===p.id)) {
-      swordPoses.delete(p.id);
+    if (state.phase !== 'battle' || !p.hp || (p.hidden && p.augment!=='tang') || p.stunUntil > state.tick ||
+        state.cues?.some(c=>c.kind==='HU3' && c.owner===p.id)) {
+      attackPoses.delete(p.id);
+    } else if (p.actionMask & (state.tick-frame.tick>1 ? 3 : 1)) {
+      // Adjacent sprays can arrive together in a two-tick phone snapshot.
+      const repeat = p.actionMask===3 && state.tick-frame.tick>1;
+      attackPoses.set(p.id,{start:now,duration:repeat ? 300 : p.augment==='tang' ? 250 : 280,repeat});
     } else if (cut && cut.tick > frame.tick && cut.tick <= state.tick) {
       // Start at frame zero even when this release was in the older half of a phone packet.
-      swordPoses.set(p.id,{start:now,duration:cut.ticks*rules.tickMs});
+      attackPoses.set(p.id,{start:now,duration:cut.ticks*rules.tickMs});
       facingRight.set(p.id,cut.right);
-    } else if (p.mode==='evade' && prev.mode!=='evade') swordPoses.delete(p.id);
+    } else if (p.augment==='hwasan' && p.mode==='evade' && prev.mode!=='evade') attackPoses.delete(p.id);
     const aiming = attacks.get(p.id)?.kind==='aim';
     const hit = impacts.get(p.id);
     if (state.phase!=='battle' || !p.hp || p.hidden || p.mode==='evade' ||
@@ -1609,8 +1620,8 @@ function draw() {
   const swingWarning = drawSwings(ox, oy, scale, now, crowded, markers, focusId, span, positions);
   drawForceCombos(markers,ox,oy,scale,r,now,crowded);
   for (const [id,impact] of impacts) if (now - impact.last >= impactMs) impacts.delete(id);
-  for (const [id,cut] of swordPoses) if (now-cut.start >= cut.duration) swordPoses.delete(id);
-  let posing = swordPoses.size > 0;
+  for (const [id,cut] of attackPoses) if (now-cut.start >= cut.duration) attackPoses.delete(id);
+  let posing = attackPoses.size > 0;
   for (const [id,motion] of attacks) {
     const age = now-motion.start;
     if (motion.kind==='aim') posing ||= age<300;
@@ -1657,21 +1668,21 @@ function draw() {
     if (!impact?.flash && (p.hidden??(p.mode === 'evade'))) ctx.globalAlpha = 0.45;
     const styles = appearances[p.augment];
     if (characters.naturalWidth) {
-      const cut = swordPoses.get(p.id);
-      const row = cut ? attackRow + (p.hair ?? 0) : styles?.[p.hair] ?? styles?.[0] ?? 0;
-      const index = cut ? Math.floor(4*(now-cut.start)/cut.duration) : impact?.pose ?? p.walkFrame ?? 0;
+      const cut = attackPoses.get(p.id);
+      const row = cut ? attackRows[p.augment] + (p.hair ?? 0) : styles?.[p.hair] ?? styles?.[0] ?? 0;
+      const index = cut ? Math.floor(4*(now-cut.start)/(cut.repeat ? 150 : cut.duration))%4 : impact?.pose ?? p.walkFrame ?? 0;
       ctx.imageSmoothingEnabled = false;
       const size = Math.round(r * 2);
       const left = Math.round(x-r), top = Math.round(y-r);
       lighting.sprite(ctx, row, index, world.get(p.id),left,top,size,impact?.flash,flip);
-      const cell=(p.hair ?? 0)*6+index;
+      const cell=(p.hair ?? 0)*6+(impact?.pose ?? p.walkFrame ?? 0);
       if(gathering.has(p.id))
         skillFrame(skills.step,cell*53+gathering.get(p.id),left+size/2,top+size/2,size*3.75,.5,.5,0,1);
       if(guarding.has(p.id))
         skillFrame(skills.guarding,cell*360+guarding.get(p.id),left+size/2,top+size/2,size*2.25,.5,.5,0,1);
       const diamond = diamonds.get(p.id);
       if (diamond!=null) {
-        const diamondIndex = ((p.hair ?? 0)*6+index)*72+diamond;
+        const diamondIndex = cell*72+diamond;
         skillFrame(skills.diamond,diamondIndex,left+size/2,top+size/2,size*66/32,.5,.5,0,ctx.globalAlpha);
       }
     } else {

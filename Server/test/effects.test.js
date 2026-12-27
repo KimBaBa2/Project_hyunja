@@ -28,6 +28,36 @@ function releaseGuardOrEvade(m,p){
 }
 const advance=(m,n)=>{while(n-->0)m.step();};
 
+test('sprays and counters mark the release tick, including empty counters and stealth',()=>{
+  for(const sect of ['shaolin','tang']){
+    const [m,p,q]=setup(sect,'hwasan');
+    q.x=700;
+    if(sect==='tang')p.cards[4]='T13';
+    m.choose(p,{type:'choose',mode:sect==='tang'?'evade':'guard',seq:1});
+    if(sect==='shaolin'){
+      advance(m,5);
+      assert.equal(m.snapshot().players[0].actionMask,undefined);
+    }
+    for(const mask of [1,2,undefined]){
+      m.step();
+      const player=m.snapshot().players[0];
+      assert.equal(player.actionMask,mask);
+      if(sect==='tang')assert.ok(player.hidden);
+    }
+  }
+});
+
+test('only a connected opening S05 punch schedules a second pose',()=>{
+  for(const first of [true,false])for(const hit of [true,false]){
+    const [m,p,q]=setup('shaolin','tang');
+    p.cards[1]='S05';
+    Object.assign(p,{first,punch:{x:1,y:0}});
+    if(!hit)q.y+=100;
+    fx.punch(p,m.players,[]);
+    assert.equal(!!p.swing.doublePunch,first&&hit);
+  }
+});
+
 test('S03 marks a single punch only after actual displacement, including later punches',()=>{
   for(const [first,range,anchor,expected] of [
     [true,151,0,150],[false,108,0,110],[false,90,0,90],[true,80,0,0],
