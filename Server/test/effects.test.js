@@ -519,8 +519,8 @@ test('H02 consumes H09 and H10 on the first of exactly three blades',()=>{
   assert.deepEqual(m.snapshot().swings.map(s=>[s.tick,!!s.strong]),[[20,false],[22,false],[24,false]]);
 });
 
-test('H02 limits kill bonuses from the third kill while H09 and H10 stay on the first blade',()=>{
-  for(const [kills,follow,total] of [[0,6,33],[1,7,36],[2,8,39],[3,6,36],[5,6,38]]){
+test('H02 keeps two kill bonuses on follow-ups while H09 and H10 stay on the first blade',()=>{
+  for(const [kills,follow,total] of [[0,6,33],[1,7,36],[2,8,39],[3,8,40],[5,8,42],[149,8,186]]){
     const [m,p,q]=setup('hwasan','shaolin');
     p.cards[1]='H05'; // No strong blade.
     Object.assign(p,{kills,ready:0,first:true,stored:3,charged:60,echo:60});

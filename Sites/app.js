@@ -55,7 +55,7 @@ document.addEventListener('visibilitychange',() => { if (!document.hidden) refre
 let sect = 'hwasan';
 let catalogue;
 const skills = {
-  hwasan:'검술 · 상대 주위를 돌며 빠르게 벱니다. 2처치까지는 매 타격에 처치 보너스가 붙습니다. 3처치부터 같은 적을 연속으로 베면 기본 검격의 보너스는 1초에 한 번 적용됩니다.',
+  hwasan:'검술 · 상대 주위를 돌며 빠르게 벱니다. 처치 보너스는 +2까지 매 타격에 붙습니다. 같은 적을 연속으로 베면 기본 검격에 +2를 넘는 보너스만 1초에 한 번 더합니다.',
   shaolin:'권법 · 주먹으로 적을 밀어내고 수비 중 반격합니다.',
   tang:'독공 · 여러 적에게 독을 쌓은 뒤 한꺼번에 터뜨립니다.'
 };

@@ -55,8 +55,8 @@ test('poison can earn multiple kills with uncapped attack, without scaling later
   assert.deepEqual([p.kills,p.hp,p.dealt],[102,p.maxHp,169]);
 });
 
-test('ordinary blades and HU2 award every hit at one or two kills and limit at three',()=>{
-  for(const [kills,follow] of [[1,7],[2,8],[3,6]]){
+test('ordinary blades and HU2 limit only the extra bonus above two kills',()=>{
+  for(const [kills,follow] of [[0,6],[1,7],[2,8],[3,8],[5,8]]){
     const [m,p]=fight('hwasan','shaolin');
     p.kills=kills;
     p.ready=0;
@@ -82,7 +82,7 @@ test('a third kill takes effect after the tick, even during H02 and HU2, with a 
   assert.deepEqual(m.tickHits.map(h=>h.damage),[8,8,1]);
   while(m.tick<27)m.step();
   assert.deepEqual(m.hits.filter(h=>h.to===q.id).map(h=>[h.tick,h.damage]),
-    [[21,8],[21,8],[23,6],[25,6],[25,6],[27,9]]);
+    [[21,8],[21,8],[23,8],[25,8],[25,8],[27,9]]);
 });
 
 test('same-target blades refresh at 20 ticks and switching targets starts a separate chain',()=>{
@@ -98,20 +98,32 @@ test('same-target blades refresh at 20 ticks and switching targets starts a sepa
   }
   assert.equal(cut(a),11);
   while(m.tick<39)m.step();
-  assert.equal(cut(a),6);
+  assert.equal(cut(a),8);
   assert.equal(cut(a),11);
   assert.equal(cut(b),11);
-  assert.equal(cut(b),6);
+  assert.equal(cut(b),8);
 });
 
-test('HU2 has one independent kill bonus, even when the first cut was parried',()=>{
+test('a repeated sword hit applies the retained two points before guard and shield',()=>{
+  const [m,p,q]=fight('hwasan','shaolin');
+  Object.assign(p,{kills:5,ready:0});
+  m.step();
+  assert.equal(m.tickHits[0].damage,11);
+  Object.assign(q,{mode:'guard',shield:2,shieldEnd:99});
+  p.ready=0;
+  m.step();
+  assert.equal(m.tickHits[0].damage,2); // floor((6 + 2) * 0.6) - 2
+  assert.equal(q.shield,0);
+});
+
+test('HU2 retains two points on later cuts without carrying over a parried first bonus',()=>{
   for(const parry of [false,true]){
     const [m,p,q]=fight('hwasan','hwasan');
     p.cards[5]='HU2';p.kills=5;
     if(parry)Object.assign(q,{parry:30,blocks:1});
     assert.equal(ultimate(p,m.tick,m.players),'applied');
     for(let i=0;i<=20;i++)m.step();
-    assert.deepEqual(m.hits.map(h=>h.damage),[parry?0:11,6,6,6,6,6]);
+    assert.deepEqual(m.hits.map(h=>h.damage),[parry?0:11,8,8,8,8,8]);
     p.ready=0;
     m.step();
     assert.equal(m.tickHits[0].damage,11);
