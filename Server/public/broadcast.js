@@ -1,0 +1,287 @@
+'use strict';
+// Presentation is local to the display. Replays never feed states back into the game.
+globalThis.createBroadcast = function createBroadcast(map) {
+  const el = id=>document.getElementById(id);
+  const wall=document.querySelector('.wall');
+  const schools={hwasan:'화산파',shaolin:'소림',tang:'사천당가'};
+  const modes={guard:'수비',attack:'공격',evade:'회피'};
+  const paint=['#ffaf79','#7ad8ff'];
+  const reduced=matchMedia('(prefers-reduced-motion: reduce)');
+  const title=n=>n===2?'최후의 결투':n<=4?'사강 결전':n<=8?'최후의 8인':n<=16?'천하십육강':n<=50?'강호의 고수':'천하대전';
+  const text=(node,s)=>{if (node.textContent!==s) node.textContent=s;};
+  function make(tag,value) {
+    const node=document.createElement(tag);
+    if (value!=null) node.textContent=value;
+    return node;
+  }
+  const time=seconds=>Math.floor(seconds/60)+':'+String(Math.floor(seconds%60)).padStart(2,'0');
+  let lens, tracking=false, duelIds=[], leader, focus, defender, end=false;
+  let film=[], playback, tickMs, maxHp, lastKey, lastStory, currentStage;
+  const panels=[el('duel').firstElementChild,el('duel').lastElementChild];
+  for (const panel of panels) {
+    // Only fixed markup here. Player names and victory lines always use textContent.
+    panel.innerHTML='<div><b></b><strong></strong></div><div class="gauge"><i></i><i></i></div><small></small>';
+  }
+  const stop=()=>{
+    cancelAnimationFrame(playback);
+    el('review').hidden=true;
+  };
+  el('stopReplay').onclick=stop;
+  el('historyOpen').onclick=()=>el('history').showModal();
+  el('recapPlay').onclick=()=>{
+    if (!end || film.length<2) return;
+    const canvas=el('replay');
+    canvas.width=film[0].canvas.width;
+    canvas.height=film[0].canvas.height;
+    const ctx=canvas.getContext('2d'),start=performance.now();
+    el('review').hidden=false;
+    let index=0;
+    function next(now) {
+      const tick=film[0].tick+(now-start)/tickMs/2;
+      while(index+1<film.length && film[index+1].tick<=tick) index++;
+      if (tick>film.at(-1).tick+400/tickMs) return stop();
+      ctx.clearRect(0,0,canvas.width,canvas.height);
+      ctx.drawImage(film[index].canvas,0,0,canvas.width,canvas.height);
+      playback=requestAnimationFrame(next);
+    }
+    playback=requestAnimationFrame(next);
+  };
+
+  function reset(){
+    stop();
+    film=[];
+    end=tracking=false;
+    map.style.removeProperty('transform-origin');
+    lens=lastKey=lastStory=currentStage=leader=focus=defender=null;
+    duelIds=[];
+    el('history').close();
+    for(const id of ['duel','desk','stage','headline','recapPlay']) el(id).hidden=true;
+    wall.classList.remove('live','final','ending','preview','pair');
+    text(el('onAir'),'공용 전장');
+  }
+
+  function record(state){
+    if (state.phase!=='battle' && !state.result) return;
+    if (!map.width || !map.height || film.at(-1)?.tick===state.tick) return;
+    // A fixed 31-frame pool, at most 31 × 896 × 560 × 4 bytes. No readback or video encoding.
+    const canvas=film.length>=31 ? film.shift().canvas : make('canvas');
+    const scale=Math.min(896/map.width,560/map.height);
+    const w=Math.max(1,Math.round(map.width*scale)), h=Math.max(1,Math.round(map.height*scale));
+    if (canvas.width!==w || canvas.height!==h) { canvas.width=w; canvas.height=h; }
+    const ctx=canvas.getContext('2d');
+    ctx.fillStyle='#101f36';
+    ctx.fillRect(0,0,w,h);
+    ctx.drawImage(map,0,0,w,h);
+    if (duelIds.length && !state.result) {
+      ctx.font='bold '+Math.max(12,Math.round(w*.021))+'px sans-serif';
+      duelIds.forEach((id,i)=>{
+        const p=state.players.find(p=>p.id===id);
+        ctx.fillStyle=paint[i];
+        ctx.textAlign=i?'right':'left';
+        ctx.fillText(p.nickname+' #'+id+'   HP '+p.hp,i?w-14:14,Math.min(31,h*.08),w*.46);
+      });
+    }
+    film.push({canvas,tick:state.tick});
+    while ((state.tick-film[0].tick)*tickMs>3000) film.shift();
+    if (end) el('recapPlay').hidden=film.length<3;
+  }
+
+  function camera(living,world,hazards,w,h,top,now){
+    const xs=[],ys=[];
+    for (const p of living) {
+      const {x,y}=world.get(p.id);
+      xs.push(x); ys.push(y);
+    }
+    for (const a of hazards) {
+      const r=a.radius||0;
+      xs.push(a.x-r,a.x+r,(a.endX??a.x)-r,(a.endX??a.x)+r);
+      ys.push(a.y-r,a.y+r,(a.endY??a.y)-r,(a.endY??a.y)+r);
+    }
+    const l=Math.min(...xs),r=Math.max(...xs),u=Math.min(...ys),d=Math.max(...ys);
+    const cap=living.length<=2?3.6:living.length<=4?2.8:living.length<=8?2.1:1.6;
+    const target=Math.max(.01,Math.min(cap*w/1150,(w-146)/Math.max(1,r-l),(h-top-170)/Math.max(1,d-u)));
+    const cx=(l+r)/2,cy=(u+d)/2;
+    const blend=!lens || reduced.matches ? 1 : 1-Math.exp(-Math.max(0,now-lens.t)/165);
+    const follow=(a,b)=>a+(b-a)*blend;
+    const fit=(v,lo,hi)=>Math.min(hi,Math.max(lo,v));
+    const scale=Math.min(target,follow(lens?.scale??target,target));
+    const rx=(w-146)/scale/2,ry=(h-top-170)/scale/2;
+    const x=fit(follow(lens?.x??cx,cx),r-rx,l+rx);
+    const y=fit(follow(lens?.y??cy,cy),d-ry,u+ry);
+    tracking=Math.abs(x-cx)+Math.abs(y-cy)+100*Math.abs(scale-target)>.1;
+    lens={x,y,scale,t:now};
+    return {scale,ox:w/2-x*scale,oy:(h+top-46)/2-y*scale};
+  }
+
+  function mark(ctx,p,x,y,r){
+    if (p.id!==leader && p.id!==focus && p.id!==defender) return;
+    ctx.save();
+    ctx.strokeStyle=p.id===defender?'#fbf8e6':'#ffd269';
+    ctx.lineWidth=2.5;
+    ctx.shadowColor='#8d4914';ctx.shadowBlur=4;
+    ctx.beginPath();ctx.ellipse(x,y+r*.8,r+4,6,0,0,Math.PI*2);ctx.stroke();
+    if (p.id===defender) {
+      ctx.fillStyle='#ffdb88';
+      ctx.font='bold 15px sans-serif';
+      ctx.fillText('♛',x+r+4,y-2);
+    }
+    if (p.id===focus) {
+      ctx.beginPath();ctx.arc(x,y,r+4,0,Math.PI*2);ctx.stroke();
+    }
+    ctx.restore();
+  }
+  function identify(ctx,p,x,y){
+    const i=duelIds.indexOf(p.id);
+    if (i<0) return;
+    ctx.save();
+    ctx.font='900 14px sans-serif';
+    ctx.fillStyle=paint[i];
+    ctx.lineWidth=4;
+    const tag='#'+p.id;
+    ctx.strokeText(tag,x,y-8);ctx.fillText(tag,x,y-8);
+    ctx.restore();
+  }
+
+  function score(p,i,kills,tick){
+    const panel=panels[i];
+    text(panel.querySelector('b'),p.nickname+'  #'+p.id);
+    text(panel.querySelector('strong'),String(p.hp));
+    const info=[schools[p.augment],kills+'킬',p.stunUntil>tick?'기절':modes[p.mode]];
+    if (p.shield) info.push('보호막 '+p.shield);
+    text(panel.querySelector('small'),info.join('  ·  '));
+    panel.classList.toggle('danger',p.hp<=maxHp*.2);
+    for(const bar of panel.querySelectorAll('i'))bar.style.width=(p.hp/maxHp*100)+'%';
+  }
+
+  function post(state,byId,liveEnd) {
+    const {result,broadcast:stats={}}=state;
+    const {finish,best}=stats;
+    const hp=result.finalists.map(p=>p.hp);
+    const verdict=result.reason==='survivor'?'천하제일인':result.winner?
+      '동귀어진  ·  직전 체력 '+(hp[0]-hp[1])+' 차 판정승':'동귀어진  ·  직전 체력 동률';
+    text(el('verdict'),verdict);
+    el('prologue').hidden=!result.victoryLine;
+    wall.classList.add('final');
+    wall.classList.toggle('ending',liveEnd);
+    el('highlight').hidden=!best;
+    if(best)text(el('highlight'),['경기 명장면',time(best.tick*tickMs/1000),byId.get(best.id)?.nickname,best.title,best.detail].filter(Boolean).join('  ·  '));
+    el('journey').hidden=!finish;
+    el('historyOpen').hidden=!finish?.victims.length;
+    if(!finish)return;
+    const chart=el('chart'),ctx=chart.getContext('2d');
+    ctx.clearRect(0,0,chart.width,chart.height);
+    ctx.strokeStyle='#65e5c8';ctx.lineWidth=3;
+    ctx.beginPath();
+    ctx.moveTo(0,4);
+    for (const [tick,hp] of finish.hp)ctx.lineTo(tick/state.tick*798,4+64*(1-hp/maxHp));
+    ctx.stroke();
+    ctx.fillStyle='#ffd377';
+    const list=el('history').querySelector('ol');
+    list.replaceChildren(...finish.victims.map(({tick,target})=>{
+      ctx.fillRect(tick/state.tick*798-2,62,4,10);
+      return make('li',time(tick*tickMs/1000)+'　'+byId.get(target).nickname+' #'+target);
+    }));
+    text(el('journey').firstElementChild,'우승자 체력 변화　·　'+finish.victims.length+'킬　·　'+time(state.tick*tickMs/1000));
+  }
+
+  function update(state,prev,rules){
+    const live=state.phase==='battle',preview=['selection','zone'].includes(state.phase);
+    if ((!live && !preview && !state.result) || (prev && state.tick<prev.tick) || (end && !state.result)) {
+      if (end || currentStage || film.length) reset();
+    }
+    if (end || (!live && !preview && !state.result)) return;
+    tickMs=rules.tickMs;maxHp=rules.maxHp;
+    const data=state.broadcast||{};
+    const byId=new Map(state.players.map(p=>[p.id,p]));
+    const kills=new Map(state.players.map((p,i)=>[p.id,data.kills?.[i]||0]));
+    if (state.result) {
+      end=true;tracking=false;
+      wall.classList.remove('live','preview','pair');
+      el('duel').hidden=el('stage').hidden=el('headline').hidden=el('desk').hidden=true;
+      text(el('onAir'),'경기 종료');
+      post(state,byId,prev?.phase==='battle');
+      return;
+    }
+    const alive=state.players.filter(p=>p.hp);
+    const n=alive.length;
+    const stats='개인전　 /　 '+(state.count-n)+'명 탈락';
+    if(el('tick').dataset.stats!==stats)el('tick').dataset.stats=stats;
+    const order=alive.slice().sort((a,b)=>kills.get(b.id)-kills.get(a.id)||a.id-b.id);
+    const stage=live?title(n):'출전 문파';
+    if (n>16) {lens=null;tracking=false;}
+    leader=kills.get(order[0]?.id)>0 ? order[0].id : 0;
+    defender=data.defender;
+    focus=data.focus?.id;
+    wall.classList.toggle('live',live);
+    wall.classList.toggle('preview',preview);
+    wall.classList.toggle('pair',live && n===2);
+    el('stage').hidden=!live;
+    text(el('stage'),stage);
+    if (live && stage!==currentStage && !reduced.matches) {
+      el('stage').animate([{opacity:.3,transform:'scale(.92)'},{opacity:1,transform:'scale(1)'}],{duration:380});
+    }
+    text(el('onAir'),live?'● LIVE　'+time(state.tick*tickMs/1000):'공용 전장');
+    el('desk').hidden=false;
+    const duel=live && n===2;
+    el('duel').hidden=!duel;
+    if (duel) {
+      if (!duelIds.length || duelIds.some(id=>!byId.get(id)?.hp)) duelIds=alive.slice().sort((a,b)=>a.x-b.x).map(p=>p.id);
+      duelIds.forEach((id,i)=>score(byId.get(id),i,kills.get(id),state.tick));
+    } else duelIds=[];
+    const key=JSON.stringify([live,n,order.slice(0,n<=8?8:5).map(p=>[p.id,kills.get(p.id),n<=8?p.hp:0]),defender]);
+    if(key!==lastKey) {
+      lastKey=key;
+      text(el('schoolTitle'),live?'문파별 생존':'문파별 출전');
+      el('schoolCounts').replaceChildren(...Object.entries(schools).map(([key,name])=>{
+        const item=make('div');item.className=key;
+        item.append(make('small',name),make('b',alive.filter(p=>p.augment===key).length));
+        return item;
+      }));
+      text(el('ladderTitle'),n<=8?'생존자  /  '+n:'생존 킬 순위');
+      el('standings').replaceChildren(...order.slice(0,n<=8?8:5).map((p,i)=>{
+        const row=make('li');
+        row.className=p.augment;
+        const name=make('b',p.nickname);
+        const rank=make('span',p.id===defender?'♛':String(i+1).padStart(2,'0'));
+        row.append(rank,name,make('strong',kills.get(p.id)+' 킬'));
+        if(p.id===leader)row.classList.add('leading');
+        if(n<=8) {
+          const hp=make('i');hp.style.width=p.hp/maxHp*100+'%';
+          row.append(hp);
+          name.append(make('small','　HP '+p.hp));
+        }
+        return row;
+      }));
+    }
+    const top=alive.filter(p=>data.cheers?.[p.id]).sort((a,b)=>data.cheers[b.id]-data.cheers[a.id])[0];
+    const support=top?'♥ '+top.nickname+'　응원 '+data.cheers[top.id]+'회':
+      data.previousName?'♛ 직전 우승　'+data.previousName:'';
+    el('support').hidden=!support;text(el('support'),support);
+    const stories=data.events||[];
+    const storyKey=stories[0]?.seq||0;
+    if(lastStory!==storyKey){
+      lastStory=storyKey;
+      el('stories').replaceChildren(...stories.map(e=>{
+        const item=make('div');
+        item.append(make('b',e.title),make('span',[byId.get(e.id)?.nickname,e.detail].filter(Boolean).join(' · ')));
+        return item;
+      }));
+      if (!stories.length) text(el('stories'),'첫 교전을 기다리고 있습니다');
+    }
+    const headline=el('headline');
+    const e=data.focus;
+    const banner=e && live && (!duel || e.title==='기사회생');
+    headline.hidden=!banner;
+    if (banner) {
+      text(headline,[byId.get(e.id)?.nickname,e.title,e.detail].filter(Boolean).join('　'));
+      if(headline.dataset.seq!==String(e.seq)) {
+        headline.dataset.seq=e.seq;
+        if (!reduced.matches)headline.animate([{opacity:0,transform:'translateY(10px)'},{opacity:1,transform:'none'}],{duration:180});
+      }
+    }
+    currentStage=stage;
+  }
+  return {update,reset,record,mark,identify,camera,disconnect:stop,
+    get tracking(){return tracking;},get duel(){return !!duelIds.length && !end;},
+    get lastLens(){return lens;}};
+};

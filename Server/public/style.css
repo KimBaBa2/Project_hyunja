@@ -304,6 +304,7 @@ dd { font-weight:700; font-size:18px; margin:2px 0 0 }
 #outcome { overflow-y:auto; justify-content:safe center }
 #outcome > * { flex-shrink:0 }
 #target { min-width:0; max-width:100% }
+#cheer { flex:none; min-width:76px; padding:8px; font-size:15px; color:var(--amber); border-color:#ae8747 }
 @media (max-height:710px) {
   .phone #lobby { gap:12px; padding-block:4px }
   #profile { padding:14px }

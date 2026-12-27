@@ -93,6 +93,10 @@ try {
     assert.ok(await viewer.locator('.controls').isHidden());
     assert.ok(await viewer.locator('#stats').isHidden());
   }
+  await late.tap('#cheer');
+  await see(wall,'#support','참가자4');
+  assert.ok(await late.locator('#cheer').isDisabled());
+  assert.ok(await a.locator('#cheer').isHidden());
   await capture(late,'spectator');
   await see(wall,'#spectators','관전 2명');
   await see(wall,'#count','4 / 4');
@@ -102,6 +106,8 @@ try {
   const viewer = phones[eliminated-1];
   await see(viewer,'#rank','4위');
   await checkWatching(viewer,eliminated);
+  await viewer.tap('#cheer');
+  assert.ok(await viewer.locator('#cheer').isDisabled());
   await capture(viewer,'eliminated');
   // The lowest-HP survivor can win. Follow all three, then verify the actual elimination.
   const survivors = await wall.evaluate(()=>frame.players.filter(p=>p.hp).map(p=>p.id));
@@ -135,6 +141,8 @@ try {
     assert.equal(await phone.textContent('#quote'),quote);
     assert.ok(await phone.locator('#target').isHidden());
   }
+  await wall.waitForFunction(()=>frame.broadcast && frame.broadcast.kills.length===4);
+  await wall.waitForTimeout(3200);
   await capture(wall,'result-wall');
   await capture(a,'result-phone');
   await wall.locator('#next').click();

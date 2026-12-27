@@ -13,6 +13,7 @@ import { createHostHandler, hostStatus } from './admin.js';
 import { createAdmission } from './admission.js';
 import { portalUrl } from './portal.js';
 import '../public/frame.js';
+import {Broadcast} from './broadcast.js';
 
 const skillSheets = ['QuickFist','MountainBreakFistMark','HundredStepFist','Fist','Gold','Mint','Wall','Rain','Fan','InkSlash','PlumSeal','PlumBlink','PlumAfterimage','DiamondBody','Rebound','GuardingQi','DiamondStep','ThousandWeight','WallBreakPalm','LionRoar'].map(name=>'/Skill'+name+'.webp');
 const soundBanks = Object.values(JSON.parse(readFileSync(new URL('../public/sfx.json', import.meta.url), 'utf8')));
@@ -30,6 +31,8 @@ const pages = new Map([
   ['/entry', ['entry.html', 'text/html']],
   ['/entry.js', ['entry.js', 'text/javascript']],
   ['/entry.css', ['entry.css', 'text/css']],
+  ['/broadcast.js', ['broadcast.js', 'text/javascript']],
+  ['/broadcast.css', ['broadcast.css', 'text/css']],
   ['/wall', ['screen.html', 'text/html']],
   ['/BG.webp', ['BG.webp', 'image/webp']],
   ['/Abata_run_sorim_1.png', ['Abata_run_sorim_1.png', 'image/png']],
@@ -107,6 +110,7 @@ async function createArena({display, origin, openTunnel, portal, adminCode, stan
   let displayedResult, previousRound;
   let admission = adminCode && !standby ? createAdmission() : undefined;
   let room = new Room(match);
+  let desk = new Broadcast(RULES);
   const connections = new Map();
   // Players, spectators and unnamed lobby clients share one budget.
   // Displays and admin requests do not occupy a phone seat.
@@ -161,11 +165,14 @@ async function createArena({display, origin, openTunnel, portal, adminCode, stan
 
   function wallState(state) {
     if (displayedResult) return displayedResult;
-    return roomNumber && !standby ? {...state,roomNumber} : state;
+    return {...state,...(roomNumber && !standby && {roomNumber}),
+      ...(state.players.length && {broadcast:desk.view(match)})};
   }
 
   function resetRoster(required) {
     admission = adminCode && !standby ? createAdmission() : undefined;
+    const winner=match.players.find(p=>p.id===match.result?.winner);
+    desk=new Broadcast(RULES,!standby && winner && !winner.bot ? winner.nickname : undefined);
     match = new Match({fullRoster:required === RULES.capacity});
     match.required = required;
     connections.clear();
@@ -189,7 +196,7 @@ async function createArena({display, origin, openTunnel, portal, adminCode, stan
       }
     }
     previousRound = {path,records,result:final.result};
-    displayedResult = {...final,phase:'finished',roomNumber,acceptingNext:true};
+    displayedResult = {...wallState(final),phase:'finished',roomNumber,acceptingNext:true};
     setRoundPath(randomBytes(12).toString('hex'));
     resetRoster(match.required);
     broadcast();
@@ -444,6 +451,10 @@ async function createArena({display, origin, openTunnel, portal, adminCode, stan
             send(ws,{type:'ultimateAck',status:ultimate(player,match.tick,match.players)});
             return;
           }
+          if (request?.type === 'cheer') {
+            send(ws,{type:'cheerAck',accepted:desk.cheer(match,member,request.target)});
+            return;
+          }
           if (request?.type === 'watch') {
             const accepted = match.watch(player || member, request);
             send(ws, {type:'watchAck', accepted});
@@ -549,6 +560,7 @@ async function createArena({display, origin, openTunnel, portal, adminCode, stan
       while (now >= due) {
         const placing = room.zoneEnd !== null;
         room.step(due);
+        desk.observe(match);
         if (roomNumber && match.result) finishHostedRound();
         // Publish the exact starting sites before any catch-up movement.
         if (placing && room.zoneEnd === null) {

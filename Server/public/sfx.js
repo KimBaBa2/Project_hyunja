@@ -75,7 +75,18 @@ globalThis.createSfx = function createSfx({wall}) {
     flurries.clear();
   }
 
+  let intensity=1, featured;
+  function mix(alive,focus,tick) {
+    intensity=focus ? .34 : alive<=2 ? .42 : alive<=8 ? .7 : 1;
+    if (focus && focus.seq!==featured && tick-focus.tick<2) play('finish');
+    featured=focus?.seq;
+  }
+
+  let quietUntil=0;
   function reset() {
+    quietUntil=0;
+    featured=undefined;
+    intensity=1;
     for (const source of active.keys()) stop(source);
     last.clear();
   }
@@ -92,6 +103,12 @@ globalThis.createSfx = function createSfx({wall}) {
     if (!clip) return;
     const {buffer, start, duration, priority} = clip;
     const now = ctx.currentTime;
+    // Schedule on the audio clock. Cancelling a result must stop even the queued cue.
+    const finale=wall && (key==='victory' || key==='result');
+    if (finale) {
+      reset();
+      quietUntil=now+.72;
+    } else if (now<quietUntil) return;
     const repeat = priority === 4 || key === 'finish' ? .28 : priority < 3 ? .10 : .065;
     // Confirmed cuts and their impacts are gated by server ticks. Network
     // jitter can put distinct cuts less than 100 ms apart on the audio clock.
@@ -117,7 +134,7 @@ globalThis.createSfx = function createSfx({wall}) {
     if (priority <= 2) source.playbackRate.value = clip.rate ?? (.955 + Math.random() * .09);
     const accent = wall && priority < 3 && [...active.values()].some(rank => rank >= 4);
     const trim = key === 'step' ? .52 : wall && ['heal','warn','down'].includes(key) ? .66 : 1;
-    gain.gain.value = levels[priority] * (clip.trim ?? trim) * (accent ? .48 : 1);
+    gain.gain.value = levels[priority] * (wall && ['step','fist','sword','poison','hit'].includes(key) ? intensity : 1) * (clip.trim ?? trim) * (accent ? .48 : 1);
     source.connect(gain).connect(output);
     if (key==='HU2') flurries.set(source,gain.gain);
     source.onended = () => {
@@ -128,10 +145,10 @@ globalThis.createSfx = function createSfx({wall}) {
       gain.disconnect();
       if (completed) onComplete?.();
     };
-    source.start(0, start, duration);
+    source.start(finale ? quietUntil : 0, start, duration);
     active.set(source, priority);
     last.set(key, now);
   }
 
-  return {enable, play, reset, mute, syncFlurries};
+  return {enable, play, reset, mute, syncFlurries, mix};
 };
