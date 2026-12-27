@@ -1,0 +1,14 @@
+fileFormatVersion: 2
+guid: af2835fcefb385f4af939123658b15e2
+VisualEffectImporter:
+  externalObjects: {}
+  serializedVersion: 1
+  template:
+    name:
+    category:
+    description:
+    icon: {instanceID: 0}
+    thumbnail: {instanceID: 0}
+  userData:
+  assetBundleName:
+  assetBundleVariant:

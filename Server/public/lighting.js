@@ -111,12 +111,10 @@ class ArenaLighting {
     this.sheets = new Map();
     this.frames = new Set();
     this.lights = [];
-    this.sprays = new Map();
     this.finish = [];
   }
 
   reset() {
-    this.sprays.clear();
     this.finish.length = this.lights.length = 0;
   }
 
@@ -125,13 +123,6 @@ class ArenaLighting {
       this.reset();
       return;
     }
-    // Keep only visible casters. A spray spans four ticks, so receiving its
-    // second snapshot must not relight it or outlive the current phone view.
-    const visible = new Map();
-    for (const p of state.players) {
-      if (p.spraying && p.hp) visible.set(p.id,this.sprays.get(p.id) ?? state.tick);
-    }
-    this.sprays = visible;
     if (!previous || previous.phase !== 'battle' || previous.tick >= state.tick ||
         previous.watching !== state.watching || previous.selfId !== state.selfId) return;
     this.finish = this.finish.filter(c => state.tick < c.until+3);
