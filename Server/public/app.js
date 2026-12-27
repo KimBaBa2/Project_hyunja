@@ -1134,8 +1134,13 @@ function rememberAfterimages(state,last) {
   let expired = 0;
   while (expired < afterimages.length && afterimages[expired].until + 17 <= state.tick) expired++;
   if (expired) afterimages.splice(0,expired);
+  // Active images are already culled on phones. Replace that batch so a
+  // cast entering the view mid-animation appears once, at its current age.
+  if (!wall) {
+    while (afterimages.length && afterimages.at(-1).until>state.tick) afterimages.pop();
+  }
   for (const image of state.images || []) {
-    if (image.until - 16 > last) afterimages.push(image);
+    if (!wall || image.until - 16 > last) afterimages.push(image);
   }
 }
 
@@ -1737,9 +1742,10 @@ function crowdMarkers(players, positions, focusId, w, h, top, focusColor, hideDe
   const bottom = h-46;
   const cellHeight = hideDetails ? 34 : wall ? 58+2*extra : 48;
   const offset = hideDetails ? 0 : wall ? 11 : 6;
+  const tolerance = wall ? 0 : globalThis.phoneView.epsilon;
   const visible = players.filter(p=>{
     const {x,y} = positions.get(p.id);
-    return p.hp && (wall || (x>=0 && x<=w && y>=top && y<=bottom));
+    return p.hp && (wall || (x>=-tolerance && x<=w+tolerance && y>=top-tolerance && y<=bottom+tolerance));
   });
   const primary = !wall && visible.find(p=>p.id===focusId);
   const taken = [];
@@ -1774,7 +1780,46 @@ function crowdMarkers(players, positions, focusId, w, h, top, focusColor, hideDe
   // Keep allocation priority stable. Sorting by distance to the camera centre
   // can reshuffle the entire grid when two fighters exchange ranks.
   if (pack) visible.sort((p,q)=>p.id-q.id);
-  for (const p of visible) {
+  // If the native grid overflows, keep the focus at full size and fit
+  // smaller neighbours into the largest even cells that hold everyone.
+  // Reuse each centre while searching and remove the chosen slot in O(1).
+  if (!wall && available<remaining) {
+    const free=[];
+    let size=cellWidth;
+    do {
+      size-=2;
+      free.length=0;
+      const across=Math.max(1,Math.floor(w/size));
+      const down=Math.max(1,Math.floor((bottom-top)/(hideDetails ? size : cellHeight)));
+      if (across*down<remaining && size>2) continue;
+      const focus=taken[0];
+      for (let j=0;j<down;j++) {
+        const y=Math.floor(top+(j+.5)*(bottom-top)/down)+offset;
+        for (let i=0;i<across;i++) {
+          const x=Math.floor((i+.5)*w/across);
+          if (focus && Math.abs(focus.x-x)<focus.half+size/2 &&
+              Math.abs(focus.y-(y-offset))<focus.radius+(hideDetails ? size : cellHeight)/2) continue;
+          free.push({x,y});
+        }
+      }
+    } while (free.length<remaining && size>2);
+    const radius=Math.max(1,size/2-1);
+    for (const p of visible) {
+      if (p===primary) continue;
+      const anchor=positions.get(p.id);
+      let best=0, distance=Infinity;
+      for (let i=0;i<free.length;i++) {
+        const d=(free[i].x-anchor.x)**2+(free[i].y-anchor.y)**2;
+        if (d<distance) { best=i; distance=d; }
+      }
+      const {x,y}=free[best] || anchor;
+      if (free.length) {
+        free[best]=free[free.length-1];
+        free.pop();
+      }
+      markers.set(p.id,{x,y,anchor,radius});
+    }
+  } else for (const p of visible) {
     if (p===primary) continue;
     const anchor=positions.get(p.id);
     let x=Math.round(anchor.x), y=Math.round(anchor.y);
@@ -1913,6 +1958,25 @@ function drawHealth(id,now) {
   } else fill.backgroundImage='';
 }
 
+// Zoom is fixed for one snapshot. Sprite and focus movement still interpolate
+// between broadcasts without changing which world rectangle the server sent.
+let phoneLens;
+function personalScale(w,h,focusId,living,hideDetails) {
+  if (phoneLens?.frame===frame && phoneLens.w===w && phoneLens.h===h && phoneLens.id===focusId)
+    return phoneLens.scale;
+  const center=frame.players.find(p=>p.id===focusId);
+  let nearest=rules.sight**2;
+  for (const p of living) {
+    if (p===center) continue;
+    nearest=Math.min(nearest,(p.x-center.x)**2+(p.y-center.y)**2);
+  }
+  const camera=globalThis.phoneView;
+  let scale=camera.scale(w,h,Math.sqrt(nearest));
+  if (frame.phase==='battle') scale=camera.fit(w,h,scale,living,center,hideDetails);
+  phoneLens={frame,w,h,id:focusId,scale};
+  return scale;
+}
+
 function draw() {
   if (!frame || frame.phase === 'waiting' || frame.phase === 'countdown' || frame.phase === 'zone') return;
   const now = performance.now();
@@ -1927,31 +1991,13 @@ function draw() {
     ctx.clearRect(0,0,w,h);
     return;
   }
-  // Tighten the phone view in a duel without dropping the other player's marker.
-  const nearest = wall ? 0 : Math.min(rules.sight, ...frame.players
-    .filter(p => p.id !== focusId && p.hp)
-    .map(p => Math.hypot(world.get(p.id).x - focus.x, world.get(p.id).y - focus.y)));
   const inDuel=studio?.duel || (frame.result && studio?.lastLens?.duel);
   const top = inDuel ? (wall ? 96 : 76) : wall && w > 600 ? 40 : 58;
   const living = frame.players.filter(p=>p.hp);
   const hideDetails = frame.alive > detailLimit;
   const dense = frame.phase==='battle' && (hideDetails || (!wall && living.length>6));
-  // In a crowd, enlarge the local group without losing any actor
-  // from the previous phone viewport.
-  const span = Math.min(w-52,h-148);
   let scale = wall ? Math.min((w - 70) / rules.width, (h - 100) / rules.height) :
-    Math.max(0.2, span/(2*Math.max(115,nearest+12)));
-  if (!wall && dense && living.length>6) {
-    const originalScale = scale;
-    let fit = Math.max(originalScale,span/104);
-    for (const p of living) {
-      const point=world.get(p.id);
-      const dx=Math.abs(point.x-focus.x), dy=Math.abs(point.y-focus.y);
-      if (dx*originalScale>w/2 || dy*originalScale>h/2-top) continue;
-      fit=Math.min(fit,(w/2-13)/Math.max(1,dx),(h/2-top-(hideDetails?15:27))/Math.max(1,dy));
-    }
-    scale=Math.max(originalScale,fit);
-  }
+    personalScale(w,h,focusId,living,hideDetails);
   let ox = w / 2 - (focus?.x ?? rules.width / 2) * scale;
   let oy = h / 2 - (focus?.y ?? rules.height / 2) * scale + (wall ? 10 : 0);
   if (wall && dense && w>100 && h>top+100)
@@ -2011,7 +2057,13 @@ function draw() {
   if (!wall) players.sort((a,b) =>
     Number(b.id === focusId) - Number(a.id === focusId));
   const focusColor = frame.watching ? '#75d6ff' : '#ffdf47';
-  const markers = dense || (compactFinal && !studio?.duel) ? crowdMarkers(players,positions,focusId,w,h,top,focusColor,hideDetails,r,now) : null;
+  // A small fight can also hide a fighter behind another body.
+  const stacked = !wall && !dense && !studio?.duel && frame.phase==='battle' &&
+    living.some((p,i)=>living.some((q,j)=>i<j &&
+      Math.abs(positions.get(p.id).x-positions.get(q.id).x)<r &&
+      Math.abs(positions.get(p.id).y-positions.get(q.id).y)<r));
+  if (stacked) r=spriteSize/2;
+  const markers = dense || stacked || (compactFinal && !studio?.duel) ? crowdMarkers(players,positions,focusId,w,h,top,focusColor,hideDetails,r,now) : null;
   if (wall && !markers) followWallLayout(players,positions,null,now,w,h,top,r);
   const tick = frame.tick + (now-tickArrived)/rules.tickMs;
   if (studio && !spotlight) studio.backdrop(ctx,markers || positions,w,h,now);
@@ -2078,6 +2130,7 @@ function draw() {
     ctx.setLineDash([]);
   }
   drawDust(ox, oy, scale, r);
+  const span = Math.min(w-52,h-148);
   const swingWarning = drawSwings(ox, oy, scale, now, crowded, markers, focusId, span, positions);
   drawForceCombos(markers,ox,oy,scale,r,now,crowded);
   for (const [id,impact] of impacts) if (now - impact.last >= impactMs) impacts.delete(id);
@@ -2094,11 +2147,13 @@ function draw() {
   ctx.strokeStyle = '#081324ed';
   ctx.lineWidth = 3;
   ctx.lineJoin = 'round';
-  const labels = wall || studio?.duel || dense || hideDetails ? [] : phoneLabels(players, positions, focusId, r, w, h, top, focusColor);
+  const labels = wall || studio?.duel || markers || hideDetails ? [] : phoneLabels(players, positions, focusId, r, w, h, top, focusColor);
+  const baseRadius = r;
   for (const p of wall ? players : players.reverse()) {
     const hit = impacts.get(p.id);
     const impact = hit && impactPose(hit,now);
     const mark = markers?.get(p.id);
+    const r = mark?.radius ?? baseRadius;
     if (!p.hp && ((p.id !== focusId && !impact) || (markers && !mark))) {
       // A lethal overflow can break the ring after the fighter's marker disappears.
       const at = mark || positions.get(p.id);
@@ -2328,6 +2383,18 @@ function draw() {
   }
 }
 
+// Report the rendered canvas, not the whole device or its backing pixels.
+// Coalesce browser chrome/rotation changes. Never spend the input budget per draw.
+let viewportTimer, sentViewport;
+function reportViewport() {
+  if (wall || ws?.readyState!==WebSocket.OPEN || ws.protocol!==globalThis.battleFrame.protocol) return;
+  const width=canvas.clientWidth, height=canvas.clientHeight;
+  if (!width || height<=104) return;
+  if (sentViewport?.width===width && sentViewport.height===height) return;
+  sentViewport={width,height};
+  ws.send(JSON.stringify({type:'viewport',width,height}));
+}
+
 function sizeMap() {
   const dpr = Math.min(2, window.devicePixelRatio || 1);
   wallOffsets.clear();
@@ -2337,6 +2404,11 @@ function sizeMap() {
 }
 new ResizeObserver(() => {
   sizeMap();
+  if (!wall) {
+    clearTimeout(viewportTimer);
+    if (sentViewport) viewportTimer=setTimeout(reportViewport,100);
+    else reportViewport();
+  }
   draw();
 }).observe(canvas);
 
@@ -2913,6 +2985,8 @@ function connect() {
         $('link').href = msg.url;
         label('link', msg.url);
       } else {
+        sentViewport=null;
+        reportViewport();
         lobbyId = msg.lobbyId;
         registered = !!msg.nickname;
         if (msg.nickname) rememberName(msg.nickname);

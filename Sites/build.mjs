@@ -21,7 +21,7 @@ const assets = {
   '/cards.json':['application/json',JSON.stringify(cards)]
 };
 // Only game client assets belong on Sites. HTML and all session data stay on the PC.
-for (const file of ['entry.css','entry.js','style.css','broadcast.css','spectator.css','broadcast.js','music.js','victory-voice.js','frame.js','lighting.js','sfx.js','sfx-events.js','feedback.js','app.js']) {
+for (const file of ['entry.css','entry.js','style.css','broadcast.css','spectator.css','broadcast.js','music.js','victory-voice.js','frame.js','phone-view.js','lighting.js','sfx.js','sfx-events.js','feedback.js','app.js']) {
   const type = file.endsWith('.js') ? 'text/javascript' : 'text/css';
   // Match the byte sequence used for the host's integrity attributes.
   assets['/arena/'+file] = [type+'; charset=utf-8',read('../Server/public/'+file).replaceAll('\r\n','\n')];

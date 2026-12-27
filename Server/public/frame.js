@@ -4,7 +4,7 @@
 // codes 361..392 carry duration (1..8 ticks), facing and age (0..1).
 const cutBase = 361;
 // T03 never aims a punch. Codes 393..408 (moving) and 409..424 (coil only)
-// identify one of at most 16 visible players. Only these poses use Y bits 11..15.
+// identify a visible player using a compact row. Only these poses use Y bits 11..15.
 const scentBase = cutBase + 32;
 // T04 uses 425 without pursuit, 426..457 with the same 32 pursuit poses.
 const fivePoisonsBase = scentBase + 32;
@@ -42,13 +42,31 @@ const tenths = value => Math.round((value ?? 0) * 10);
 
 function encodeFrame({tick, alive, players, healthEvents, hits, swings, cues = [], walls = [], images = [], feedback = [], gauge, skillCasts = [], ranking, camera}, self, rules, withPoison = true, withScent = withPoison, withStrong = withScent, withPalette = withStrong, withMotion = rules.augments.length <= 3) {
   const stealthLeft = Math.max(0, (self.stealthReady ?? 0) - tick);
-  // H07, H12, H14 and S07 follow a visible fighter. Reuse that row instead of retransmitting ID and position.
-  let cueSize = 0;
-  for (const c of cues) cueSize += monkBody[c.kind] ? 2 :
-    c.kind==='S15'||c.kind==='S11'||c.kind==='wallImpact'||c.kind==='S13' ? 5 :
-    c.kind==='rebound' ? (tick-c.start<reboundImpact ? 2 : 5) :
-    c.kind==='H07' || c.kind==='H12' || c.kind==='H14' || c.kind==='S07' || c.kind==='S07Hit' ? 2 :
-    c.kind==='H12Hit' ? 3 : c.kind==='H07Parry' ? 4 : c.cuts ? c.cuts.reduce((n,p)=>n+(p.target==null?3:4),6) : cueBytes;
+  // Up to 16 fighters, preserve every bit of the old format. In larger views
+  // a 4-bit row of 15 escapes to one byte read from the end of the frame.
+  // This keeps player rows fixed-width and costs nothing without high references.
+  const expanded = players.length > 16;
+  let rowsById;
+  function rowOf(id) {
+    if (!expanded) return players.findIndex(p=>p.id===id);
+    if (!rowsById) {
+      rowsById = new Map();
+      for (let i=0; i<players.length; i++) rowsById.set(players[i].id,i);
+      if (rowsById.size !== players.length) throw new RangeError('Duplicate phone player ID');
+    }
+    return rowsById.get(id) ?? -1;
+  }
+  const landing = w => withMotion && w.until-tick>=59 && w.owner;
+  let extraRows = 0, cueSize = 0;
+  for (const c of cues) {
+    if (c.kind==='S15'||c.kind==='S11'||c.kind==='wallImpact'||c.kind==='S13') cueSize += 5;
+    else if (monkBody[c.kind] || c.kind==='rebound' || c.kind==='H07' || c.kind==='H07Parry' ||
+        c.kind==='H12' || c.kind==='H12Hit' || c.kind==='H14' || c.kind==='S07' || c.kind==='S07Hit') {
+      if (expanded && rowOf(c.owner)>=15) extraRows++;
+      cueSize += c.kind==='H12Hit' ? 3 : c.kind==='H07Parry' ? 4 :
+        c.kind==='rebound' && tick-c.start>=reboundImpact ? 5 : 2;
+    } else cueSize += c.cuts ? c.cuts.reduce((n,p)=>n+(p.target==null?3:4),6) : cueBytes;
+  }
   const cueCountBytes=cues.length>=255?2:0;
   if (cues.length > 65535) throw new RangeError('Too many cues in phone frame');
   // The one-byte count escapes to a full count during overlapping H15 casts.
@@ -61,8 +79,11 @@ function encodeFrame({tick, alive, players, healthEvents, hits, swings, cues = [
   // Row counts share one byte, then this phone's two places and up to five rows each.
   const rankingBytes = ranking ? 3 + ranking.damage.length * 4 + ranking.kills.length * 3 : 0;
   // Negotiated spectator frames only. Use a row index, never truncate lobby IDs to a byte.
-  const row = camera ? players.findIndex(p => p.id === camera.target) : -1;
-  if (camera && (row < 0 || players.length > 16)) throw new RangeError('Invalid spectator target');
+  if (camera && rowOf(camera.target)<0) throw new RangeError('Invalid spectator target');
+  if (expanded) {
+    if (camera && rowOf(camera.target)>=15) extraRows++;
+    for (const w of walls) if (landing(w) && rowOf(w.owner)>=15) extraRows++;
+  }
   const board = camera?.board;
   // Three school counts, 16-bit ID + one kill byte per leader, four sects per byte.
   const entries=board?.leaders.length ?? 0;
@@ -75,12 +96,20 @@ function encodeFrame({tick, alive, players, healthEvents, hits, swings, cues = [
   if (modeLeft > 31 || hits.length >= 1024 || players.length > 255) throw new RangeError('Phone frame count overflow');
   let mountainRows = 0;
   for (const p of players) {
+    if (expanded && withScent && p.scentTarget && rowOf(p.scentTarget)>=15) extraRows++;
     if (p.mountainMark || p.mountainBreaks) mountainRows += p.mountainBreaks ? 2 : 1;
   }
   const mountainBytes = mountainRows ? Math.ceil(players.length / 8) + mountainRows : 0;
-  const view = new DataView(new ArrayBuffer(headerBytes + mountainBytes + players.length * playerBytes +
+  const view = new DataView(new ArrayBuffer(headerBytes + extraRows + mountainBytes + players.length * playerBytes +
     hits.length * hitBytes + swings.length * swingBytes + cueSize +
     (walls.length + images.length) * spotBytes + imageCountBytes + cueCountBytes + castBytes + rankingBytes + (camera ? 1+boardBytes : 0) + personalBytes + extension));
+  let end = view.byteLength;
+  function compactRow(id) {
+    const row = rowOf(id);
+    if (!expanded || row<15) return row;
+    view.setUint8(--end,row);
+    return 15;
+  }
   view.setUint32(0, tick);
   view.setUint8(4, alive);
   view.setUint16(5, self.id);
@@ -133,9 +162,9 @@ function encodeFrame({tick, alive, players, healthEvents, hits, swings, cues = [
       aim = cutBase + (duration-1)*4 + (p.cut.right ? 2 : 0) + age;
     }
     if (withScent && p.scentTarget) {
-      const index = players.findIndex(q=>q.id===p.scentTarget);
+      const index = compactRow(p.scentTarget);
       if (index >= 0) {
-        if (index>15 || aim || p.augment!=='tang' || p.y<0 || p.y>2047 ||
+        if (aim || p.augment!=='tang' || p.y<0 || p.y>2047 ||
             !Number.isInteger(p.scentAge) || p.scentAge<0 || p.scentAge>18)
           throw new RangeError('Invalid scent pose');
         aim = scentBase + index + (p.scentMoving ? 0 : 16);
@@ -195,10 +224,10 @@ function encodeFrame({tick, alive, players, healthEvents, hits, swings, cues = [
   }
   for (const c of cues) {
     if(monkBody[c.kind]){
-      const row=players.findIndex(p=>p.id===c.owner), age=tick-c.start;
+      const row=compactRow(c.owner), age=tick-c.start;
       const [base,limit]=monkBody[c.kind];
       const level=c.kind==='S12'?c.guards-1:0;
-      if(row<0||row>15||!Number.isInteger(age)||age<0||age>=limit||
+      if(row<0||!Number.isInteger(age)||age<0||age>=limit||
         !Number.isInteger(level)||level<0||level>3)throw new RangeError('Invalid Shaolin effect');
       view.setUint8(at++,0x60 | (level>>1)<<4 | row);
       view.setUint8(at++,base+(level&1)*64+age);
@@ -219,8 +248,8 @@ function encodeFrame({tick, alive, players, healthEvents, hits, swings, cues = [
     }
     if (c.kind==='rebound') {
       // Before impact the center is already in the fighter row. Afterwards it stays fixed.
-      const row=players.findIndex(p=>p.id===c.owner), age=tick-c.start;
-      if(row<0 || row>15 || !Number.isInteger(age) || age<0 || age>12)
+      const row=compactRow(c.owner), age=tick-c.start;
+      if(row<0 || !Number.isInteger(age) || age<0 || age>12)
         throw new RangeError('Invalid rebound owner or age');
       view.setUint8(at++,reboundCode);
       view.setUint8(at++,row << 4 | age);
@@ -245,8 +274,8 @@ function encodeFrame({tick, alive, players, healthEvents, hits, swings, cues = [
         const point=i<0?c:c.cuts[i], x=Math.round(point.x), y=Math.round(point.y);
         if (x<0 || x>2047 || y<0 || y>1023) throw new RangeError('Invalid Plum Blink position');
         // The spare high bit on a cut signals a visible target's row for packed layouts.
-        const row=i<0 || point.target==null ? -1 : players.findIndex(p=>p.id===point.target);
-        if (i>=0 && point.target!=null && (row<0 || row>15)) throw new RangeError('Missing Plum Blink target');
+        const row=i<0 || point.target==null ? -1 : rowOf(point.target);
+        if (i>=0 && point.target!=null && row<0) throw new RangeError('Missing Plum Blink target');
         const bits=(i<0?c.cuts.length:point.id)<<21 | x<<10 | y | (row<0?0:0x800000);
         view.setUint8(at++,bits>>>16);
         view.setUint16(at,bits & 65535);
@@ -256,9 +285,9 @@ function encodeFrame({tick, alive, players, healthEvents, hits, swings, cues = [
       continue;
     }
     if (c.kind==='H12' || c.kind==='H12Hit') {
-      const index = players.findIndex(p=>p.id===c.owner);
+      const index = compactRow(c.owner);
       const age = tick - c.start;
-      if (index<0 || index>15) throw new RangeError('Missing Qi Guard owner in phone view');
+      if (index<0) throw new RangeError('Missing Qi Guard owner in phone view');
       if (c.kind==='H12') {
         // 001, 4-bit owner, 3-bit blossom count minus one, 6-bit age including fade.
         if (age<0 || age>63 || c.guards<1 || c.guards>8) throw new RangeError('Invalid Qi Guard');
@@ -277,9 +306,9 @@ function encodeFrame({tick, alive, players, healthEvents, hits, swings, cues = [
     if (c.kind==='H14' || c.kind==='S07' || c.kind==='S07Hit') {
       // High nibble selects the effect, low nibble indexes the visible fighter array (0..15).
       const tag = c.kind==='H14' ? 0x50 : c.kind==='S07' ? 0x60 : 0x70;
-      const index = players.findIndex(p=>p.id===c.owner);
+      const index = compactRow(c.owner);
       const age = tick-c.start;
-      if (index<0 || index>15 || !Number.isInteger(age) || age<0 || age>(c.kind==='H14'?255:31))
+      if (index<0 || !Number.isInteger(age) || age<0 || age>(c.kind==='H14'?255:31))
         throw new RangeError('Invalid fighter effect');
       view.setUint8(at++, tag | index);
       view.setUint8(at++, age);
@@ -287,8 +316,8 @@ function encodeFrame({tick, alive, players, healthEvents, hits, swings, cues = [
     }
     if (c.kind==='H07' || c.kind==='H07Parry') {
       // 1 bit compact cue, 1 parry, 2 guards remaining, 4 player index (0..15).
-      const index = players.findIndex(p=>p.id===c.owner);
-      if (index<0 || index>15) throw new RangeError('Missing veil owner in phone view');
+      const index = compactRow(c.owner);
+      if (index<0) throw new RangeError('Missing veil owner in phone view');
       const parry = c.kind==='H07Parry';
       view.setUint8(at++, 0x80 | (parry ? 0x40 : 0) | c.guards << 4 | index);
       view.setUint8(at++, tick - c.start);
@@ -309,8 +338,8 @@ function encodeFrame({tick, alive, players, healthEvents, hits, swings, cues = [
   // keep the original 13-bit coordinates. The arena is 1440 by 900.
   for (const w of walls) {
     const x=Math.round(w.x), y=Math.round(w.y), left=w.until-tick;
-    const owner=withMotion && left>=59 && w.owner ? players.findIndex(p=>p.id===w.owner) : -1;
-    if (owner>=16 || (owner>=0 && (x<0 || x>2047 || y<0 || y>1023))) throw new RangeError('Invalid wall landing');
+    const owner=landing(w) ? compactRow(w.owner) : -1;
+    if (owner>=0 && (x<0 || x>2047 || y<0 || y>1023)) throw new RangeError('Invalid wall landing');
     const spot=owner<0 ? x<<13 | y : 1<<25 | owner<<21 | x<<10 | y;
     view.setUint32(at, left<<26 | spot);
     at += spotBytes;
@@ -349,7 +378,7 @@ function encodeFrame({tick, alive, players, healthEvents, hits, swings, cues = [
       at += 3;
     }
   }
-  if (camera) view.setUint8(at++, row | (camera.manual ? 16 : 0) | (board ? 32 : 0));
+  if (camera) view.setUint8(at++, compactRow(camera.target) | (camera.manual ? 16 : 0) | (board ? 32 : 0));
   if (board) {
     view.setUint8(at++,entries);
     for (const count of [board.counts.hwasan,board.counts.shaolin,board.counts.tang]) {
@@ -389,6 +418,7 @@ function encodeFrame({tick, alive, players, healthEvents, hits, swings, cues = [
     view.setUint8(at + 8, e.y);
     at += feedbackBytes;
   }
+  if (at!==end) throw new RangeError('Phone frame size mismatch');
   return view.buffer;
 }
 
@@ -405,8 +435,14 @@ function decodeFrame(data, rules, info, names, withMotion = rules.augments.lengt
   if(cueCount===255){cueCount=view.getUint16(at);at+=2;}
   const swingFlags = view.getUint16(14);
   const withHealth = swingFlags & 0x2000;
-  const rows = at;
-  for (let i = view.getUint8(11); i > 0; i--, at += playerBytes) {
+  const rows = at, count = view.getUint8(11);
+  let end = view.byteLength;
+  function readRow(tag) {
+    const row = count>16 && tag===15 ? view.getUint8(--end) : tag;
+    if (row>=count) throw new RangeError('Invalid phone row');
+    return row;
+  }
+  for (let i = count; i > 0; i--, at += playerBytes) {
     const id = view.getUint16(at), bits = view.getUint16(at + 8);
     const cue = view.getUint16(at+10);
     const packedX = view.getUint16(at + 2), packedHp = view.getUint16(at + 6);
@@ -430,7 +466,7 @@ function decodeFrame(data, rules, info, names, withMotion = rules.augments.lengt
     if (aimCode >= scentBase) {
       const pose = aimCode-scentBase;
       player.aim = -1;
-      player.scentTarget = view.getUint16(rows + (pose & 15)*playerBytes);
+      player.scentTarget = view.getUint16(rows + readRow(pose & 15)*playerBytes);
       player.scentMoving = pose < 16;
       player.scentAge = player.y >> 11;
       player.y &= 2047;
@@ -489,7 +525,7 @@ function decodeFrame(data, rules, info, names, withMotion = rules.augments.lengt
       continue;
     }
     if (code===reboundCode) {
-      const bits=view.getUint8(at+1), age=bits & 15, owner=players[bits >> 4];
+      const bits=view.getUint8(at+1), age=bits & 15, owner=players[readRow(bits >> 4)];
       at+=2;
       let {x,y}=owner;
       if(age>=reboundImpact){
@@ -518,20 +554,20 @@ function decodeFrame(data, rules, info, names, withMotion = rules.augments.lengt
     }
     if ((code & 0xe0) === 0x20) {
       const bits = view.getUint16(at);
-      cues.push({kind:'H12', owner:players[bits >> 9 & 15].id,
+      cues.push({kind:'H12', owner:players[readRow(bits >> 9 & 15)].id,
         guards:(bits >> 6 & 7)+1, start:tick-(bits & 63)});
       at += 2;
       continue;
     }
     if ((code & 0xf0) === 0x40) {
       const bits = view.getUint16(at+1);
-      cues.push({kind:'H12Hit', owner:players[code & 15].id, guards:bits >> 9 & 7,
+      cues.push({kind:'H12Hit', owner:players[readRow(code & 15)].id, guards:bits >> 9 & 7,
         start:tick-(bits >> 12), angle:(bits & 511)-180});
       at += 3;
       continue;
     }
     if (code >= 0x50 && code < 0x80) {
-      const owner=players[code&15].id, age=view.getUint8(at+1);
+      const owner=players[readRow(code&15)].id, age=view.getUint8(at+1);
       if(code>=0x60 && age>=128){
         cues.push({kind:'S12',owner,guards:1+((code>>4&1)*2)+(age>>6&1),start:tick-(age&63)});
       }else if(code>=0x60 && age>=32){
@@ -546,7 +582,7 @@ function decodeFrame(data, rules, info, names, withMotion = rules.augments.lengt
     }
     if (code & 0x80) {
       const parry = code & 0x40;
-      const cue = {kind:parry?'H07Parry':'H07', owner:players[code & 15].id,
+      const cue = {kind:parry?'H07Parry':'H07', owner:players[readRow(code & 15)].id,
         guards:code >> 4 & 3, start:tick - view.getUint8(at + 1)};
       at += 2;
       if (parry) { cue.angle = view.getInt16(at) / 100; at += 2; }
@@ -562,7 +598,7 @@ function decodeFrame(data, rules, info, names, withMotion = rules.augments.lengt
     const packed = view.getUint32(at);
     const until=tick + (packed >>> 26);
     if (withMotion && (packed & 1<<25))
-      walls.push({x:packed >>> 10 & 2047, y:packed & 1023, until, owner:players[packed >>> 21 & 15].id});
+      walls.push({x:packed >>> 10 & 2047, y:packed & 1023, until, owner:players[readRow(packed >>> 21 & 15)].id});
     else walls.push({x:packed >>> 13 & 8191, y:packed & 8191, until});
   }
   for (let i = 0; i < imageCount; i++, at += spotBytes) {
@@ -588,11 +624,11 @@ function decodeFrame(data, rules, info, names, withMotion = rules.augments.lengt
       ranking.kills.push({id:view.getUint16(at), value:view.getUint8(at + 2)});
   }
   // The info message changes once on entering/leaving spectating. Moving the
-  // camera therefore costs one byte, not a resend of the full target list.
+  // camera costs one byte plus an optional escaped row.
   let camera;
   if (info.spectating) {
     const flags = view.getUint8(at++);
-    const target = players[flags & 15];
+    const target = players[readRow(flags & 15)];
     if (!target || flags > 63) throw new RangeError('Invalid spectator row');
     camera = {watching:target.id, manual:!!(flags & 16)};
     if (flags & 32) {
@@ -608,17 +644,17 @@ function decodeFrame(data, rules, info, names, withMotion = rules.augments.lengt
       camera.board={counts,leaders};
     }
   }
-  const kills = at < view.byteLength ? view.getUint8(at++) : 0;
-  const stealthLeft = at < view.byteLength ? view.getUint8(at++) : 0;
+  const kills = at < end ? view.getUint8(at++) : 0;
+  const stealthLeft = at < end ? view.getUint8(at++) : 0;
   // A 4-byte gauge precedes the 9-byte rows. The remainder gives its presence without a count byte.
   let gauge;
-  if ((view.byteLength - at) % feedbackBytes === gaugeBytes) {
+  if ((end - at) % feedbackBytes === gaugeBytes) {
     const packed = view.getUint16(at);
     gauge = {power:packed & 31, timer:packed >> 5 & 63, flags:packed >> 11, target:view.getUint16(at + 2)};
     at += gaugeBytes;
   }
   const feedback = [];
-  for (; at < view.byteLength; at += feedbackBytes) {
+  for (; at < end; at += feedbackBytes) {
     const packed = view.getUint16(at + 4), xy = view.getUint16(at + 6);
     feedback.push({tick:tick - (packed >> 9 & 1), kind:frameFeedbackKinds[packed >> 10], value:packed & 511,
       owner:view.getUint16(at), target:view.getUint16(at + 2), x:xy >> 4, y:(xy & 15) << 8 | view.getUint8(at + 8)});

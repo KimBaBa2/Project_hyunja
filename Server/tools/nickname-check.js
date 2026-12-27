@@ -71,7 +71,7 @@ try {
     cards:['H02','H04','H09','H10','H15','HU1']});
   await wall.waitForFunction(()=>frame?.phase==='battle' && frame.alive===17);
   for (const p of match.players) Object.assign(p,{x:480,y:300});
-  await phone.waitForFunction(()=>frame?.players.length===13 && frame.players.every(p=>{
+  await phone.waitForFunction(()=>frame?.players.length===17 && frame.players.every(p=>{
     return p && Math.abs(position(p).x-480)<1 && Math.abs(position(p).y-300)<1;
   }));
   const crowded = await painted(wall);
@@ -91,7 +91,7 @@ try {
     await phone.selectOption('#target',String(id));
     await phone.waitForFunction(id=>frame.watching===id,id);
     assert.deepEqual((await painted(phone)).filter(([,color])=>color==='#75d6ff'),[['현자'+id,'#75d6ff']]);
-    assert.equal((await painted(phone)).filter(([text])=>text.startsWith('#')).length,12);
+    assert.equal((await painted(phone)).filter(([text])=>text.startsWith('#')).length,15);
     assert.ok((await phone.textContent('#name')).includes('관전 중 · 현자'+id));
   }
   // Keep the runner at the edge so both phone cameras see the entire stealth effect.

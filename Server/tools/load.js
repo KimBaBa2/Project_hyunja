@@ -15,6 +15,7 @@ for (const size of [10,50,100,150]) {
       const cookie = await ticket(game.url);
       const client = peer(game.url,cookie,globalThis.battleFrame.protocol);
       await client.ready;
+      client.ws.send(JSON.stringify({type:'viewport',width:352,height:500}));
       assert.equal(await client.profile('모의현자'+client.id),'saved');
       return {cookie,client,seq:0};
     }));
@@ -41,6 +42,7 @@ for (const size of [10,50,100,150]) {
       const before = u.client.id;
       u.client = peer(game.url,u.cookie,globalThis.battleFrame.protocol);
       await u.client.ready;
+      u.client.ws.send(JSON.stringify({type:'viewport',width:352,height:500}));
       assert.equal(u.client.id,before);
       const state = await u.client.until(m=>m.type==='state');
       assert.equal(state.count,size);

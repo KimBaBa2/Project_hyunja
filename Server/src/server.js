@@ -67,6 +67,7 @@ const pages = new Map([
   ['/SkillForceCombo.webp', ['SkillForceCombo.webp', 'image/webp']],
   ['/app.js', ['app.js', 'text/javascript']],
   ['/lighting.js', ['lighting.js', 'text/javascript']],
+  ['/phone-view.js', ['phone-view.js', 'text/javascript']],
   ['/frame.js', ['frame.js', 'text/javascript']],
   ['/feedback.js', ['feedback.js', 'text/javascript']],
   ['/style.css', ['style.css', 'text/css']]
@@ -450,6 +451,16 @@ async function createArena({display, origin, openTunnel, portal, adminCode, stan
           let request;
           try { request = JSON.parse(data.toString()); }
           catch { return ws.close(1007, 'Bad JSON'); }
+          // Only clients that understand wide row indices report a canvas.
+          // This is a display preference, never a change to combat range.
+          if (request?.type === 'viewport') {
+            const {width,height} = request;
+            if (ws.protocol === globalThis.battleFrame.protocol &&
+                Number.isInteger(width) && width>0 && width<=4096 &&
+                Number.isInteger(height) && height>104 && height<=8192)
+              ws.viewport = {width,height};
+            return;
+          }
           if (request?.type === 'profile') {
             const status = room.save(member, request, performance.now(), !!admission);
             send(ws, {type:'profileAck', status, nickname:member.nickname, registered:!!member.nickname, revision:request.revision});
@@ -541,7 +552,7 @@ async function createArena({display, origin, openTunnel, portal, adminCode, stan
     const observer = !member.player || !member.player.hp;
     const shot = modern && observer && (state.phase==='battle' || (state.result && (!member.player || member.wasWatching)))
       ? desk.phone(state,match) : null;
-    view ??= room.view(state,member,shot);
+    view ??= room.view(state,member,shot,ws.viewport);
     // The result clears watching. Keep the last two visible fighters for the
     // decisive hit, including a double KO, before the numbered room closes.
     if (shot && state.result && ws.inspectable?.length===2 && ws.duel) {

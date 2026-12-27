@@ -1,3 +1,4 @@
+import '../public/phone-view.js';
 import { arenaWidth, arenaHeight, spawn } from './arena.js';
 import {
   augments, sword, fist, advanceThrust, tickMs, distance2, assignSects, acquire, planMove, expirePoison,
@@ -441,7 +442,7 @@ export class Match {
       if (windup && !this.result)
         swings.push({...windup,x:Math.round(windup.x),y:Math.round(windup.y)});
     }
-    // Use current positions even if the caster falls outside a phone's 12 visible neighbours.
+    // Use current positions even if the caster falls outside the phone viewport.
     const cues=[];
     for(const c of this.cues){
       if(c.kind==='H12'){
@@ -500,23 +501,120 @@ export class Match {
 const followCaster=new Set(['HU3','SU1','SU2','TU1','TU2','TU3']);
 const effectRadius={SU1:152,SU1Finish:180,TU1:144,TU2:172.8,TU3:144,TU3Burst:144};
 
+// Room.view makes a shallow copy per connection. Index the shared, immutable
+// snapshot once and discard the index with it, even across simultaneous rooms.
+const fields = new WeakMap();
+const cell = 150, columns = 1+Math.floor(RULES.width/cell), rows = 1+Math.floor(RULES.height/cell);
+function fieldFor({players,hits,count,required,tick}) {
+  let field=fields.get(players);
+  if (field) return field;
+  const cells=new Array(columns*rows), byId=new Map();
+  for (const p of players) {
+    byId.set(p.id,p);
+    if (!p.hp) continue;
+    const index=Math.floor(p.y/cell)*columns+Math.floor(p.x/cell);
+    (cells[index] ??= []).push(p);
+  }
+  // The three-second combat log is shared too. Keep just the last three
+  // personal hits once per fighter instead of scanning every hit on every phone.
+  const recent=new Map(), fallen=[];
+  if (required===RULES.capacity || count>16) {
+    for (const hit of hits) {
+      remember(hit.to,hit);
+      if (hit.from && hit.from!==hit.to) remember(hit.from,hit);
+    }
+  } else {
+    // Small matches show the last hit and the break of a mountain mark.
+    // Keep a fallen actor only while those animations can still be playing.
+    for (const p of players) {
+      if (!p.hp && (p.impact || p.mountainBreaks ||
+          hits.some(h=>h.to===p.id && !h.hp && tick-h.tick<6))) fallen.push(p);
+    }
+  }
+  function remember(id,hit) {
+    let log=recent.get(id);
+    if (!log) recent.set(id,log=[]);
+    if (log.length===3) log.shift();
+    log.push(hit);
+  }
+  field={byId,cells,recent,fallen};
+  fields.set(players,field);
+  return field;
+}
+
+function personalView(field,center,{width,height},hideDetails) {
+  // The closest opponent controls zoom. Beyond sight the camera stops pulling
+  // back, but the long side of the screen can still show more of the arena.
+  const camera=globalThis.phoneView;
+  let nearest=RULES.sight**2;
+  const x0=Math.max(0,Math.floor((center.x-RULES.sight)/cell));
+  const x1=Math.min(columns-1,Math.floor((center.x+RULES.sight)/cell));
+  const y1=Math.min(rows-1,Math.floor((center.y+RULES.sight)/cell));
+  search: for (let y=Math.max(0,Math.floor((center.y-RULES.sight)/cell));y<=y1;y++) {
+    for (let x=x0;x<=x1;x++) {
+      const group=field.cells[y*columns+x];
+      if (!group) continue;
+      for (const p of group) {
+        if (p===center) continue;
+        nearest=Math.min(nearest,distance2(center,p));
+        if (nearest<=camera.closeRange**2) break search;
+      }
+    }
+  }
+  const base=camera.scale(width,height,Math.sqrt(nearest));
+  const half=width/2+camera.epsilon, up=height/2-camera.top+camera.epsilon, down=height/2-camera.bottom+camera.epsilon;
+  const left=Math.max(0,Math.floor((center.x-half/base)/cell));
+  const right=Math.min(columns-1,Math.floor((center.x+half/base)/cell));
+  const bottom=Math.min(rows-1,Math.floor((center.y+down/base)/cell));
+  const players=[];
+  for (let y=Math.max(0,Math.floor((center.y-up/base)/cell));y<=bottom;y++) {
+    for (let x=left;x<=right;x++) {
+      const group=field.cells[y*columns+x];
+      if (!group) continue;
+      for (const p of group) {
+        if (p===center || Math.abs(p.x-center.x)*base>half) continue;
+        const dy=(p.y-center.y)*base;
+        if (dy>=-up && dy<=down) players.push(p);
+      }
+    }
+  }
+  players.push(center);
+  const scale=camera.fit(width,height,base,players,center,hideDetails);
+  // Effects can cross the screen boundary independently of their owner.
+  function intersects(p,radius=0,endX=p.x,endY=p.y) {
+    const dx=Math.max(0,center.x-half/scale-Math.max(p.x,endX),Math.min(p.x,endX)-center.x-half/scale);
+    const dy=Math.max(0,center.y-up/scale-Math.max(p.y,endY),Math.min(p.y,endY)-center.y-down/scale);
+    return dx*dx+dy*dy<=radius*radius;
+  }
+  for (const p of field.fallen) if (p!==center && intersects(p)) players.push(p);
+  return {players,scale,intersects};
+}
+
 // The server selects the view. Spectating changes only the camera, never the socket owner.
-export function nearby(state, self, wide = false, spectator = false) {
-  const target = self.watching && !state.result && state.players.find(p => p.id === self.watching && p.hp);
-  const watching = target ? target.id : 0;
-  const focus = target || (self.hp !== undefined ? self : null);
-  let players, hits;
+export function nearby(state, self, wide = false, spectator = false, viewport) {
+  const field=viewport && state.phase==='battle' && !wide ? fieldFor(state) : null;
+  const target = self.watching && !state.result && (field ?
+    field.byId.get(self.watching) : state.players.find(p => p.id === self.watching));
+  const watching = target?.hp ? target.id : 0;
+  const focus = (watching && target) || (self.hp !== undefined ? self : null);
+  let players, hits, view;
   if (!focus) {
     players = [];
     hits = [];
-  } else if (wide && target) {
+  } else if (wide && watching) {
     // Broadcast the entire closing field, including both sides of ranged attacks.
     players = state.players.filter(p => p.hp);
     const ids = new Set(players.map(p=>p.id));
     // Include the preceding update for a skipped frame, not the entire 3s log.
     hits = state.hits.filter(h => state.tick-h.tick<4 && (ids.has(h.to) || ids.has(h.from))).slice(-16);
+  } else if (field) {
+    const center=field.byId.get(focus.id);
+    view=personalView(field,center,viewport,state.alive>16);
+    players=view.players;
+    if (state.required===RULES.capacity || state.count>16)
+      hits=field.recent.get(center.id) ?? [];
   } else if (state.required === RULES.capacity || state.count > 16) {
-    // Only the personal display is bounded. The simulator and wall keep all 150.
+    // Legacy clients have only four bits for a fighter reference.
     const center = state.players.find(p => p.id === focus.id);
     const others = state.players.filter(p => p.hp && p !== center && distance2(p,center) <= RULES.sight ** 2);
     others.sort((a,b) => distance2(a,center) - distance2(b,center) || a.id-b.id);
@@ -530,18 +628,18 @@ export function nearby(state, self, wide = false, spectator = false) {
     hits = state.hits.filter(h => h.to === center.id || h.from === center.id).slice(-3);
   } else {
     players = state.players.filter(p => distance2(p, focus) <= RULES.sight ** 2);
-    const ids = new Set(players.map(p => p.id));
-    hits = state.hits.filter(h => h.to === focus.id || h.from === focus.id ||
-      ((!h.from || ids.has(h.from)) && ids.has(h.to)));
   }
   const visible = new Set(players.map(p => p.id));
+  hits ??= state.hits.filter(h => h.to === focus.id || h.from === focus.id ||
+    ((!h.from || visible.has(h.from)) && visible.has(h.to)));
   // Other hunters can point outside this camera. Keep the shared snapshot intact.
   for (const [i,p] of players.entries()) {
     if (!p.scentTarget || visible.has(p.scentTarget)) continue;
     const {scentTarget,scentMoving,scentAge,...body} = p;
     players[i] = body;
   }
-  const swings = state.swings.filter(s => visible.has(s.from) ||
+  const swings = state.swings.filter(s => view ? view.intersects(s,s.reach ? Math.hypot(s.reach,s.width/2) :
+    s.thrust ? Math.hypot(fist.reach,fist.width/2) : sword.reach) : visible.has(s.from) ||
     (focus && distance2(s,focus) <= (s.reach?s.reach**2+(s.width/2)**2:s.thrust ? fist.reach**2 + (fist.width/2)**2 : sword.reach**2)));
   const record = self.rank ? {
     rank:self.rank, tied:self.tied, dealt:self.dealt, environment:self.environment, received:self.received,
@@ -549,12 +647,23 @@ export function nearby(state, self, wide = false, spectator = false) {
     ...(state.result && {places:self.places})
   } : null;
   const live = !self.hp && !state.result ? state.players.filter(p => p.hp) : [];
-  const hazards = wide ? state.hazards : focus ? state.hazards.filter(h=>inSight(h,focus,RULES.sight)) : [];
+  const hazards = wide ? state.hazards : focus ? state.hazards.filter(h=>{
+    if (!view) return inSight(h,focus,RULES.sight);
+    if (h.kind==='rock') return view.intersects(h,h.radius);
+    // Reject an arrow if even its swept bounds miss the viewport.
+    return view.intersects(h,h.radius,h.endX,h.endY);
+  }) : [];
+  const walls=view ? state.walls.filter(w=>view.intersects(w,72)) : state.walls;
+  const images=view ? state.images.filter(i=>view.intersects(i,40/view.scale)) : state.images;
   // An area can reach the camera even if its owner isn't in the visible player list.
   const cues = state.cues.filter(c => {
-    // A visible victim may be pushed by a monk outside the nearest twelve.
+    // A visible victim may be pushed by a monk outside the viewport.
     // Keep fixed impacts involving the camera, including a just-eliminated victim.
     if (wide && (visible.has(c.owner) || c.kind==='HU2' && visible.has(c.target))) return true;
+    if (view && (c.kind==='wallImpact'||c.kind==='S11')) return view.intersects(c,72);
+    if (view && c.kind==='S15') return view.intersects(c,90/view.scale);
+    if (view && c.kind==='S13') return view.intersects(c,64.8);
+    if (view && c.kind==='HU1') return view.intersects(c,164);
     if(c.kind==='wallImpact'||c.kind==='S11')
       return (visible.has(c.target)||visible.has(c.owner)) && distance2(c,focus)<=RULES.sight**2;
     if(c.kind==='S13')
@@ -563,13 +672,13 @@ export function nearby(state, self, wide = false, spectator = false) {
     if(c.kind==='rebound')return c.owner===focus?.id;
     if(c.kind==='HU2')return visible.has(c.target);
     if(c.kind==='HU3'||c.kind==='HU3Bloom'){
-      const inView=point=>distance2(point,focus)<=(RULES.sight+120)**2;
+      const inView=point=>view ? view.intersects(point,120) : distance2(point,focus)<=(RULES.sight+120)**2;
       return focus && (inView(c)||c.cuts.some(inView));
     }
     if(c.kind==='SU3')return spectator && visible.has(c.owner);
     if(c.kind==='SU2'||c.kind==='H07'||c.kind==='H07Parry'||c.kind==='H12'||c.kind==='H12Hit'||c.kind==='H14'||c.kind==='S07'||c.kind==='S07Hit')return visible.has(c.owner);
     const radius=effectRadius[c.kind];
-    return radius===undefined || (focus && distance2(c,focus)<=(RULES.sight+radius)**2);
+    return radius===undefined || (view ? view.intersects(c,radius) : focus && distance2(c,focus)<=(RULES.sight+radius)**2);
   });
   // Only packed phone views displace sprites. Omit target IDs when no marker can use them.
   for(let i=0;i<cues.length;i++){
@@ -586,6 +695,6 @@ export function nearby(state, self, wide = false, spectator = false) {
   }
   const feedback=personalFeedback(state.feedback||[],focus,visible);
   const meter=!watching&&gauge(self,state.tick,visible);
-  return {...state, cues, hazards, players, hits, swings, watching, feedback, ...(meter&&{gauge:meter}), targets:live.map(p => p.id),
+  return {...state, cues, hazards, walls, images, players, hits, swings, watching, feedback, ...(meter&&{gauge:meter}), targets:live.map(p => p.id),
     targetNames:live.map(p => p.nickname), record};
 }
