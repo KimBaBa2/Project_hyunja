@@ -36,7 +36,11 @@ function topFive(players, stat) {
 
 function resolveDamage(hit, alive, cues) {
   const [source, target] = hit;
-  if (source) hit[2] += source.kills * RULES.attackPerKill;
+  if (source) {
+    // Only the bonus above the first two kills is gated on repeated sword hits.
+    const kills=hit[5]==='followUp' ? Math.min(source.kills,fx.unrestrictedBladeKills) : source.kills;
+    hit[2] += kills * RULES.attackPerKill;
+  }
   if (target.cards.length) return fx.damage(hit, alive, cues);
   return hit[3] === 'rock' ? hit[2] : guardedDamage(target, hit[2]);
 }
@@ -89,7 +93,7 @@ export class Match {
     const [x,y] = spawn(index,this.fullRoster,RULES.capacity);
     const player = {
       id: id ?? index + 1, nickname, victoryLine, maxHp:RULES.maxHp, hp: RULES.maxHp, mode: 'attack', augment: '', cards:[], pendingSkills:[], jobs:[], marks:new Map(), retaliated:new Map(),
-      shoves:[], extra:[], heals:[], impact:0, shield:0, counter:0, counterReady:0, recover:0,
+      shoves:[], extra:[], heals:[], impact:0, knockback:0, shield:0, counter:0, counterReady:0, recover:0,
       lastCombat:0, regenTicks:0, received:0, combo:0, speedStacks:0, count:0, seq: 0, online: true,
       x, y,
       target:null, turn:1, windup:null, swing:null, blades:[], punch:null, thrust:null, poison:new Map(), poisonBurstUntil:0, strongBurstUntil:0, sprayUntil:0, remainder:0,
@@ -174,6 +178,7 @@ export class Match {
     for (const p of this.players) {
       p.actionMask = (p.actionMask & 1) << 1; // Tang spray or Shaolin counter, previous tick.
       p.impact = (p.impact & 3) << 2;
+      p.knockback = (p.knockback & 1) << 1;
       p.startHp = p.hp;
       p.tickLoss = 0;
       // Retain eight ticks of distinct breaks across delayed broadcasts.
@@ -405,6 +410,7 @@ export class Match {
     }
     const players = this.players.map(p => ({
       id:p.id, nickname:p.nickname, x:Math.round(p.x), y:Math.round(p.y), hp:p.hp, impact:p.impact, mode:p.mode, augment:p.augment, hair:p.hair ?? 0, online:p.online, seq:p.seq,
+      ...(p.knockback && {knockback:p.knockback}),
       ...(p.augment==='tang' && p.cards.includes('T04') && {fivePoisons:true}),
       ...(p.scent && !this.result && p.hp && p.mode==='attack' && p.scent.target===p.target &&
         p.target.hp && !fx.hidden(p.target) && p.poison.get(p.target)?.until>this.tick &&
@@ -549,7 +555,7 @@ export function nearby(state, self, wide = false, spectator = false) {
     // A visible victim may be pushed by a monk outside the nearest twelve.
     // Keep fixed impacts involving the camera, including a just-eliminated victim.
     if (wide && (visible.has(c.owner) || c.kind==='HU2' && visible.has(c.target))) return true;
-    if(c.kind==='S11')
+    if(c.kind==='wallImpact'||c.kind==='S11')
       return (visible.has(c.target)||visible.has(c.owner)) && distance2(c,focus)<=RULES.sight**2;
     if(c.kind==='S13')
       return focus && (visible.has(c.owner)||distance2(c,focus)<=64.8**2);
@@ -569,7 +575,7 @@ export function nearby(state, self, wide = false, spectator = false) {
   for(let i=0;i<cues.length;i++){
     const c=cues[i];
     // Point effects survive a missing/dead fighter row. No ID is needed to draw them.
-    if(c.kind==='S11'||c.kind==='S13'||c.kind==='S15'){
+    if(c.kind==='wallImpact'||c.kind==='S11'||c.kind==='S13'||c.kind==='S15'){
       const {owner,target,...point}=c;
       cues[i]=point;
     }

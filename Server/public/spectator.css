@@ -237,3 +237,26 @@
   .phone.live .records #watch #target { min-height:32px; padding-block:6px }
   .phone.live #reactions button { min-height:30px }
 }
+
+/* Participants can finish without a broadcast or replay. Reserve space for their result too. */
+.phone.result-visible .vitals,.phone.result-visible .overlay { display:none }
+.phone.result-visible:not(.recap) .arena { min-height:240px }
+@media (orientation:portrait) {
+  .phone.result-visible:not(.recap) { display:grid; height:100dvh; grid-template-rows:minmax(240px,1fr) auto }
+  .phone.result-visible:not(.recap) .arena { grid-row:1; width:100%; height:100% }
+  .phone.result-visible:not(.recap) .records { grid-row:2; max-height:42dvh; overflow:auto }
+}
+.phone.waiting-watch #lobby.spectating::before,.phone #lobby.counting.spectating::before { display:block }
+.phone #lobby.spectating #countdown { font-size:clamp(26px,3vw,44px); color:#742819 }
+.phone #lobby.spectating .lobby-total { font-size:clamp(16px,1.55vw,24px) }
+
+#sectTotals [data-sect] { color:var(--school); background:#ffefcb; border-radius:3px; padding:2px }
+#sectTotals [data-sect]::after { width:1.15em; height:1.15em; margin-left:2px }
+@media (max-width:360px) {
+  .phone.live .overlay { inset-inline:4px; font-size:10px }
+  #sectTotals { font-size:10px }
+}
+
+.phone.result-visible #returnLobby:disabled { background:#553b2c; color:#ffe4ae; border-color:#aa8859; opacity:1; cursor:wait }
+.phone.result-visible #returnLobby:disabled::after { content:"진행자 시작 대기 중"; display:block; font-size:12px; font-weight:400 }
+.phone.result-visible #endWatch { order:-2 }

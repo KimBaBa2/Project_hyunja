@@ -7,7 +7,14 @@ globalThis.createBroadcast = function createBroadcast(map, mobile = false) {
   const modes={guard:'수비',attack:'공격',evade:'회피'};
   const paint=['#ffaf79','#7ad8ff'];
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
-  const title=n=>n===2?'최후의 결투':n<=4?'사강 결전':n<=8?'최후의 8인':n<=16?'천하십육강':n<=50?'강호의 고수':'천하대전';
+  function title(n,count) {
+    if (n===2) return '최후의 결투';
+    if (n<=4 && count>=4) return '사강 결전';
+    if (n<=8 && count>=8) return '최후의 8인';
+    if (n<=16 && count>=16) return '천하십육강';
+    if (n<=16) return n+'명 생존';
+    return n<=50?'강호의 고수':'천하대전';
+  }
   const text=(node,s)=>{if (node.textContent!==s) node.textContent=s;};
   function make(tag,value) {
     const node=document.createElement(tag);
@@ -284,7 +291,7 @@ globalThis.createBroadcast = function createBroadcast(map, mobile = false) {
     const stats='개인전　 /　 '+(state.count-n)+'명 탈락';
     if(el('tick').dataset.stats!==stats)el('tick').dataset.stats=stats;
     const order=standings || alive.slice().sort((a,b)=>kills.get(b.id)-kills.get(a.id)||a.id-b.id);
-    const stage=live?title(n):'출전 문파';
+    const stage=live?title(n,state.count):'출전 문파';
     if (n>16 || (mobile && state.manual && n>2)) {lens=null;tracking=false;}
     leader=kills.get(order[0]?.id)>0 ? order[0].id : 0;
     defender=data.defender;

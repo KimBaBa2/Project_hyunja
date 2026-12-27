@@ -358,7 +358,8 @@ function cardPicker(state,previous) {
     $('picker').classList.toggle('final-choice', round === 6);
     $('picker').dataset.sect=state.players.find(p=>p.id===state.selfId)?.augment || document.body.dataset.sect || '';
     label('pickerTitle',[augments.get($('picker').dataset.sect)?.name,title,category].filter(Boolean).join(' · '));
-    label('pickerCondition',condition);
+    const sword=round===1&&state.options?.[0]?.sect==='hwasan';
+    label('pickerCondition',sword?'같은 적 연속 검격 시 처치 보너스 +2까지 매 타격, 초과분은 초당 1회':condition);
     $('picker').querySelector('.eyebrow').textContent=round+' / '+cardCategories.length;
     $('choices').replaceChildren(...(done ? [] : state.options).map((c,index)=>{
       const button=document.createElement('button');
@@ -451,8 +452,9 @@ function setMode(player) {
     const left=Math.ceil(((frame[button.dataset.mode+'Ready']||0)-frame.tick)*rules.tickMs/1000);
     button.querySelector('small').textContent=left>0?'기술 '+left+'초':'기술 준비';
   }
-  $('ultimate').disabled=!active||stunned||!frame.ultimate||frame.used;
-  $('ultimate').querySelector('small').textContent=frame.used?'사용 완료':frame.ultimate||'선택 대기';
+  const needsAttack=frame.cards?.[5]==='SU1'&&player.mode!=='attack';
+  $('ultimate').disabled=!active||stunned||!frame.ultimate||frame.used||needsAttack;
+  $('ultimate').querySelector('small').textContent=frame.used?'사용 완료':needsAttack?'공격 중 사용':frame.ultimate||'선택 대기';
   const start = pending.get(confirmed);
   if (start === undefined) return;
   const id = confirmed;
@@ -771,7 +773,7 @@ const damageHits = [
 ];
 
 // The warning expires at frame 8. Keep its fixed origin for the cut and petals.
-const inkSlashes = new Map(), fanTails = new Map();
+const inkSlashes = new Map(), fanTails = new Map(), rockTails = new Map();
 const plumBlinks = new Map();
 const inkFrames = 73;
 const skillTitle = $('skillTitle');
@@ -894,6 +896,7 @@ function resetEffects() {
   healthBars.reset();
   inkSlashes.clear();
   fanTails.clear();
+  rockTails.clear();
   plumBlinks.clear();
   lighting.reset();
   slashes.length = 0;
@@ -1039,11 +1042,11 @@ function updateEffects(state, now) {
     const nextDamage=second===2?Math.max(b,prev.hp-p.hp-damage):0;
     const tier=damageTier(damage), nextTier=damageTier(nextDamage);
     const origin = glide.get(p.id);
-    if (origin) origin.hold = first===1 ? shieldHit.stop : tier.stop;
+    if (origin && !origin.pushed) origin.hold = first===1 ? shieldHit.stop : tier.stop;
     const own = !wall && !state.watching && state.selfId === p.id;
     const last = now + (second ? rules.tickMs : 0);
-    const dir = first===2 && recoil(p,state.tick-(older?1:0),state.hits,players);
-    const nextDir = second===2 && recoil(p,state.tick,state.hits,players);
+    const dir = !origin?.pushed && first===2 && recoil(p,state.tick-(older?1:0),state.hits,players);
+    const nextDir = !origin?.pushed && second===2 && recoil(p,state.tick,state.hits,players);
     impacts.set(p.id,{start:now,last,first,second,own,tier,nextTier,dir,nextDir,pose:prev.walkFrame});
     if (!reducedMotion.matches && own && (first === 2 || second === 2)) {
       shake = {start:first === 2 ? now : last, strength:shakeStrength(Math.max(damage,nextDamage,prev.hp-p.hp))};
@@ -1087,10 +1090,11 @@ function updateDust(state, previous) {
     return;
   }
   // Frames 1 and 4 touch the ground. Frame 0 also represents standing still.
+  if (state.tick===previous.tick) return;
   for (const p of state.players) {
     if (!p.hp || (p.walkFrame !== 1 && p.walkFrame !== 4)) continue;
     const from = glide.get(p.id);
-    if (from && from.walkFrame !== p.walkFrame)
+    if (from && !from.pushed && from.walkFrame !== p.walkFrame)
       dust.push({x:from.x, y:from.y, start:arrived});
   }
 }
@@ -1120,6 +1124,10 @@ function skillSheet(name, width, height, columns, version = '') {
 }
 const skills = {
   roar:skillSheet('LionRoar',240,240,7),
+  wallImpact:skillSheet('WallImpact',128,128,13),
+  fallingRock:skillSheet('FallingRock',160,200,9),
+  arrowPath:skillSheet('ArrowPath',288,40,4),
+  arrow:skillSheet('ArrowShot',144,16,1),
   palm:skillSheet('WallBreakPalm',128,128,9),
   weight:skillSheet('ThousandWeight',144,144,12),
   // One row per frame, so the version keeps an hour-old cached copy of the previous layout out.
@@ -1354,6 +1362,9 @@ function drawSkills(positions,ox,oy,scale,r,crowded,now) {
       case 'S13':
         skillFrame(skills.roar,i,x,y,64.8*scale*60/18.5,.5,.5,0,1);
         break;
+      case 'wallImpact':
+        if(i<13)skillFrame(skills.wallImpact,(c.angle+1)*13+i,x,y,108*scale,.5,.5,0,1);
+        break;
       case 'S11':
         if(i<27)skillFrame(skills.palm,(c.angle+1)*27+i,x,y,128*scale,.5,.5,0,1);
         break;
@@ -1382,7 +1393,7 @@ function drawSkills(positions,ox,oy,scale,r,crowded,now) {
         break;
       case 'SU2':
       case 'TU2':
-        if (owner && t < (c.kind==='SU2' ? 6 : 3))
+        if (owner && t < (c.kind==='SU2' ? 4 : 3))
           skillFrame(c.kind==='SU2'?skills.gold:skills.mint,Math.floor(t*16),cx,cy+r,4*r,.5,53/60,0,.95);
         break;
       case 'TU1':
@@ -1516,12 +1527,74 @@ function drawSwings(ox, oy, scale, now, crowded, markers, focusId, span, positio
   return warning;
 }
 
-// States arrive every 100 ms. Cover that gap instead of jumping, the camera included.
-function position(p) {
+// Both displays use the same 100 ms broadcast interval. Damage holds the
+// sprite pose independently of the brief pause before a real displacement.
+const travelMs = 100, pushStopMs = 17;
+function position(p, now=performance.now()) {
   const from = glide.get(p.id);
-  const left = from ? Math.min(1,Math.max(0,(arrived + 100 - performance.now()) /
-    (100 - (from.hold ?? 0)))) : 0;
-  return {x:p.x + (from?.x - p.x || 0) * left, y:p.y + (from?.y - p.y || 0) * left};
+  if (!from) return {x:p.x,y:p.y};
+  let left = Math.min(1,Math.max(0,(travelMs-(now-from.start))/(travelMs-(from.hold ?? 0))));
+  if (from.pushed) left *= left;
+  return {x:p.x+(from.x-p.x)*left, y:p.y+(from.y-p.y)*left};
+}
+
+// Tilt around the feet. Carry the previous stride into braking, then
+// relax to neutral if the next packet never arrives. Never move the camera.
+function weightAt(g,now) {
+  const t = Math.min(2,Math.max(0,(now-g.start)/travelMs));
+  if (t>=1) {
+    const fade=1-smooth(Math.min(1,(t-1)/.8));
+    return {x:g.vx*fade,y:g.vy*fade};
+  }
+  const blend = smooth(t);
+  const carry = 1-blend + g.brake*16*t*t*(1-t)*(1-t);
+  return {x:g.leanX*carry+g.vx*blend,y:g.leanY*carry+g.vy*blend};
+}
+
+function runningPose(id,now) {
+  const g=glide.get(id);
+  if (!g || reducedMotion.matches || now-g.start>=2*travelMs) return null;
+  const {x,y}=weightAt(g,now);
+  if (!x && !y) return null;
+  return {tilt:x*4*Math.PI/180,sx:1+.015*Math.abs(y),sy:1-.026*Math.abs(y)-.009*Math.abs(x)};
+}
+
+function beginTravel(state,previous,now) {
+  if (previous?.phase!=='battle' || (state.phase!=='battle' && state.phase!=='finished') ||
+      previous.watching!==(state.replayTarget || state.watching) || previous.selfId!==state.selfId || state.tick<previous.tick) {
+    glide.clear();
+    return;
+  }
+  const ticks=state.tick-previous.tick;
+  if (!ticks) return; // Duplicate broadcasts must not restart the same push.
+  const next=new Map(), before=new Map(previous.players.map(p=>[p.id,p]));
+  for (const p of state.players) {
+    const old=before.get(p.id);
+    if (!old) continue;
+    const dx=p.x-old.x, dy=p.y-old.y;
+    const pushed=!!(p.knockback & (ticks>1 ? 3 : 1));
+    if (p.augment==='shaolin' && state.walls?.some(w=>w.owner===p.id && w.until-60>previous.tick)) {
+      wallOffsets.delete(p.id);
+      continue;
+    }
+    const from=position(old,now), last=glide.get(p.id);
+    const weight=last && ticks<=2 ? weightAt(last,now) : {x:0,y:0};
+    const speed=Math.max(1,rules.speed*Math.min(ticks,2),Math.hypot(dx,dy));
+    const stride=!pushed && p.hp && ticks<=2 && state.phase==='battle';
+    const vx=stride ? dx/speed : 0, vy=stride ? dy/speed : 0;
+    const cap=Math.max(1,Math.hypot(weight.x,weight.y));
+    // Measure lost forward speed relative to the last stride. Ignore small
+    // changes from coordinate rounding and steady, slower walking.
+    const ix=weight.x/cap, iy=weight.y/cap;
+    const prior=ix*ix+iy*iy;
+    const retained=prior ? (ix*vx+iy*vy)/prior : 1;
+    const brake=Math.min(1,Math.max(0,(.75-retained)*2));
+    const length=Math.hypot(dx,dy) || 1;
+    next.set(p.id,{...from,start:now,walkFrame:old.walkFrame,pushed,vx,vy,
+      leanX:pushed ? 1.8*dx/length : ix, leanY:pushed ? 1.8*dy/length : iy,
+      brake:pushed ? 0 : brake,hold:pushed ? pushStopMs : 0});
+  }
+  glide=next;
 }
 
 // Lay out the focus first, then paint it last so nearby names cannot cover it.
@@ -1603,7 +1676,7 @@ function chargeIcon(hazard, x, y, sect, now) {
   const tick = frame.tick + Math.min(2, (now-tickArrived)/rules.tickMs);
   const amount = Math.max(0, Math.min(1, (tick-hazard.start)/Math.max(1,hazard.due-hazard.start)));
   const icon = clanIcons[sect];
-  const weapon = {rock:'石',sword:'劍',club:'棍',stun:'暈'}[hazard.kind] || '';
+  const weapon = {rock:'石',arrow:'矢',sword:'劍',club:'棍',stun:'暈'}[hazard.kind] || '';
   const angle = -Math.PI/2;
   ctx.save();
   ctx.translate(x,y);
@@ -1650,92 +1723,56 @@ function chargeIcon(hazard, x, y, sect, now) {
   ctx.restore();
 }
 
-const hazardName = {rock:'바위',sword:'검',club:'몽둥이'};
+const hazardName = {rock:'바위',arrow:'화살'};
+
+// Frame 30 is contact. The source radius is 28 pixels at (80,120).
+function drawRock(h,tick,ox,oy,scale) {
+  const index=30+Math.floor(tick-h.due);
+  if (index>=0 && index<52)
+    skillFrame(skills.fallingRock,index,ox+h.x*scale,oy+h.y*scale,h.radius*scale*160/28,.5,.6,0,1);
+}
 
 function drawHazards(ox,oy,scale,focus) {
   // Extrapolate at most one broadcast interval. Hits and despawns come from the server.
-  const tick = frame.tick + Math.min(2,(performance.now()-arrived)/rules.tickMs);
-  let warning;
+  const tick = frame.tick + Math.min(2,(performance.now()-tickArrived)/rules.tickMs);
+  const warnings = new Map();
+  for (const h of rockTails.values()) drawRock(h,tick,ox,oy,scale);
   for (const h of frame.hazards) {
     const progress = Math.min(1,(tick-h.start)/(h.due-h.start));
-    const x = ox+h.x*scale, y = oy+h.y*scale;
-    ctx.save();
-    ctx.translate(x,y);
     let danger;
     if (h.kind==='rock') {
-      const radius = h.radius*scale;
       danger = focus && Math.hypot(focus.x-h.x,focus.y-h.y)<=h.radius;
-      ctx.beginPath();
-      ctx.arc(0,0,radius,0,2*Math.PI);
-      ctx.fillStyle = 'rgba(255,35,52,'+(0.22+progress*0.36)+')';
-      ctx.fill();
-      ctx.strokeStyle = '#ff4857';
-      ctx.lineWidth = 2;
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(0,0,radius*(1-progress),0,2*Math.PI);
-      ctx.strokeStyle = '#ffb0a1';
-      ctx.stroke();
-      // Falling stone and the brief impact share the exact server target.
-      const fall = Math.max(0,(progress-0.66)/0.34);
-      if (fall>0) {
-        ctx.translate(0,-radius*2.5*(1-fall*fall));
-        ctx.rotate(-0.45*(1-fall));
-        ctx.fillStyle = '#514854';
-        ctx.strokeStyle = '#e3c6ab';
-        ctx.beginPath();
-        ctx.scale(radius,radius);
-        ctx.lineWidth = 2/radius;
-        ctx.moveTo(-.6,.14); ctx.lineTo(-.46,-.35); ctx.lineTo(.08,-.62);
-        ctx.lineTo(.5,-.28); ctx.lineTo(.62,.19); ctx.lineTo(.24,.57);
-        ctx.lineTo(-.36,.5); ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-        ctx.fillStyle = '#938077';
-        ctx.beginPath();
-        ctx.moveTo(-.5,.04); ctx.lineTo(-.39,-.29); ctx.lineTo(.07,-.52);
-        ctx.lineTo(.27,-.25); ctx.fill();
-      }
+      if (!rockTails.has(h.id)) drawRock(h,tick,ox,oy,scale);
     } else {
       const dx=h.endX-h.x, dy=h.endY-h.y;
       const len=Math.hypot(dx,dy);
       const along = focus && ((focus.x-h.x)*dx+(focus.y-h.y)*dy)/len;
       danger = focus && along>=0 && along<=len &&
         Math.abs((focus.x-h.x)*dy-(focus.y-h.y)*dx)<=len*h.radius;
+      const length=len*scale;
+      const flight=Math.max(0,Math.min(1,(tick-h.due)/h.travel));
+      ctx.save();
+      ctx.translate(ox+h.x*scale,oy+h.y*scale);
       ctx.rotate(Math.atan2(dy,dx));
-      const length = len*scale;
-      ctx.fillStyle = '#ffcf451f';
-      ctx.fillRect(0,-h.radius*scale,length,2*h.radius*scale);
-      ctx.strokeStyle = '#ffce4e';
-      ctx.lineWidth = 2;
-      ctx.setLineDash([8,6]);
-      ctx.beginPath(); ctx.moveTo(0,0); ctx.lineTo(length,0); ctx.stroke();
-      ctx.setLineDash([]);
-      for (const tip of [length*.26,length*.74,length]) {
+      // Stretch only the warning along clipped paths. Anchor the arrowhead at server travel.
+      if (length>0 && flight<1) {
+        ctx.save();
+        // The brush ends at the advancing tip, leaving the shaft and fletching visible.
+        const tip=flight*length;
+        const height=h.radius*scale*40/17;
         ctx.beginPath();
-        ctx.moveTo(tip-9,-5); ctx.lineTo(tip,0); ctx.lineTo(tip-9,5); ctx.stroke();
+        ctx.rect(tip,-height/2,length-tip,height);
+        ctx.clip();
+        ctx.scale(1,height*288/(length*40));
+        skillFrame(skills.arrowPath,Math.min(19,Math.floor(progress*20)),0,0,length,0,.5,0,1-flight);
+        ctx.restore();
+        if (tick>=h.due) skillFrame(skills.arrow,0,tip,0,Math.max(144,168*scale),1,.5,0,1);
       }
-      // Show the selected weapon at the tail before launch.
-      ctx.translate(Math.max(0,Math.min(1,(tick-h.due)/h.travel))*length,0);
-      const size = Math.max(.7,scale);
-      ctx.scale(size,size);
-      ctx.fillStyle = '#432519';
-      ctx.fillRect(-18,-3,16,6);
-      ctx.fillStyle = '#ffd16c';
-      ctx.fillRect(-9,-7,4,14);
-      ctx.fillStyle = h.kind==='club' ? '#dd9350' : '#edfaff';
-      ctx.beginPath();
-      if (h.kind==='club') ctx.roundRect(-5,-6,23,12,5);
-      else {
-        ctx.moveTo(-5,-3); ctx.lineTo(11,-3); ctx.lineTo(20,0);
-        ctx.lineTo(11,3); ctx.lineTo(-5,3);
-      }
-      ctx.fill();
+      ctx.restore();
     }
-    ctx.restore();
-    if (danger && tick<h.due && (!warning || warning.due>h.due)) warning=h;
+    if ((wall || danger) && tick<h.due && (warnings.get(h.kind)?.due ?? Infinity)>h.due) warnings.set(h.kind,h);
   }
-  return warning;
+  return [...warnings.values()];
 }
 
 // Keep every living fighter in view. Fit the same camera to the floor,
@@ -1981,7 +2018,7 @@ function draw() {
   const focusId = frame.watching || frame.replayTarget || me;
   const animatingBars=healthBars.advance(now);
   if (!wall) drawHealth(focusId,now);
-  const world = new Map(frame.players.map(p => [p.id, position(p)]));
+  const world = new Map(frame.players.map(p => [p.id, position(p,now)]));
   const focus = wall ? null : world.get(focusId);
   if (!wall && !focus) {
     ctx.clearRect(0,0,w,h);
@@ -2128,7 +2165,7 @@ function draw() {
     ctx.restore();
   }
   const self = focus && frame.players.find(p => p.id === focusId);
-  const warning = drawHazards(ox,oy,scale,self);
+  const threats = drawHazards(ox,oy,scale,self);
   const reach = self?.reach||augments.get(self?.augment)?.reach;
   if (self?.hp && reach && self.aim < 0) {
     ctx.beginPath();
@@ -2200,7 +2237,9 @@ function draw() {
     if (veil!=null) skillFrame(skills.veilBack,veil,x,y,4.4*r,.5,.5,0,.95);
     ctx.save();
     const motion = attacks.get(p.id);
-    const pose = impact || (motion && attackPose(motion,now));
+    const run = !impact && !motion && !attackPoses.has(p.id) && p.hp && runningPose(p.id,now);
+    if (run) posing = true;
+    const pose = impact || (motion && attackPose(motion,now)) || run;
     if (pose || flip) {
       const foot = y + r*.875;
       ctx.translate(x + (pose?.x ?? 0),foot + (pose?.y ?? 0));
@@ -2353,7 +2392,6 @@ function draw() {
     }
   }
   ctx.restore();
-  const threat = wall ? frame.hazards.find(h=>frame.tick<h.due) : warning;
   const swing = frame.swings.find(s=>s.tick>frame.tick && (wall || s.from===focusId));
   const y = wall ? top+21 : 25;
   if (swing) {
@@ -2367,13 +2405,13 @@ function draw() {
       chargeIcon({start,due:start+200/rules.tickMs},w/2-46,y,self.augment,now);
     }
   }
-  if (threat) chargeIcon(threat,w/2,y,self?.augment,now);
+  threats.forEach((threat,i)=>chargeIcon(threat,w/2+i*46,y,self?.augment,now));
   if (self?.stunUntil>frame.tick) {
     const due = self.stunUntil;
-    chargeIcon({kind:'stun',start:due-1000/rules.tickMs,due},w/2+46,y,null,now);
-  } else if (!warning) feedback.status(frame,self,now,w,positions,markers,r);
+    chargeIcon({kind:'stun',start:due-1000/rules.tickMs,due},w/2+46*Math.max(1,threats.length),y,null,now);
+  } else if (!threats.length) feedback.status(frame,self,now,w,positions,markers,r);
   const moving = frame.players.some(p => world.get(p.id).x !== p.x || world.get(p.id).y !== p.y);
-  const effects = (fanTails.size || inkSlashes.size || plumBlinks.size || frame.hazards.length || frame.cues?.length || frame.walls?.length) &&
+  const effects = (rockTails.size || fanTails.size || inkSlashes.size || plumBlinks.size || frame.hazards.length || frame.cues?.length || frame.walls?.length) &&
     now-tickArrived < (frame.phase==='finished' ? 2000 : 150);
   if ((animatingBars || spotlight || studio?.tracking || layoutMoving || moving || posing || feedback.active || dust.length || swingWarning || effects || plumActive || forceCombos.size || slashes.length || impacts.size || shake || lighting.lights.length) && !animation) {
     animation = requestAnimationFrame(() => {
@@ -2531,7 +2569,7 @@ function showLobby(state) {
       plannedMode = null;
     }
     $('strategyPanel').hidden = $('plan').getAttribute('aria-expanded') !== 'true';
-        enable(canSave, false);
+    enable(canSave, false);
     if (canSave) {
       setMode(state.loadout);
       if (plannedMode) applyPlan(state.loadout);
@@ -2629,7 +2667,7 @@ function showRecord(state) {
     '킬  '+first('kills')+'　·　딜  '+first('damage'));
   $('stats').hidden = !record;
   if (record) {
-    label('personal', '나의 전투 기록 · ' + state.kills + '킬');
+    label('personal', state.result?.winner && state.result.winner === me ? '나의 우승 기록' : '나의 전투 기록 · ' + state.kills + '킬');
     label('rank', (record.tied ? '공동 ' : '') + record.rank + '위');
     label('duration', record.seconds + '초');
     label('dealt', record.dealt);
@@ -2728,7 +2766,7 @@ function updateStudio(state, previous) {
       studio=null;
       $('elimination').hidden=true;
       $('details').open=false;
-      label('sectTotals','');
+      $('sectTotals').hidden = true;
       label('onAir','');
     }
     return;
@@ -2739,7 +2777,8 @@ function updateStudio(state, previous) {
   if (state.spectating) state.broadcast={...state.broadcast,...standings,...stories};
   studio.update(state,previous,rules);
   const counts=state.broadcast.counts;
-  if (counts) label('sectTotals','화산 '+counts.hwasan+'   소림 '+counts.shaolin+'   당가 '+counts.tang);
+  $('sectTotals').hidden = !counts;
+  if (counts) for (const sect of ['hwasan','shaolin','tang']) label(sect+'Count',String(counts[sect] ?? 0));
   if ((state.result && !previous?.result) || (state.alive===2 && previous?.alive!==2)) $('details').open=false;
   if (state.result) $('elimination').hidden=true;
   else if (previous?.manual && !state.manual && !state.targets.includes(previous.watching)) {
@@ -2764,8 +2803,8 @@ function update(state) {
   if (!previous || previous.phase!=='battle' || state.phase!=='battle' || previous.tick>state.tick)
     wallOffsets.clear();
   // A new spectator target is a camera cut, not a movement.
-  glide = new Map(previous && previous.phase !== 'zone' && previous.watching === state.watching ? previous.players.map(p => [p.id, {...position(p), walkFrame:p.walkFrame}]) : []);
   arrived = performance.now();
+  beginTravel(state,previous,arrived);
   updateDust(state, previous);
   // A finished round can keep broadcasting the same tick. Never restart its tail.
   if (previous?.tick !== state.tick) tickArrived = arrived;
@@ -2786,8 +2825,14 @@ function update(state) {
       previous.watching !== state.watching) {
     inkSlashes.clear();
     fanTails.clear();
+    rockTails.clear();
   }
   if (state.phase === 'battle') {
+    // Continue only the debris locally once the server retires a landed rock.
+    for (const [id,h] of rockTails)
+      if (state.tick-h.due>=22) rockTails.delete(id);
+    for (const h of state.hazards || [])
+      if (h.kind==='rock' && state.tick>=h.due) rockTails.set(h.id,h);
     // Keep the last pull position for the burst after the server releases the caster.
     for (const [id,c] of fanTails)
       if (state.tick-c.start >= 40) fanTails.delete(id);
@@ -2808,7 +2853,7 @@ function update(state) {
     document.querySelector('.records').before($('strategyPanel'));
     $('plan').setAttribute('aria-expanded','false');
   }
-  if (!wall && (lobby || state.phase==='zone')) {
+  if (!wall && lobby) {
     document.querySelector('.phone').classList.remove('waiting-watch');
     $('watchOnly').hidden = true;
   }
@@ -2824,6 +2869,7 @@ function update(state) {
   } else {
     me = state.selfId;
     updateStudio(state,previous);
+    document.querySelector('.phone').classList.toggle('result-visible', !!state.result);
     document.querySelector('.arena').hidden = lobby || zoning;
     document.querySelector('.vitals').hidden = lobby || zoning;
   }
@@ -2836,6 +2882,25 @@ function update(state) {
   }
   if (wall && previous?.phase === 'finished' && state.phase !== 'finished') sound?.reset();
   sound?.update(state);
+  if (!wall && !lobby && !me && !state.watching && !state.result && state.phase!=='battle') {
+    const seconds = Math.floor((state.tick || 0) * rules.tickMs / 1000);
+    document.querySelector('.phone').classList.add('waiting-watch');
+    $('watchOnly').hidden = true;
+    zonePanel.hidden = true;
+    $('lobby').hidden = false;
+    $('lobby').classList.add('spectating');
+    $('lobby').classList.remove('counting');
+    $('profile').hidden = $('appearance').hidden = true;
+    $('plan').hidden = $('planHint').hidden = $('openCredits').hidden = true;
+    document.querySelector('.arena').hidden = document.querySelector('.vitals').hidden = true;
+    document.querySelector('.records').hidden = document.querySelector('.controls').hidden = true;
+    label('stage','관전 대기실');
+    label('joined','생존 ' + (state.alive ?? state.count) + '명');
+    label('editing','진행시간 ' + Math.floor(seconds/60) + ':' + String(seconds%60).padStart(2,'0'));
+    label('countdown','관전 대기');
+    label('lobbyHint','전투가 시작되면 자동으로 관전합니다.');
+    return;
+  }
   if (zoning) {
     if (wall) label('count','참가 '+state.count+'명');
     else {
@@ -2860,19 +2925,8 @@ function update(state) {
   const schoolCount = wall ? state.players.filter(p => p.hp && p.augment).length : 0;
   const selecting = state.phase === 'selection';
   if (!wall) {
-    const waiting = !me && !state.watching && !state.result && state.phase!=='battle';
-    $('watchOnly').hidden = !!me || waiting || !!state.result;
-    document.querySelector('.phone').classList.toggle('waiting-watch', waiting);
-    if (waiting) {
-      const seconds = Math.floor((state.tick || 0) * rules.tickMs / 1000);
-      label('joined', '생존 ' + state.alive + '명');
-      label('editing','진행시간 ' + Math.floor(seconds/60) + ':' + String(seconds%60).padStart(2,'0'));
-      label('countdown','관전 대기');
-      label('lobbyHint', '전투가 시작되면 자동으로 관전합니다.');
-      $('lobby').hidden = $('profile').hidden = $('appearance').hidden = false;
-      $('plan').hidden = $('planHint').hidden = $('openCredits').hidden = true;
-      document.querySelector('.arena').hidden = document.querySelector('.vitals').hidden = true;
-    }
+    document.querySelector('.phone').classList.remove('waiting-watch');
+    $('watchOnly').hidden = !!me || !!state.result;
   }
   label('tick', selecting ? (wall ? '선택 완료 '+state.picked+'/'+state.selecting+'명' :
     me ? '카드 '+state.round+'/'+rules.selectionRounds : '카드 선택') + ' · ' + state.remaining + '초' : '진행 ' + Math.floor(state.tick * rules.tickMs / 1000) + '초' +
@@ -2886,7 +2940,14 @@ function update(state) {
   if (!wall) {
     const sect = focus?.augment || '';
     if (document.body.dataset.sect !== sect) document.body.dataset.sect = sect;
-    const observing = !me || !!state.record;
+    const observing = !me || !!state.record || !!state.result;
+    if (state.result) {
+      // Only a hosted room's canReturn frame provides a valid next destination.
+      $('returnLobby').hidden = false;
+      $('returnLobby').disabled = true;
+      $('returnLobby').title = '진행자가 다음 경기를 열면 참가할 수 있습니다.';
+      $('endWatch').hidden = !!me || !!state.record;
+    }
     if ($('name').dataset.sect !== sect) $('name').dataset.sect = sect;
     label('name', focus ? (state.watching ? '관전 중 · ' : '') + focus.nickname :
       state.result ? '경기 종료' : '관전 모드');
@@ -2910,7 +2971,7 @@ function update(state) {
     track.classList.toggle('critical',!!focus?.hp && focus.hp*5<=rules.maxHp);
     $('health').style.width = (100 * (focus?.hp || 0) / rules.maxHp) + '%';
     document.querySelector('.controls').hidden = observing;
-    document.querySelector('.records').hidden = !observing || document.querySelector('.phone').classList.contains('waiting-watch');
+    document.querySelector('.records').hidden = !observing;
     if (observing) {
       if (active || canAugment) enable(false);
       showRecord(state);
@@ -2958,10 +3019,11 @@ function showRecap({result,record,selfId,kills,lobbyId,broadcast,nicknames:roste
   me = selfId;
   showOutcome(result);
   showRecord({result,record,kills});
-  if (selfId && result.winner === selfId) label('personal','나의 우승 기록');
   $('endWatch').hidden = !!record || !!selfId;
   $('returnLobby').hidden = false;
   $('details').open = false;
+  $('returnLobby').disabled = false;
+  $('returnLobby').title = '';
   $('returnLobby').onclick = () => location.replace('/room/'+lobbyId);
   if (location.pathname !== '/result') {
     try { history.replaceState({result,record,selfId,kills,lobbyId,broadcast,nicknames:roster},'', '/result'); }
@@ -2979,14 +3041,14 @@ function connect() {
   const endpoint = new URL(wall ? screenPath : location.pathname + '/play', location.href);
   if (wall) endpoint.search = '?reactions=1';
   endpoint.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
-  const socket = ws = new WebSocket(endpoint, wall ? [] : globalThis.battleFrame?.protocol ?? []);
+  const socket = ws = new WebSocket(endpoint, wall ? [] : globalThis.battleFrame?.protocols ?? globalThis.battleFrame?.protocol ?? []);
   socket.binaryType = 'arraybuffer';
   lastUpdate = Date.now();
   socket.onmessage = event => {
     if (socket !== ws) return;
     lastUpdate = Date.now();
     if (typeof event.data !== 'string') {
-      const state = decodeFrame(event.data, rules, info, nicknames);
+      const state = decodeFrame(event.data, rules, info, nicknames, socket.protocol === globalThis.battleFrame.protocol);
       if (state.canReturn && state.result) {
         if (state.broadcast) update(state);
         else sound?.update(state);
@@ -3058,7 +3120,9 @@ function connect() {
     else if (msg.type === 'ultimateAck') {
       if (msg.status !== 'applied') {
         sound?.play('error');
-        label('current','시전 불가 · 대상과 거리 확인');
+        const id=frame?.cards?.[5];
+        label('current',id==='HU1'?'일섬 불가 · 전방 벽과 대상 확인':
+          id==='SU1'?'백팔나한권 · 공격 중 사용':'시전 불가 · 대상과 거리 확인');
       } else if (frame?.cards?.[5] === 'SU3') {
         // Phone frames omit the caster of a wall. Confirm only our own request.
         sound?.play('stone');
@@ -3171,7 +3235,7 @@ window.addEventListener('pagehide', () => {
   ws?.close();
 });
 window.addEventListener('pageshow', event => {
-  if (event.persisted && (wall || ($('exitReason').hidden && $('returnLobby').hidden))) {
+  if (event.persisted && (wall || ($('exitReason').hidden && ($('returnLobby').hidden || $('returnLobby').disabled)))) {
     stopped = false;
     enable(false);
     pending.clear();

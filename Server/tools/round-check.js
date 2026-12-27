@@ -151,6 +151,9 @@ try {
   else assert.equal(quote,'');
   for (const phone of [...phones, late, empty]) {
     await see(phone,'#winner',winner);
+    await phone.waitForFunction(()=>document.querySelector('.arena').clientHeight >= 200);
+    assert.ok(await phone.locator('#verdict').isVisible());
+    assert.ok(await phone.locator('#returnLobby').isVisible());
     assert.equal(await phone.textContent('#quote'),quote);
     assert.ok(await phone.locator('#target').isHidden());
   }

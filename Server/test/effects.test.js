@@ -58,6 +58,26 @@ test('only a connected opening S05 punch schedules a second pose',()=>{
   }
 });
 
+test('S05 delays the opening push until the second hit but keeps the S03 pull immediate',()=>{
+  for(const [card,offset,first,second] of [['S01',96,96,132],['S03',120,84,84]]){
+    const [m,p,q]=setup('shaolin','shaolin');
+    const origin=p.x;
+    p.cards[0]=card;p.cards[1]='S05';
+    p.root=q.root=100;
+    q.x=origin+offset;
+    Object.assign(p,{first:true,punch:{x:1,y:0,due:m.tick+1}});
+    m.step();
+    assert.equal(q.hp,q.maxHp-27);
+    assert.equal(q.x,origin+first);
+    advance(m,2);
+    assert.equal(q.x,origin+first);
+    assert.equal(q.hp,q.maxHp-27);
+    m.step();
+    assert.equal(q.hp,q.maxHp-39);
+    assert.equal(q.x,origin+second);
+  }
+});
+
 test('S03 marks a single punch only after actual displacement, including later punches',()=>{
   for(const [first,range,anchor,expected] of [
     [true,151,0,150],[false,108,0,110],[false,90,0,90],[true,80,0,0],
@@ -74,6 +94,7 @@ test('S03 marks a single punch only after actual displacement, including later p
     if(hits.length)assert.equal(hits[0][2],fx.punchDamage);
     fx.finish(m.players);
     assert.equal(p.swing.pull??0,expected);
+    assert.equal(q.knockback,Number(q.x!==p.x+range));
     assert.equal(q.x,p.x+range+(expected?-36:range===80?36:0));
   }
   const [m,p,q,r,s]=setup('shaolin','shaolin','shaolin','shaolin');
@@ -194,7 +215,7 @@ test('H09 marks only the consuming blade, even with H02 and H04',()=>{
     q.x-=500;
     fx.slash(p,m.players,hits,q);
     assert.equal(m.snapshot().players[0].force,undefined);
-    assert.deepEqual(hits.map(h=>h[2]),[13,...Array(n).fill(4)]);
+    assert.deepEqual(hits.map(h=>h[2]),[13+4*n]);
     for(let i=0;i<4;i++){m.tick++;fx.prepare(m,m.players,hits);}
     assert.deepEqual(p.blades.map(b=>[b.tick,b.force]),[[20,n],[22,undefined],[24,undefined]]);
     assert.ok(p.blades[0].strong);
@@ -413,6 +434,39 @@ test('H03 deals 5 contact damage while the sword is on cooldown',()=>{
   assert.equal(m.snapshot().players[0].cut,undefined);
 });
 
+test('H13 returns to a moving pursuer after the regular stance cooldown',()=>{
+  const [m,p,q]=setup('hwasan','shaolin');
+  p.cards[4]='H13';
+  assert.equal(m.choose(p,{type:'choose',mode:'evade',seq:1}),'applied');
+  advance(m,20);
+  assert.ok(p.x!==400&&q.x!==436);
+  assert.equal(m.choose(p,{type:'choose',mode:'attack',seq:2}),'applied');
+  m.step();
+  assert.ok(p.recentFeedback.some(e=>e.kind==='H13'&&e.target===q.id));
+  assert.equal(q.maxHp-q.hp,6);
+});
+
+test('H13 permits a return after the stance cooldown through age 31 but expires at 32 ticks',()=>{
+  for(const age of [20,31,32]){
+    const [m,p,q]=setup('hwasan','shaolin');
+    p.cards[4]='H13';
+    p.root=q.root=100; // Keep the original target in range while the real stance timer runs.
+    assert.equal(m.choose(p,{type:'choose',mode:'evade',seq:1}),'applied');
+    m.step();
+    const start=m.tick;
+    assert.equal(p.backUntil,start+32);
+    advance(m,18);
+    const attack={type:'choose',mode:'attack',seq:2};
+    assert.equal(m.choose(p,attack),'cooldown');
+    advance(m,age-19);
+    assert.equal(m.choose(p,attack),'applied');
+    m.step();
+    assert.equal(m.tick,start+age);
+    assert.equal(q.maxHp-q.hp,age<32?6:0);
+    assert.deepEqual(p.recentFeedback.map(e=>e.kind),age<32?['H13']:[]);
+  }
+});
+
 test('H13 cuts only on return, H01 faces through the target even if a normal slash follows',()=>{
   const [m,p,q]=setup('hwasan','shaolin');
   p.cards[4]='H13';
@@ -433,7 +487,7 @@ test('H13 cuts only on return, H01 faces through the target even if a normal sla
 });
 
 test('ultimates animate at HU1 breakthrough, each valid HU2 cut and HU3 landing',()=>{
-  for(const [id,delay,ticks] of [['HU1',8,8],['HU2',4,4],['HU3',12,8]]){
+  for(const [id,delay,ticks] of [['HU1',8,8],['HU2',0,4],['HU3',12,8]]){
     const [m,p,q]=setup('hwasan','shaolin');
     p.cards[5]=id;
     p.root=q.root=100;
@@ -452,7 +506,7 @@ test('ultimates animate at HU1 breakthrough, each valid HU2 cut and HU3 landing'
   }
 });
 
-test('02 three attacks, three repeats and three charges stop at nine',()=>{
+test('H02 consumes H09 and H10 on the first of exactly three blades',()=>{
   const [m,p,q]=setup('hwasan','shaolin');
   Object.assign(p,{stored:3,charged:60,echo:60,first:true});
   const hits=[];
@@ -461,8 +515,21 @@ test('02 three attacks, three repeats and three charges stop at nine',()=>{
     m.tick++;fx.prepare(m,m.players,hits);
     assert.deepEqual(m.snapshot().players[0].cut,{tick:m.tick-(m.tick%2),ticks:2,right:true});
   }
-  assert.equal(hits.length,9);assert.equal(p.speedStacks,3);
+  assert.deepEqual(hits.map(h=>h[2]),[21,6,6]);
+  assert.equal(p.speedStacks,3);
   assert.deepEqual(m.snapshot().swings.map(s=>[s.tick,!!s.strong]),[[20,false],[22,false],[24,false]]);
+});
+
+test('H02 keeps two kill bonuses on follow-ups while H09 and H10 stay on the first blade',()=>{
+  for(const [kills,follow,total] of [[0,6,33],[1,7,36],[2,8,39],[3,8,40],[5,8,42],[149,8,186]]){
+    const [m,p,q]=setup('hwasan','shaolin');
+    p.cards[1]='H05'; // No strong blade.
+    Object.assign(p,{kills,ready:0,first:true,stored:3,charged:60,echo:60});
+    advance(m,5);
+    assert.deepEqual(m.hits.map(h=>[h.tick,h.damage]),[[21,21+kills],[23,follow],[25,follow]]);
+    assert.equal(q.maxHp-q.hp,total);
+    assert.equal(p.dealt,total);
+  }
 });
 
 test('only H04 marks a blade strong, even when charge damage is also present',()=>{
@@ -472,7 +539,7 @@ test('only H04 marks a blade strong, even when charge damage is also present',()
     Object.assign(p,{count:4,stored:1,charged:60});
     const hits=[];
     fx.slash(p,m.players,hits,q);
-    assert.deepEqual(hits.map(h=>h[2]),[withH04?13:6,4]);
+    assert.deepEqual(hits.map(h=>h[2]),[withH04?17:10]);
     assert.deepEqual(m.snapshot().swings.map(s=>!!s.strong),[withH04]);
   }
 });
@@ -559,7 +626,7 @@ test('SU3 protects only its owner inside the active wall, including on the cast 
   assert.deepEqual([p.hp,q.hp],[250,280]);
   const wall=m.walls[0];
   assert.equal(wall.until,m.tick+60);
-  assert.equal(fx.damage([null,p,10,'club'],m.players),10);
+  assert.equal(fx.damage([null,p,13,'arrow'],m.players),13);
   p.x=wall.x+72;
   assert.equal(fx.damage([q,p,20],m.players),20);
   p.x=wall.x;
@@ -574,6 +641,20 @@ test('SU3 protects only its owner inside the active wall, including on the cast 
   assert.equal(p.hp,230);
 });
 
+test('ordinary counter marks each wall impact once without palm damage',()=>{
+  const [m,p,q,r]=setup('shaolin','tang','hwasan');
+  p.cards=p.cards.filter(id=>id!=='S11');
+  p.now=5;
+  p.rebound={start:0};
+  m.walls.push({x:p.x,y:p.y,until:100,owner:p.id});
+  r.x=q.x;
+  const hits=[],cues=[];
+  fx.releaseCounter(p,m.players,hits,cues);
+  assert.deepEqual(hits.map(h=>h[2]),[12,12]);
+  assert.deepEqual(cues.map(c=>[c.kind,c.target,c.until-c.start]),
+    [q,r].map(v=>['wallImpact',v.id,9]));
+});
+
 test('S08 deals one hit plus a separate S11 collision at the wall',()=>{
   const [m,p,q]=setup('shaolin','tang');
   m.walls.push({x:p.x,y:p.y,until:100,owner:p.id});
@@ -582,6 +663,7 @@ test('S08 deals one hit plus a separate S11 collision at the wall',()=>{
   assert.equal(q.hp,300);
   m.step();
   assert.deepEqual(m.tickHits.map(h=>h.damage),[12,24]);
+  assert.deepEqual(m.cues.filter(c=>c.kind==='S11'||c.kind==='wallImpact').map(c=>c.kind),['S11']);
   assert.equal(q.hp,264);
   m.step();
   assert.equal(q.hp,264);
@@ -667,6 +749,21 @@ test('elimination during windup leaves the full visual at the last point without
   }
 });
 
+test('impulse history ignores a blocked shove and continuous suction but records a partial displacement',()=>{
+  const [m,p,q]=setup('tang','shaolin');
+  Object.assign(p,{x:600,y:450,root:50,pull:44});
+  Object.assign(q,{x:700,y:450,root:50});
+  advance(m,2);
+  assert.ok(q.x<700);
+  assert.equal(q.knockback,0);
+  q.walls=[{x:q.x+80,y:450}];
+  assert.equal(fx.shove(q,q.x+36,q.y),true);
+  assert.equal(q.knockback,0);
+  q.walls=[];
+  assert.equal(fx.shove(q,2000,q.y),true);
+  assert.equal(q.knockback,1);
+});
+
 test('S13 leaves a seal, then pushes once six ticks later using current targets',()=>{
   const [m,p,inside,leaving,entering,immune]=setup('shaolin','tang','tang','tang','tang');
   p.cards[4]='S13';
@@ -683,7 +780,14 @@ test('S13 leaves a seal, then pushes once six ticks later using current targets'
   m.step();
   assert.deepEqual([inside.x,leaving.x,immune.x],[478.8,465,420]);
   assert.ok(Math.abs(entering.x-306.4)<1e-6);
-  advance(m,17);
+  const masks=()=>m.snapshot().players.map(p=>p.knockback??0);
+  assert.deepEqual(masks(),[0,1,0,1,0]);
+  assert.equal(inside.hp,300);
+  m.step();
+  assert.deepEqual(masks(),[0,2,0,2,0]);
+  m.step();
+  assert.deepEqual(masks(),[0,0,0,0,0]);
+  advance(m,15);
   assert.equal(inside.x,478.8);
   assert.deepEqual(m.snapshot().cues,[]);
 });
@@ -704,15 +808,47 @@ test('08 iron guard counts original damage once, environment cannot charge count
   const [m,p,q]=setup('shaolin','hwasan');p.mode='guard';p.iron=40;
   const row=[q,p,30];const n=fx.damage(row,m.players);fx.record(p,q,n,row[6]);
   assert.equal(n,3);assert.equal(p.counter,30);
-  for(const [kind,base,loss] of [['rock',20,20],['sword',15,4],['club',10,1]]){
+  for(const [kind,base,loss] of [['rock',20,20],['arrow',13,2]]){
     p.shield=5;
     assert.equal(fx.damage([null,p,base,kind],m.players),loss);
     assert.equal(p.counter,30);
   }
 });
+test('S10 carries small losses and restores the larger half now, the rest one second later',()=>{
+  const [m,p,q]=setup('shaolin','hwasan');
+  p.cards[3]='S10';
+  p.mode='guard';
+  q.extra.push([q,p,5]);
+  m.step();
+  assert.equal(p.hp,p.maxHp-3);
+  q.extra.push([q,p,15]);
+  m.step();
+  assert.equal(p.hp,p.maxHp-10);
+  assert.deepEqual(p.recentFeedback.map(e=>[e.kind,e.value]),[['S10',2]]);
+  advance(m,19);
+  assert.equal(p.hp,p.maxHp-10);
+  m.step();
+  assert.equal(p.hp,p.maxHp-9);
+  assert.deepEqual(p.recentFeedback.map(e=>[e.kind,e.value]),[['S10',1]]);
+  advance(m,40);
+  assert.equal(p.hp,p.maxHp-9);
+});
+
+test('S10 never saves a fighter eliminated by simultaneous damage',()=>{
+  const [m,p,q]=setup('shaolin','hwasan');
+  p.cards[3]='S10';
+  p.mode='guard';p.hp=12;
+  q.extra.push([q,p,10],[q,p,10]);
+  m.step();
+  assert.equal(p.hp,0);
+  assert.equal(m.result.winner,q.id);
+  assert.ok(!p.recentFeedback.some(e=>e.kind==='S10'));
+});
+
 test('normal poison detonates only on the fifth stack for 36 damage',()=>{
   const [m,p,q]=setup('tang','shaolin');
   p.cards[0]='T02';
+  p.cards[1]=null; // Isolate base poison from the three detonation modifiers.
   q.x=412;
   const hits=[];
   for(let i=1;i<=4;i++){
@@ -740,7 +876,7 @@ test('09 poison belongs to its attacker and expires separately',()=>{
   }
   p.now++;fx.spray(p,m.players,hits);
   assert.equal(hits.length,1);assert.equal(q.poison.get(v).count,1);
-  assert.equal(hits[0][2],26);assert.equal(p.poison.get(v).count,1);
+  assert.equal(hits[0][2],40);assert.equal(p.poison.get(v).count,2);
 });
 test('T07 sprays immediately and returns to the guard interval after 12 ticks',()=>{
   const [m,p]=setup('tang','shaolin');
@@ -769,7 +905,9 @@ test('10 five poison explosions cap healing at nine and transfer once',()=>{
   const [m,p,...rest]=setup('tang',...Array(5).fill('shaolin'));
   for(const q of rest){q.x=415;p.poison.set(q,{count:4,until:99});}
   const hits=[];fx.spray(p,m.players,hits);
-  assert.equal(hits.length,5);assert.equal(p.recover,9);
+  assert.deepEqual(hits.map(h=>h[2]),[54,41,41,41,41]);
+  assert.equal(p.feedback.filter(e=>e.kind==='T06').length,2);
+  assert.equal(p.recover,9);
 });
 test('11 execution threshold and simulated zone bypass',()=>{
   const [m,p,a,b]=setup('tang','shaolin','hwasan');
@@ -785,7 +923,6 @@ test('SU1 always ends with one visual at tick 60, even without a target, in guar
   for(const mode of ['no-target','guard','last-punch','multi-hit','eliminated']){
     const [m,p,a,b]=setup('shaolin','hwasan','shaolin');
     p.cards[5]='SU1';
-    p.mode='guard';
     if(mode==='no-target')a.hidden=b.hidden=1000;
     assert.equal(fx.ultimate(p,m.tick,m.players),'applied');
     const hits=[];
@@ -793,6 +930,7 @@ test('SU1 always ends with one visual at tick 60, even without a target, in guar
     step();
     const start=m.tick;
     assert.equal(p.fury,start+60);
+    if(mode==='guard')assert.equal(m.choose(p,{type:'choose',mode:'guard',seq:1}),'applied');
     if(mode==='eliminated')p.hp=0;
     for(let i=0;i<59;i++)step();
     if(mode==='last-punch'){

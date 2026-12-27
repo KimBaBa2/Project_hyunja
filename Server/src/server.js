@@ -15,7 +15,7 @@ import { portalUrl } from './portal.js';
 import '../public/frame.js';
 import {Broadcast} from './broadcast.js';
 
-const skillSheets = ['PoisonWind','PoisonWindStrong','PoisonStack','PoisonStackStrong','SoulScent','SoulScentStrong','QuickFist','MountainBreakFistMark','HundredStepFist','Fist','Gold','Mint','Wall','Rain','Fan','InkSlash','PlumSeal','PlumBlink','PlumAfterimage','DiamondBody','Rebound','GuardingQi','DiamondStep','ThousandWeight','WallBreakPalm','LionRoar'].map(name=>'/Skill'+name+'.webp');
+const skillSheets = ['PoisonWind','PoisonWindStrong','PoisonStack','PoisonStackStrong','SoulScent','SoulScentStrong','QuickFist','MountainBreakFistMark','HundredStepFist','Fist','Gold','Mint','Wall','Rain','Fan','InkSlash','PlumSeal','PlumBlink','PlumAfterimage','DiamondBody','Rebound','GuardingQi','DiamondStep','ThousandWeight','WallBreakPalm','WallImpact','FallingRock','ArrowPath','ArrowShot','LionRoar'].map(name=>'/Skill'+name+'.webp');
 const soundBanks = Object.values(JSON.parse(readFileSync(new URL('../public/sfx.json', import.meta.url), 'utf8')));
 const previews = cards.map(c=>'previews/'+c.id+'.webp')
   .filter(file=>existsSync(new URL('../public/'+file,import.meta.url)));
@@ -138,7 +138,12 @@ async function createArena({display, origin, openTunnel, portal, adminCode, stan
     return portal?.update(origin + path, {...state,multi,full:seats().used >= phoneLimit}, !!adminCode);
   }
   let screens = 0;
-  const sockets = new WebSocketServer({noServer: true, maxPayload: 512, perMessageDeflate: false});
+  const sockets = new WebSocketServer({noServer: true, maxPayload: 512, perMessageDeflate: false,
+    handleProtocols(offered) {
+      const {protocol} = globalThis.battleFrame;
+      return offered.has(protocol) ? protocol : offered.values().next().value;
+    }
+  });
   let qr, timer, heartbeat, disposed = false;
   const roomUrl = roomNumber && (portal ? portalUrl : origin) + '/room/' + lobbyId;
   // Only the authenticated host receives this room-scoped display link.
@@ -495,7 +500,7 @@ async function createArena({display, origin, openTunnel, portal, adminCode, stan
           }
           if (request?.type === 'watch') {
             const subject = player || member;
-            const modern = ws.protocol === globalThis.battleFrame.protocol;
+            const modern = globalThis.battleFrame.hasStudio(ws.protocol);
             const automatic = modern && request.target===0 && Object.keys(request).length===2 &&
               room.started && !subject.hp && !match.result;
             const accepted = automatic || match.watch(subject, request);
@@ -533,7 +538,7 @@ async function createArena({display, origin, openTunnel, portal, adminCode, stan
   // Everything else is resent only when it differs.
   function sendView(ws, state, view) {
     if (ws.readyState !== WebSocket.OPEN) return;
-    const modern = ws.protocol === globalThis.battleFrame.protocol;
+    const modern = globalThis.battleFrame.hasStudio(ws.protocol);
     const member = ws.member;
     const observer = !member.player || !member.player.hp;
     const shot = modern && observer && (state.phase==='battle' || (state.result && (!member.player || member.wasWatching)))
@@ -583,7 +588,8 @@ async function createArena({display, origin, openTunnel, portal, adminCode, stan
     // A skipped broadcast leaves the owner's activations queued until the next writable frame.
     const skillCasts = player?.hp && !state.result ? player.skillCasts?.splice(0,255) : undefined;
     // Pages opened before an update keep the format that they can read.
-    const withHealth = modern || ws.protocol === 'arena-health-v1';
+    const withMotion = globalThis.battleFrame.hasMotion(ws.protocol);
+    const withHealth = modern || withMotion || ws.protocol === globalThis.battleFrame.healthProtocol;
     const withPalette = withHealth || ws.protocol === 'arena-ranking-v2';
     const withRanking = withPalette || ws.protocol === 'arena-ranking-v1';
     const withStrong = withRanking || ws.protocol === 'arena-scent-v2';
@@ -597,7 +603,7 @@ async function createArena({display, origin, openTunnel, portal, adminCode, stan
     }
     ws.send(globalThis.battleFrame.encodeFrame({tick, alive, players, hits, swings, cues, walls, images, camera,
       healthEvents:withHealth ? match.healthEvents : undefined,
-      feedback:withPoison ? feedback?.filter(e=>e.kind!=='stack') : feedback, gauge, skillCasts, ranking}, self, RULES, withPoison, withScent, withStrong, withPalette));
+      feedback:withPoison ? feedback?.filter(e=>e.kind!=='stack') : feedback, gauge, skillCasts, ranking}, self, RULES, withPoison, withScent, withStrong, withPalette, withMotion));
   }
 
   function broadcast() {

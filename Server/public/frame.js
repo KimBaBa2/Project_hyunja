@@ -11,8 +11,8 @@ const fivePoisonsBase = scentBase + 32;
 const frameModes = ['attack', 'guard', 'evade'];
 
 // Source zero is reserved for environmental hits. Only those rows use
-// the top two damage bits to distinguish rocks, swords and clubs.
-const hazardKinds = [null,'rock','sword','club'];
+// the top two damage bits to distinguish rocks and arrows.
+const hazardKinds = [null,'rock','arrow'];
 
 // A single swing can produce many hits. Recent hit count needs two bytes even
 // in a 16-player room. Each fighter may have both a previous blade and a new warning.
@@ -40,12 +40,12 @@ const frameFeedbackCodes = new Map(frameFeedbackKinds.map((kind,i) => [kind,i]))
 // Zero means the fighter has no cards and the page falls back to the sect defaults.
 const tenths = value => Math.round((value ?? 0) * 10);
 
-function encodeFrame({tick, alive, players, healthEvents, hits, swings, cues = [], walls = [], images = [], feedback = [], gauge, skillCasts = [], ranking, camera}, self, rules, withPoison = true, withScent = withPoison, withStrong = withScent, withPalette = withStrong) {
+function encodeFrame({tick, alive, players, healthEvents, hits, swings, cues = [], walls = [], images = [], feedback = [], gauge, skillCasts = [], ranking, camera}, self, rules, withPoison = true, withScent = withPoison, withStrong = withScent, withPalette = withStrong, withMotion = rules.augments.length <= 3) {
   const stealthLeft = Math.max(0, (self.stealthReady ?? 0) - tick);
   // H07, H12, H14 and S07 follow a visible fighter. Reuse that row instead of retransmitting ID and position.
   let cueSize = 0;
   for (const c of cues) cueSize += monkBody[c.kind] ? 2 :
-    c.kind==='S15'||c.kind==='S11'||c.kind==='S13' ? 5 :
+    c.kind==='S15'||c.kind==='S11'||c.kind==='wallImpact'||c.kind==='S13' ? 5 :
     c.kind==='rebound' ? (tick-c.start<reboundImpact ? 2 : 5) :
     c.kind==='H07' || c.kind==='H12' || c.kind==='H14' || c.kind==='S07' || c.kind==='S07Hit' ? 2 :
     c.kind==='H12Hit' ? 3 : c.kind==='H07Parry' ? 4 : c.cuts ? c.cuts.reduce((n,p)=>n+(p.target==null?3:4),6) : cueBytes;
@@ -94,6 +94,7 @@ function encodeFrame({tick, alive, players, healthEvents, hits, swings, cues = [
   if (imageCountBytes) view.setUint16(headerBytes,images.length);
   let at = headerBytes + imageCountBytes;
   if(cueCountBytes){view.setUint16(at,cues.length);at+=2;}
+  if (withMotion && rules.augments.length > 3) throw new RangeError('Motion frame supports three sects');
   for (const p of players) {
     // Ids count lobby visitors, so they can pass 255 even with 150 fighters.
     view.setUint16(at, p.id);
@@ -115,9 +116,13 @@ function encodeFrame({tick, alive, players, healthEvents, hits, swings, cues = [
       throw new RangeError('Invalid health event or HP');
     view.setUint16(at + 6, p.hp | events << 9 | phase << 13);
     // bits: 0-1 strategy, 2 online, 3 hair high bit, 4-6 walk frame, 7 hair low bit, 8-11 augment (0 = none), 12-13 current/previous spray or counter, 14-15 held H09 stacks
+    // Motion v1 uses 8..9 for none or one of three sects and 10..11
+    // for current/previous displacement. Legacy readers need all four sect bits.
+    const knockback = withMotion ? p.knockback ?? 0 : 0;
+    if (!Number.isInteger(knockback) || knockback<0 || knockback>3) throw new RangeError('Invalid knockback history');
     if (rules.augments.length > 15 || (p.actionMask ?? 0) >>> 2) throw new RangeError('Player action overflow');
     view.setUint16(at + 8, frameModes.indexOf(p.mode) | p.online << 2 | (p.hair & 2) << 2 | (p.hair & 1) << 7 | p.walkFrame << 4 |
-      rules.augments.findIndex(option => option.id === p.augment) + 1 << 8 | p.actionMask << 12 | p.force << 14);
+      rules.augments.findIndex(option => option.id === p.augment) + 1 << 8 | knockback << 10 | p.actionMask << 12 | p.force << 14);
     // Aim fits in 9 bits, followed by poison and up to 63 remaining stun ticks.
     const stun = p.stunUntil > tick ? p.stunUntil-tick : 0;
     let aim = (p.aim ?? -1) + 1;
@@ -199,15 +204,16 @@ function encodeFrame({tick, alive, players, healthEvents, hits, swings, cues = [
       view.setUint8(at++,base+(level&1)*64+age);
       continue;
     }
-    if(c.kind==='S11'||c.kind==='S13'||c.kind==='S15'){
+    if(c.kind==='S11'||c.kind==='wallImpact'||c.kind==='S13'||c.kind==='S15'){
       const x=Math.round(c.x), y=Math.round(c.y), age=tick-c.start;
-      const step=c.kind==='S15', palm=c.kind==='S11';
+      const step=c.kind==='S15', normal=c.kind==='wallImpact', palm=c.kind==='S11'||normal;
       const variant=step ? (c.pose | (c.right?32:0)) : palm ? c.angle+1 : 0;
-      if(!(x>=0&&x<2048&&y>=0&&y<1024)||!Number.isInteger(age)||age<0||age>=(step?14:palm?18:23)||
+      if(!(x>=0&&x<2048&&y>=0&&y<1024)||!Number.isInteger(age)||age<0||age>=(step?14:normal?9:palm?18:23)||
         (step&&(!Number.isInteger(c.pose)||c.pose<0||c.pose>17))||
         (palm&&(!Number.isInteger(variant)||variant<0||variant>2)))throw new RangeError('Invalid Shaolin point');
       view.setUint8(at++,step?15:palm?14:13);
-      view.setUint32(at,variant<<26 | age<<21 | x<<10 | y);
+      // Code 14 uses slopes 0..2 for S11 and 3..5 for ordinary counter impacts.
+      view.setUint32(at,(variant+(normal?3:0))<<26 | age<<21 | x<<10 | y);
       at+=4;
       continue;
     }
@@ -298,9 +304,15 @@ function encodeFrame({tick, alive, players, healthEvents, hits, swings, cues = [
     view.setInt16(at + 10, Math.round(c.angle * 100));
     at += cueBytes;
   }
-  // A wall fits in four bytes: 13 bits per coordinate (0..8191), 6 for remaining ticks (1..60).
+  // The first two ticks of SU3 identify the teleporting actor, even in a pile.
+  // Motion: 6 lifetime, 1 landing, 4 visible index, 11 X, 10 Y. Otherwise
+  // keep the original 13-bit coordinates. The arena is 1440 by 900.
   for (const w of walls) {
-    view.setUint32(at, (w.until - tick) << 26 | Math.round(w.x) << 13 | Math.round(w.y));
+    const x=Math.round(w.x), y=Math.round(w.y), left=w.until-tick;
+    const owner=withMotion && left>=59 && w.owner ? players.findIndex(p=>p.id===w.owner) : -1;
+    if (owner>=16 || (owner>=0 && (x<0 || x>2047 || y<0 || y>1023))) throw new RangeError('Invalid wall landing');
+    const spot=owner<0 ? x<<13 | y : 1<<25 | owner<<21 | x<<10 | y;
+    view.setUint32(at, left<<26 | spot);
     at += spotBytes;
   }
   for (const image of images) {
@@ -381,7 +393,7 @@ function encodeFrame({tick, alive, players, healthEvents, hits, swings, cues = [
 }
 
 // Rebuilds the full state from a frame and the latest info and names messages.
-function decodeFrame(data, rules, info, names) {
+function decodeFrame(data, rules, info, names, withMotion = rules.augments.length <= 3) {
   // The browser delivers an ArrayBuffer, Node a Buffer that views a larger one.
   const view = new DataView(data.buffer ?? data, data.byteOffset ?? 0, data.byteLength);
   const tick = view.getUint32(0), self = view.getUint16(5);
@@ -406,7 +418,8 @@ function decodeFrame(data, rules, info, names) {
       stunUntil:cue>>10 ? tick+(cue>>10) : 0, aim:(cue & 511)-1, spraying:Boolean(cue & 512), id, nickname:names[id], x:packedX & 8191, y:view.getUint16(at + 4),
       ...(withHealth && {healthEvents:packedHp >> 9 & 15}),
       hp:packedHp & (withHealth ? 511 : 8191), mode:frameModes[bits & 3], online:Boolean(bits & 4), hair:(bits >> 2 & 2) | (bits >> 7 & 1),
-      walkFrame:bits >> 4 & 7, augment:rules.augments[(bits >> 8 & 15) - 1]?.id ?? ''};
+      walkFrame:bits >> 4 & 7, augment:rules.augments[(bits >> 8 & (withMotion ? 3 : 15)) - 1]?.id ?? ''};
+    if (withMotion && (bits & 0xc00)) player.knockback = bits >> 10 & 3;
     let aimCode = cue & 511;
     if (aimCode >= fivePoisonsBase) {
       player.fivePoisons = true;
@@ -471,7 +484,7 @@ function decodeFrame(data, rules, info, names) {
       const bits=view.getUint32(at+1), variant=bits>>>26;
       const point={x:bits>>10&2047,y:bits&1023,start:tick-(bits>>21&31)};
       cues.push(code===15 ? {...point,kind:'S15',pose:variant&31,right:!!(variant&32)} :
-        code===14 ? {...point,kind:'S11',angle:variant-1} : {...point,kind:'S13'});
+        code===14 ? {...point,kind:variant>=3?'wallImpact':'S11',angle:variant%3-1} : {...point,kind:'S13'});
       at+=5;
       continue;
     }
@@ -547,7 +560,10 @@ function decodeFrame(data, rules, info, names) {
   }
   for (let count = view.getUint8(17); count > 0; count--, at += spotBytes) {
     const packed = view.getUint32(at);
-    walls.push({x:packed >>> 13 & 8191, y:packed & 8191, until:tick + (packed >>> 26)});
+    const until=tick + (packed >>> 26);
+    if (withMotion && (packed & 1<<25))
+      walls.push({x:packed >>> 10 & 2047, y:packed & 1023, until, owner:players[packed >>> 21 & 15].id});
+    else walls.push({x:packed >>> 13 & 8191, y:packed & 8191, until});
   }
   for (let i = 0; i < imageCount; i++, at += spotBytes) {
     const bits = view.getUint32(at);
@@ -611,4 +627,8 @@ function decodeFrame(data, rules, info, names) {
     tick, alive:view.getUint8(4), players, hits, swings, cues, walls, images};
 }
 
-globalThis.battleFrame = {encodeFrame, decodeFrame, protocol:'arena-studio-v1'};
+// Older servers echo the first offer. Camera and motion also shipped independently.
+const protocol = 'arena-studio-motion-v1', healthProtocol = 'arena-health-v1';
+const hasStudio = key => key === protocol || key === 'arena-studio-v1';
+const hasMotion = key => key === protocol || key === 'arena-motion-v1';
+globalThis.battleFrame = {encodeFrame, decodeFrame, protocol, healthProtocol, hasStudio, hasMotion, protocols:[healthProtocol,protocol]};

@@ -123,7 +123,7 @@ globalThis.createBattleFeedback = function createBattleFeedback(ctx,wall) {
           (e.kind==='T13'||e.kind==='T07'||e.kind==='T15'));
         const at=cue||p;
         // Only the newer release has a radius in a double snapshot.
-        const reach=age && p.actionMask===3 && cue ? (cue.kind==='T13' ? 64.8 : baseReach) : p.reach||baseReach;
+        const reach=age && p.actionMask===3 && cue ? (cue.kind==='T13' ? 64.8 : cue.kind==='T15' ? 115.2 : baseReach) : p.reach||baseReach;
         winds.push({...(p.fivePoisons && {strong:true}),x:at.x,y:at.y,reach,start:now-age*tickMs});
       }
     }
@@ -153,7 +153,11 @@ globalThis.createBattleFeedback = function createBattleFeedback(ctx,wall) {
           if(kind==='H10')last.echo=true;
           if(kind==='H09')last.charge=true;
           if(last.kind==='hit')last.kind=kind;
-        }else grouped.set(key,{...e,color,start,impact:true,big:strong.has(kind),venom:poison.has(kind)});
+        }else{
+          const echo=kind==='H10';
+          const charge=kind==='H09'||(echo&&state.swings?.some(s=>s.from===owner&&s.tick===e.tick&&s.force));
+          grouped.set(key,{...e,color,start,impact:true,echo,charge,big:charge||strong.has(kind),venom:poison.has(kind)});
+        }
         continue;
       }
       if(kind==='kill'&&owner===focus)kills++;
@@ -323,10 +327,10 @@ globalThis.createBattleFeedback = function createBattleFeedback(ctx,wall) {
     ctx.save();ctx.textAlign='center';ctx.textBaseline='middle';
     const buff=frame.cues?.find(c=>c.owner===me.id&&['TU1','TU2','SU1','SU2'].includes(c.kind));
     if(buff){
-      const [title,duration]={TU1:['흡인',24],TU2:['광역',60],SU1:['연권',60],SU2:['회복',120]}[buff.kind];
+      const [title,duration]={TU1:['흡인',24],TU2:['광역',60],SU1:['연권',60],SU2:['회복',80]}[buff.kind];
       const left=Math.max(0,duration-(frame.tick-buff.start));
       const paused=buff.kind==='TU1'&&me.mode==='evade'||buff.kind==='SU1'&&me.mode!=='attack';
-      parts.push(paused?(buff.kind==='TU1'?'흡인 · 살포 중지':'연권 · 공격 대기'):title+' '+(left*.05).toFixed(1)+'초');
+      parts.push(paused?(buff.kind==='TU1'?'흡인 · 종료 시 살포':'연권 · 공격 대기'):title+' '+(left*.05).toFixed(1)+'초');
     }
     if(me.shield)parts.push('방패 '+me.shield);
     if(g){
@@ -353,7 +357,7 @@ globalThis.createBattleFeedback = function createBattleFeedback(ctx,wall) {
         if(flags&7)parts.push('경신 '+(flags&7));
       }
       if(enemy&&timer&&me.augment!=='tang'){
-        const time=me.augment==='shaolin'?60:20;
+        const time=me.augment==='shaolin'?60:32;
         ring(enemy.x,enemy.y,r+4,ink,3);
         ring(enemy.x,enemy.y,r+4,tint,2,Math.min(1,timer/time));
       }

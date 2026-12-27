@@ -9,6 +9,64 @@ import { peer, ticket } from '../tools/peer.js';
 
 const {encodeFrame, decodeFrame} = globalThis.battleFrame;
 
+test('two impulse ticks coexist with sects, action bits, health and hair at 16 bytes per fighter',()=>{
+  const players=Array.from({length:150},(_,i)=>({id:i+300,mode:'attack',knockback:i%4,
+    augment:['','shaolin','hwasan','tang'][i>>2&3],hair:i>>4&3,actionMask:i%4,
+    force:i%4,walkFrame:i%6,impact:i%16,hp:300}));
+  const healthEvents=new Map(players.map(p=>[p.id,13]));
+  const pack=motion=>encodeFrame({tick:12,alive:150,players,hits:[],swings:[],healthEvents},
+    players[0],RULES,true,true,true,true,motion);
+  for(const motion of [true,false]){
+    const bytes=pack(motion);
+    assert.equal(bytes.byteLength,19+16*150);
+    const copy=decodeFrame(bytes,RULES,{},{},motion);
+    for(const [i,p] of copy.players.entries()){
+      const original=players[i];
+      for (const key of ['augment','hair','impact','walkFrame','actionMask','force'])
+        assert.equal(p[key]??0,original[key]);
+      assert.equal(p.healthEvents,13);
+      assert.equal(p.knockback??0,motion ? original.knockback : 0);
+      if(!motion) assert.equal(new DataView(bytes).getUint16(19+i*16+8)>>8&15,
+        RULES.augments.findIndex(a=>a.id===original.augment)+1);
+    }
+  }
+  players[0].knockback=4;
+  assert.throws(()=>pack(true),RangeError);
+});
+
+test('wall landing identifies only a visible caster on the new protocol without extra bytes',()=>{
+  const players=Array.from({length:16},(_,i)=>({id:300+i,mode:'attack',augment:'shaolin'}));
+  const coords={x:1440,y:900,until:159};
+  for (const owner of [300,315,500]) for(const motion of [true,false]){
+    const bytes=encodeFrame({tick:100,alive:16,players,swings:[],hits:[],walls:[{...coords,owner}]},
+      players[0],RULES,true,true,true,true,motion);
+    assert.equal(bytes.byteLength,19+16*16+4);
+    const result=decodeFrame(bytes,RULES,{},{},motion);
+    assert.deepEqual(result.walls,[motion && owner!==500 ? {...coords,owner} : coords]);
+  }
+});
+
+test('a phone negotiates motion and reconnects on the legacy health protocol',async t=>{
+  const game=await serve({port:0,screenPort:0});
+  t.after(game.close);
+  const cookie=await ticket(game.url);
+  const {protocol,protocols,healthProtocol}=globalThis.battleFrame;
+  assert.equal(protocols[0],'arena-health-v1'); // an older server echoes the first proposal
+  const {hasStudio,hasMotion}=globalThis.battleFrame;
+  for(const [offer,expected,studio,motion] of [[protocols,protocol,true,true],
+    ['arena-studio-v1','arena-studio-v1',true,false],['arena-motion-v1','arena-motion-v1',false,true],
+    [healthProtocol,healthProtocol,false,false],[protocols,protocol,true,true]]){
+    const client=peer(game.url,cookie,offer);
+    await client.ready;
+    assert.equal(client.ws.protocol,expected);
+    assert.equal(hasStudio(client.ws.protocol),studio);
+    assert.equal(hasMotion(client.ws.protocol),motion);
+    const state=await client.until(s=>s.type==='state');
+    assert.equal(state.phase,'waiting');
+    await client.close();
+  }
+});
+
 test('health flags share the HP word without affecting poison, legacy phones or frame size',()=>{
   const players=Array.from({length:150},(_,i)=>({id:i+1,hp:i ? 300 : 511,mode:'attack',
     impact:10,poisonStrong:true,poisonStage:5,poisonAge:5}));
@@ -76,6 +134,14 @@ test('rebound follows only the focus, then carries a fixed 11/10-bit impact poin
   }
 });
 
+test('environmental arrows and rocks share the existing two hit type bits',()=>{
+  const m=new Match(), a=m.join();
+  const hits=['arrow','rock'].map((kind,i)=>({id:i+1,tick:19,from:0,to:a.id,kind,damage:i?20:13,hp:i?267:287}));
+  const pack=hits=>encodeFrame({...m.snapshot(),tick:20,hits},a,RULES);
+  assert.equal(pack(hits).byteLength-pack([]).byteLength,26);
+  assert.deepEqual(decodeFrame(pack(hits),RULES,{},{}).hits,hits);
+});
+
 test('Shaolin cue bounds, shield levels and frozen poses round trip without other rows',()=>{
   const players=Array.from({length:16},(_,i)=>({id:300+i,mode:'guard',augment:'shaolin'}));
   const actor=players[15], owner=actor.id;
@@ -84,6 +150,7 @@ test('Shaolin cue bounds, shield levels and frozen poses round trip without othe
     ...[1,2,3,4].map(guards=>({kind:'S12',owner,guards,start:41}))];
   const point={x:2047,y:1023};
   const fixed=[{kind:'S13',start:78,...point},{kind:'S15',start:87,pose:17,right:true,...point},
+    ...[-1,0,1].map(angle=>({kind:'wallImpact',angle,start:92,...point})),
     ...[-1,0,1].map(angle=>({kind:'S11',angle,start:83,...point}))];
   const cues=[...body,...fixed];
   assert.equal(pack(cues).byteLength-pack([]).byteLength,2*body.length+5*fixed.length);
@@ -589,7 +656,9 @@ test('card ranges, shields, ultimates, walls and afterimages travel in the binar
       assert.deepEqual(view.cues,local.cues.map(({until,...c})=>({
         ...c,...(c.x!=null && spot(c)),...(c.angle!=null && {angle:round(c.angle,100)})
       })));
-      assert.deepEqual([view.walls,view.images],[local.walls.map(w=>({...spot(w),until:w.until})),local.images.map(({owner,...image})=>image)]);
+      assert.deepEqual(view.walls,local.walls.map(w=>({...spot(w),until:w.until,
+        ...(w.until-local.tick>=59 && local.players.some(p=>p.id===w.owner) && {owner:w.owner})})));
+      assert.deepEqual(view.images,local.images.map(({owner,...image})=>image));
       for (const c of view.cues) seen.add(c.kind);
       if (view.walls.length) seen.add('wall');
       if (view.images.length) seen.add('image');
@@ -597,7 +666,7 @@ test('card ranges, shields, ultimates, walls and afterimages travel in the binar
       if (view.players.some(p=>p.hidden)) seen.add('hidden');
     }
   }
-  assert.deepEqual([...seen].sort(),['H07','H07Parry','H12','H12Hit','H14','HU1','HU2','HU3','HU3Bloom','S07','S07Hit','S09','S09Eye','S11','S12','S13','S15','S15Gather','SU1','SU1Finish','SU2','TU1','TU2','TU3','TU3Burst','hidden','image','rebound','shield','wall']);
+  assert.deepEqual([...seen].sort(),['H07','H07Parry','H12','H12Hit','H14','HU1','HU2','HU3','HU3Bloom','S07','S07Hit','S09','S09Eye','S11','S12','S13','S15','S15Gather','SU1','SU1Finish','SU2','TU1','TU2','TU3','TU3Burst','hidden','image','rebound','shield','wall','wallImpact']);
 });
 
 test('Plum Blink freezes each cut and landing even if the caster is omitted',()=>{
@@ -625,7 +694,11 @@ test('Plum Blink freezes each cut and landing even if the caster is omitted',()=
     const data=encodeFrame(local,focus,RULES);
     const {cues}=decodeFrame(data,RULES,{},{});
     if(age===12)assert.deepEqual([caster.x,caster.y],[321,450]);
-    if([1,4,7,10].includes(age))cuts.push({id:cuts.length,target:cuts.length+1,x:300+cuts.length,y:450});
+    if([1,4,7,10].includes(age)){
+      // The closest fighter is both the landing target and the first cut.
+      const offset=RULES.nearbyEnemies-cuts.length;
+      cuts.push({id:cuts.length,target:offset+1,x:300+offset,y:450});
+    }
     assert.equal(data.byteLength,19+16*local.players.length+(age<16?6+cuts.length*4:0));
     if(age===16)assert.deepEqual(cues,[]);
     else assert.deepEqual(cues,[{kind:age<12?'HU3':'HU3Bloom',start:41,owner:caster.id,
@@ -976,6 +1049,7 @@ test('T04 palette follows the caster independently of poison received, without e
 test('spectator camera uses one byte, full lobby IDs and an optional live board',()=>{
   const self={id:0,kills:4};
   const players=Array.from({length:16},(_,i)=>({id:500+i,hp:250,mode:'guard',augment:'tang'}));
+  players[15].knockback=3;
   const state={tick:10,alive:16,players,hits:[],swings:[],ranking:{mine:{kills:0,damage:0},
     kills:[{id:512,value:4}],damage:[]}};
   const pack=camera=>encodeFrame({...state,camera},self,RULES);
@@ -988,6 +1062,7 @@ test('spectator camera uses one byte, full lobby IDs and an optional live board'
     assert.equal(pack(camera).byteLength,plain.byteLength+1);
     assert.equal(full.byteLength,plain.byteLength+31);
     const view=decode(full);
+    assert.deepEqual([view.players[15].augment,view.players[15].knockback],['tang',3]);
     assert.deepEqual([view.manual,view.watching,view.board,view.ranking,view.kills],
       [manual,515,board,state.ranking,4]);
     assert.equal(decode(pack(camera)).board,undefined);

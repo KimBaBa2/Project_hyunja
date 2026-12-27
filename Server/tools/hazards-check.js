@@ -9,7 +9,7 @@ import {peer,ticket} from './peer.js';
 
 const dir='../Logs/hazards/';
 await mkdir(dir,{recursive:true});
-const match=new Match({random:()=>0.4}); // two vertical swords on separate paths
+const match=new Match({random:()=>0.4}); // two vertical arrows on separate paths
 const game=await serve({match,port:0,screenPort:Number(process.env.CHECK_SCREEN_PORT || 0)});
 let browser;
 try {
@@ -57,20 +57,20 @@ try {
   for (const p of [a,b]) assert.equal(match.choose(p,{type:'choose',mode:'guard',seq:1}),'applied');
   await see(()=>frame.hazards.length===2);
   const pair=await same(()=>frame.hazards);
-  assert.ok(pair.every(h=>h.kind==='sword' && h.due-h.start===20));
+  assert.ok(pair.every(h=>h.kind==='arrow' && h.due-h.start===20));
   assert.notEqual(pair[0].x,pair[1].x);
   await Promise.all([capture(left,'weapon-warning'),capture(wall,'two-weapons'),right.reload()]);
   await right.waitForFunction(()=>frame?.hazards?.length===2);
   assert.deepEqual(await right.evaluate(()=>frame.hazards),pair);
   await see(()=>frame.tick>=frame.hazards[0]?.due && frame.hazards.length===2);
   await capture(left,'in-flight');
-  await see(()=>frame.hits.filter(h=>h.kind==='sword').length===2);
-  const strikes=await same(()=>frame.hits.filter(h=>h.kind==='sword'));
-  // Equipped Tang guards reduce the first 15-point hit by 15%, carrying fractions.
-  const guardedSword=Math.floor(15*.85);
-  assert.deepEqual(strikes.map(h=>h.damage),[guardedSword,guardedSword]);
+  await see(()=>frame.hits.filter(h=>h.kind==='arrow').length===2);
+  const strikes=await same(()=>frame.hits.filter(h=>h.kind==='arrow'));
+  // Equipped Tang guards reduce the first 13-point hit by 15%, carrying fractions.
+  const guardedArrow=Math.floor(13*.85);
+  assert.deepEqual(strikes.map(h=>h.damage),[guardedArrow,guardedArrow]);
   assert.deepEqual(strikes.map(h=>h.to),[a.id,b.id]);
-  console.log('Two guards, two simultaneous swords, reload and first impacts',strikes.map(h=>h.tick));
+  console.log('Two guards, two simultaneous arrows, reload and first impacts',strikes.map(h=>h.tick));
 
   c.x=430; // enter both spray areas, without changing server clocks or counters
   await see(()=>frame.hazards.some(h=>h.kind==='rock' && frame.tick<h.due),{timeout:15000});
@@ -103,7 +103,7 @@ try {
   assert.equal(await left.locator('[data-mode=evade]').isDisabled(),true);
   await see(()=>frame.players.every(p=>!p.stunUntil));
   assert.equal(await left.locator('[data-mode=evade]').isEnabled(),true);
-  assert.equal(match.players.reduce((sum,p)=>sum+p.environment,0),2*guardedSword+3*20);
+  assert.equal(match.players.reduce((sum,p)=>sum+p.environment,0),2*guardedArrow+3*20);
   assert.deepEqual(errors,[]);
   console.log('Three overlapping zones, reconnect, single hits and stun recovery',hits.map(h=>h.tick));
 } finally {

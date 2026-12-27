@@ -270,3 +270,7 @@ main.wall:not(.live):not(.preview):not(.final) {
 #mixPanel summary {color:var(--amber);cursor:pointer}
 #mixPanel details button {margin-top:10px}
 #mixPanel form button {width:100%;color:var(--sea);font-size:16px;padding:10px}
+
+.wall.preview #invite #join { color:#762813 }
+.wall.preview #invite #link,.wall.preview #invite #spectators { color:#204d42; overflow-wrap:anywhere }
+.wall.final #outcome :is(#journey,#highlight,#quote) { color:#ffe3b2 }

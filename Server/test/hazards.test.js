@@ -203,7 +203,7 @@ test('a rock warning, two guard shots and their independent cooldowns may overla
   assert.deepEqual(active(m).slice(0,2),pair);
   assert.equal(m.event,0);
   advance(m,8);
-  assert.deepEqual([a.hp,b.hp],[294,285]);
+  assert.deepEqual([a.hp,b.hp],[295,287]);
   assert.equal(g.weaponReady,229);
   assert.equal(g.rockReady,239);
   assert.equal(active(m).length,3);
@@ -239,7 +239,7 @@ test('0/1/2 guarded fighters, not attack count; a shot blocked by C is consumed 
   choose(m,b,'guard');
   m.step();
   const [shot]=active(m);
-  assert.equal(shot.kind,'club');
+  assert.equal(shot.kind,'arrow');
   assert.equal(shot.due,m.tick+20);
   assert.equal(active(m).length,1);
   c.x=b.x-50; c.y=b.y-50;
@@ -247,9 +247,9 @@ test('0/1/2 guarded fighters, not attack count; a shot blocked by C is consumed 
   advance(m,19);
   assert.deepEqual(active(m),[shot]);
   advance(m,7);
-  assert.deepEqual([a.hp,b.hp,c.hp],[300,300,296]);
-  assert.equal(m.hits[0].kind,'club');
-  assert.ok(Math.abs(Math.hypot(c.x-380,c.y-(RULES.height/2-50))-36)<1e-6);
+  assert.deepEqual([a.hp,b.hp,c.hp],[300,300,295]);
+  assert.equal(m.hits[0].kind,'arrow');
+  assert.ok(Math.abs(Math.hypot(c.x-380,c.y-(RULES.height/2-50))-18)<1e-6);
   assert.equal(active(m).length,0);
   assert.equal(m.hazards.membership.has(c),false);
   advance(m,10);
@@ -268,7 +268,7 @@ test('before 20s evading fighters draw one fixed shot each only during a duel, s
     m.hazards.action(b,[a],m.tick);
     m.step();
     const shots=active(m);
-    // The fixture always sends vertical swords through the current x coordinates.
+    // The fixture always sends vertical arrows through the current x coordinates.
     assert.deepEqual(shots.map(h=>h.x),mode==='attack'?[a.x]:[b.x,a.x]);
     assert.ok(shots.every(h=>h.due===m.tick+20 && h.batch===shots[0].batch));
     const x=a.x;
@@ -280,9 +280,9 @@ test('before 20s evading fighters draw one fixed shot each only during a duel, s
   }
 });
 
-test('all six weapon and axis combinations use guard at impact, evading takes full damage',()=>{
-  for (const axis of [0,1,2]) for (const club of [false,true]) for (const guard of [false,true]) {
-    const rolls=[(axis+.1)/3,0,0,club ? .8 : .1];
+test('arrows on all three axes use guard at impact, evading takes full damage',()=>{
+  for (const axis of [0,1,2]) for (const guard of [false,true]) {
+    const rolls=[(axis+.1)/3,0,0];
     if (axis!==2) rolls.splice(1,1);
     const [m,a,b]=fixture(2,()=>rolls.shift());
     a.y=RULES.height/2;
@@ -292,7 +292,7 @@ test('all six weapon and axis combinations use guard at impact, evading takes fu
     m.hazards.action(a,[b],0);
     m.step();
     const [h]=active(m);
-    assert.equal(h.kind,club?'club':'sword');
+    assert.equal(h.kind,'arrow');
     assert.equal(h.x===h.endX,axis===1);
     assert.equal(h.y===h.endY,axis===0);
     if (!guard) choose(m,a,'evade');
@@ -304,8 +304,8 @@ test('all six weapon and axis combinations use guard at impact, evading takes fu
     a.root=m.tick+2;
     m.step();
     assert.equal(a.mode,guard?'guard':'evade');
-    assert.equal(a.environment,club ? (guard?4:10) : (guard?6:15));
-    assert.ok(Math.abs(Math.hypot(a.x-400,a.y-RULES.height/2)-(club?36:0))<1e-6);
+    assert.equal(a.environment,guard?5:13);
+    assert.ok(Math.abs(Math.hypot(a.x-400,a.y-RULES.height/2)-18)<1e-6);
   }
 });
 
@@ -335,7 +335,7 @@ test('two weapons can hit one bystander and each deals its own damage',()=>{
   a.x=b.x=c.x=480; c.y=365;
   m.hazards.action(a,[b],0);
   advance(m,30);
-  assert.deepEqual([a.hp,b.hp,c.hp],[300,300,288]);
+  assert.deepEqual([a.hp,b.hp,c.hp],[300,300,290]);
   assert.equal(m.hits.length,2);
   assert.equal(m.hazards.membership.has(c),false);
 });
@@ -395,10 +395,10 @@ test('phone and observer recover visible hazards beyond 12 players, stun and sou
   assert.equal(restored.players.at(-1).stunUntil,50);
   // The push sent C past radius 120: both remaining guards are now warned.
   assert.deepEqual(restored.hazards,active(m));
-  assert.deepEqual(restored.hazards.map(h=>h.kind),['rock','rock','rock','sword','sword']);
+  assert.deepEqual(restored.hazards.map(h=>h.kind),['rock','rock','rock','arrow','arrow']);
   advance(m,20);
   assert.ok(m.snapshot().players.every(p=>p.stunUntil===0));
-  assert.deepEqual(active(m).map(h=>h.kind),['sword','sword']);
+  assert.deepEqual(active(m).map(h=>h.kind),['arrow','arrow']);
   advance(m,16);
   assert.equal(active(m).length,0);
 });
@@ -466,8 +466,8 @@ test('rock cancels a pending slash and punch but a released wave keeps travellin
   assert.equal(a.dealt+b.dealt,0);
 });
 
-test('rock and club displacement stay inside the railing',()=>{
-  for (const kind of ['rock','club']) {
+test('rock and arrow displacement stay inside the railing',()=>{
+  for (const kind of ['rock','arrow']) {
     const [m,a,b]=fixture(2);
     const startX=1305;
     a.x=startX;
@@ -476,7 +476,7 @@ test('rock and club displacement stay inside the railing',()=>{
     m.hazards.active.push({data,center:b,owner:{}});
     m.step();
     assert.ok(a.environment>0);
-    assert.deepEqual([a.x,a.y],constrain(startX+(kind==='rock'?72:36),RULES.height/2));
+    assert.deepEqual([a.x,a.y],constrain(startX+(kind==='rock'?72:18),RULES.height/2));
   }
 });
 
@@ -489,10 +489,10 @@ test('unengaged evade warns at 20s, fires one second later and repeats after res
   choose(m,a,'evade');
   m.step();
   assert.equal(m.hazards.groups.size,0);
-  assert.deepEqual(active(m).map(h=>[h.kind,h.start,h.due]),[['sword',400,420]]);
+  assert.deepEqual(active(m).map(h=>[h.kind,h.start,h.due]),[['arrow',400,420]]);
   assert.deepEqual(nearby(m.snapshot(),a).hazards,active(m));
   advance(m,40);
-  assert.equal(a.environment,15);
+  assert.equal(a.environment,13);
   const next=a.weaponReady;
   assert.ok(next>=620 && next<=636);
   advance(m,next-m.tick-1);

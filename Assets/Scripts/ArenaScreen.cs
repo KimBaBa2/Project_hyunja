@@ -15,7 +15,7 @@ namespace Hyunja
 
     [Serializable] internal class ArenaRules
     {
-        public int width = 0, height = 0, maxHp = 0, tickMs = 0, reach = 0, halfArc = 0;
+        public int width = 0, height = 0, maxHp = 0, speed = 5, tickMs = 0, windup = 0, reach = 0, halfArc = 0;
         public AugmentOption[] augments = Array.Empty<AugmentOption>();
     }
 
@@ -37,7 +37,7 @@ namespace Hyunja
         public bool scentMoving = false, fivePoisons = false;
         public bool poisonStrong = false;
         public int poisonAge = 0, poisonStage = 0, mountainMark = 0, mountainBreaks = 0;
-        public int id = 0, x = 0, y = 0, hp = 0, impact = 0, walkFrame = 0, hair = 0;
+        public int id = 0, x = 0, y = 0, hp = 0, impact = 0, knockback = 0, walkFrame = 0, hair = 0;
         public string mode = "", augment = "", nickname = "";
         public SwordCut cut;
         public int actionMask = 0, aim = -1, stunUntil = 0, force = 0;
@@ -161,6 +161,7 @@ namespace Hyunja
         static readonly Color Ink = new Color32(46, 37, 28, 255);
         static readonly Color Jade = new Color32(18, 84, 68, 255);
         static readonly Color Vermilion = new Color32(146, 49, 19, 255);
+        Texture2D logo, plumSeal, lotusSeal, leafSeal;
         Texture2D landscape, lobbyPaper, invitePaper, resultPaper;
 
         ArenaFeed feed;
@@ -180,6 +181,8 @@ namespace Hyunja
         readonly List<(Swing blade, double start)> forceCombos = new();
         readonly List<(Swing swing, double start)> specialPunches = new();
         Texture2D plumAfterimage, diamondBody, rebound;
+        Texture2D wallImpact, fallingRock, arrowPath, arrowShot;
+        readonly List<Hazard> rockTails = new();
         Texture2D lionRoar, wallPalm, weight, guarding, step;
         readonly List<PlumImage> afterimages = new();
         // HU1 leaves the snapshot after eight ticks. Keep its original line through the petal tail.
@@ -206,6 +209,62 @@ namespace Hyunja
         // Frame playback survives the short lunge and simultaneous hit recoil.
         readonly Dictionary<int, (double start, double duration, bool repeat)> attackPoses = new();
         readonly HashSet<int> facingRight = new();
+
+        // Sample position, shadow, labels and attached effects on the same clock.
+        // A snapshot only carries the endpoint. Never integrate velocity beyond it.
+        readonly Dictionary<int, Travel> travel = new();
+        readonly HashSet<int> landings = new();
+        double motionTime, travelUntil;
+        bool settling;
+
+        readonly struct Travel
+        {
+            readonly Vector2 from, initial, stride;
+            readonly float brake;
+            readonly double start, hold;
+            readonly bool pushed;
+
+            public Travel(Vector2 from, Vector2 delta, Vector2 weight, float speed,
+                          bool pushed, double now, double hold)
+            {
+                this.from = from;
+                this.pushed = pushed;
+                start = now;
+                this.hold = pushed ? .017 : hold;
+                initial = pushed ? delta.normalized * 1.8f : Vector2.ClampMagnitude(weight, 1);
+                stride = pushed || speed <= 0 ? Vector2.zero : Vector2.ClampMagnitude(delta / speed, 1);
+                // Only brake when over a quarter of the previous forward speed is lost.
+                float retained = initial.sqrMagnitude > 0 ? Vector2.Dot(initial, stride) / initial.sqrMagnitude : 1;
+                brake = pushed ? 0 : Mathf.Clamp01((.75f - retained) * 2);
+            }
+
+            public float Progress(double now)
+            {
+                float t = Mathf.Clamp01((float)((now - start - hold) / (.1 - hold)));
+                return pushed ? t * (2 - t) : t;
+            }
+
+            public Vector2 Position(Vector2 target, double now) => Vector2.Lerp(from, target, Progress(now));
+
+            // Match the phone's foot pivot, braking pulse and idle recovery.
+            public Vector2 Weight(double now)
+            {
+                float t = Mathf.Max(0, (float)((now - start) * 10));
+                if (t >= 1) return stride * Mathf.SmoothStep(1, 0, (t - 1) / .8f);
+                float blend = Mathf.SmoothStep(0, 1, t);
+                float carry = 1 - blend + brake * 16 * t * t * (1 - t) * (1 - t);
+                return initial * carry + stride * blend;
+            }
+        }
+
+        void ApplyStride(Fighter actor, ref Vector2 scale, ref float lean)
+        {
+            if (actor.hp <= 0 || attackPoses.ContainsKey(actor.id) || !travel.TryGetValue(actor.id, out var path)) return;
+            var tilt = path.Weight(motionTime);
+            lean = tilt.x * 4;
+            scale.x += .015f * Mathf.Abs(tilt.y);
+            scale.y -= .026f * Mathf.Abs(tilt.y) + .009f * Mathf.Abs(tilt.x);
+        }
 
         readonly struct Impact
         {
@@ -242,6 +301,7 @@ namespace Hyunja
 
             double Age(double now) => now - (now >= last ? last : start);
             int Kind(double now) => second != 0 && now >= last ? second : first;
+            public double Hold => first == 1 ? .05 : firstBand.hold;
             public bool Finished(double now) => now - last >= ImpactSeconds;
             public Fighter Pose(Fighter p, double now) => Age(now) < (Kind(now) == 1 ? .05 : Strength(now).hold) ? previous : p;
 
@@ -351,11 +411,15 @@ namespace Hyunja
         {
             previousRunInBackground = Application.runInBackground;
             Application.runInBackground = true;
+            logo = LoadSheet("UI_C01_Logo_Original_2x.png");
+            plumSeal = LoadSheet("UI_S03_Emblem_Hwasan_2x.png");
+            lotusSeal = LoadSheet("UI_S03_Emblem_Shaolin_2x.png");
+            leafSeal = LoadSheet("UI_S03_Emblem_Tang_2x.png");
             landscape = LoadSheet("UI_C01_Landscape_Source_1x.png");
             lobbyPaper = LoadSheet("UI_W01_Lobby_Default_1x.png");
             invitePaper = LoadSheet("UI_W03_Invite_Default_1x.png");
             resultPaper = LoadSheet("UI_R03_Result_Landscape_1x.png");
-            foreach (var sheet in new[] { landscape, lobbyPaper, invitePaper, resultPaper })
+            foreach (var sheet in new[] { logo, plumSeal, lotusSeal, leafSeal, landscape, lobbyPaper, invitePaper, resultPaper })
                 sheet.filterMode = FilterMode.Bilinear;
             background = LoadSheet("BG.png");
             background.filterMode = FilterMode.Bilinear;
@@ -385,6 +449,10 @@ namespace Hyunja
             skillPlumBlink = LoadSheet("SkillPlumBlink.png");
             diamondBody = LoadSheet("SkillDiamondBody.png");
             lionRoar = LoadSheet("SkillLionRoar.png");
+            wallImpact = LoadSheet("SkillWallImpact.png");
+            fallingRock = LoadSheet("SkillFallingRock.png");
+            arrowPath = LoadSheet("SkillArrowPath.png");
+            arrowShot = LoadSheet("SkillArrowShot.png");
             wallPalm = LoadSheet("SkillWallBreakPalm.png");
             weight = LoadSheet("SkillThousandWeight.png");
             guarding = LoadSheet("SkillGuardingQi.png");
@@ -402,7 +470,7 @@ namespace Hyunja
             forceCombo = LoadSheet("SkillForceCombo.png");
             feed = new ArenaFeed(new Uri("ws://127.0.0.1:8788/screen"));
             if (!Application.isBatchMode) StartCoroutine(CaptureDuel());
-            font = Font.CreateDynamicFontFromOSFont(new[] {"Malgun Gothic", "Apple SD Gothic Neo", "Arial"}, 20);
+            font = Font.CreateDynamicFontFromOSFont(new[] {"Gungsuh", "궁서", "GungsuhChe", "궁서체", "Batang", "Malgun Gothic", "Apple SD Gothic Neo", "Arial"}, 20);
         }
 
         void OnDisable()
@@ -412,6 +480,10 @@ namespace Hyunja
             feed = null;
             lighting?.Dispose();
             lighting = null;
+            if (logo) Destroy(logo);
+            if (plumSeal) Destroy(plumSeal);
+            if (lotusSeal) Destroy(lotusSeal);
+            if (leafSeal) Destroy(leafSeal);
             if (landscape) Destroy(landscape);
             if (lobbyPaper) Destroy(lobbyPaper);
             if (invitePaper) Destroy(invitePaper);
@@ -443,6 +515,10 @@ namespace Hyunja
             if (skillPlumBlink) Destroy(skillPlumBlink);
             if (diamondBody) Destroy(diamondBody);
             if (lionRoar) Destroy(lionRoar);
+            if (wallImpact) Destroy(wallImpact);
+            if (fallingRock) Destroy(fallingRock);
+            if (arrowPath) Destroy(arrowPath);
+            if (arrowShot) Destroy(arrowShot);
             if (wallPalm) Destroy(wallPalm);
             if (weight) Destroy(weight);
             if (guarding) Destroy(guarding);
@@ -495,6 +571,7 @@ namespace Hyunja
             for (int i = damageLabels.Count - 1; i >= 0; i--)
                 if (now - damageLabels[i].start >= .5) damageLabels.RemoveAt(i);
 
+            motionTime = now;
             connected = feed.Read(out string greeting, out string frame);
             if (!connected)
             {
@@ -520,20 +597,26 @@ namespace Hyunja
             if (frame != null)
             {
                 var next = JsonUtility.FromJson<BattleState>(frame);
+                // Finish sampling the old layout at the packet time, even between render frames.
+                if (state?.phase == "battle" && state.alive > DetailLimit && state.tick != next.tick)
+                    SampleCrowd();
                 UpdateDust(next, now);
                 lighting.Snapshot(state, next, fighters);
                 UpdateEffects(next, now);
                 UpdateBroadcast(next, now);
+                bool relayout = state == null || state.tick != next.tick || state.phase != next.phase;
                 state = next;
-                if (state.phase == "battle" && state.alive > DetailLimit) LayoutCrowd();
+                if (state.phase == "battle" && state.alive > DetailLimit && relayout) LayoutCrowd();
                 arrived = now;
                 compact = CompactLabels();
             }
             if (state == null || room == null || state.phase == "waiting" || state.phase == "countdown")
                 return;
             // Populate the camera before URP renders. IMGUI draws its texture later in this frame.
-            bool updateBodies = frame != null || impacts.Count > 0 || motions.Count > 0 || attackPoses.Count > 0;
+            bool updateBodies = frame != null || settling || impacts.Count > 0 || motions.Count > 0 || attackPoses.Count > 0;
+            settling = now < travelUntil;
             bool dense = state.phase == "battle" && state.alive > DetailLimit;
+            if (dense && updateBodies) SampleCrowd();
             UpdateCamera(Time.unscaledDeltaTime);
             updateBodies |= following;
             lighting.Begin(updateBodies, ArenaScale * boardZoom, boardOffset);
@@ -555,11 +638,14 @@ namespace Hyunja
                     else
                     {
                         impacts.Remove(p.id);
-                        if (motions.TryGetValue(p.id, out var motion) && !motion.Apply(now, ref scale, ref offset, ref lean))
-                            motions.Remove(p.id);
+                        if (motions.TryGetValue(p.id, out var motion))
+                        {
+                            if (!motion.Apply(now, ref scale, ref offset, ref lean)) motions.Remove(p.id);
+                        }
+                        else ApplyStride(p, ref scale, ref lean);
                     }
                     if (p.hp <= 0 && (dense || pose == p)) continue;
-                    var center = dense ? markers[p.id] - new Vector2(68,215) : Project(Position(pose));
+                    var center = dense ? markers[p.id] - new Vector2(68,215) : Project(Position(p.hp > 0 ? p : pose));
                     int cutFrame = -1;
                     if (attackPoses.TryGetValue(p.id, out var cut))
                     {
@@ -594,8 +680,9 @@ namespace Hyunja
             {
                 // Frames 1 and 4 touch the ground. Frame 0 also represents idle.
                 if (p.hp <= 0 || (p.walkFrame != 1 && p.walkFrame != 4)) continue;
-                if (fighters.TryGetValue(p.id, out var previous) && previous.walkFrame != p.walkFrame)
-                    dust.Add((Position(p), now));
+                if ((p.knockback & (next.tick - state.tick > 1 ? 3 : 1)) == 0 &&
+                    fighters.TryGetValue(p.id, out var previous) && previous.walkFrame != p.walkFrame)
+                    dust.Add((Position(previous), now));
             }
         }
 
@@ -618,6 +705,7 @@ namespace Hyunja
             feature = null;
             castStart = -10;
             following = false;
+            rockTails.Clear();
             inkSlashes.Clear();
             fanTails.Clear();
             afterimages.Clear();
@@ -631,6 +719,11 @@ namespace Hyunja
             forceMarks.Clear();
             mountainBursts.Clear();
             impacts.Clear();
+            travel.Clear();
+            markers.Clear();
+            markerPaths.Clear();
+            travelUntil = 0;
+            settling = false;
             contacts.Clear();
             winds.Clear();
             accents.Clear();
@@ -674,11 +767,17 @@ namespace Hyunja
 
             if (next.phase != "battle")
             {
+                rockTails.Clear();
                 inkSlashes.Clear();
                 fanTails.Clear();
             }
             else
             {
+                // Debris remains visible after the server drops the hazard. Never replay a hit.
+                rockTails.RemoveAll(h => next.tick-h.due >= 22);
+                foreach (var h in next.hazards)
+                    if (h.kind == "rock" && next.tick >= h.due && !rockTails.Exists(old => old.id == h.id))
+                        rockTails.Add(h);
                 // Freeze the last pull position when the caster is released.
                 fanTails.RemoveAll(c => next.tick - c.start >= 40);
                 foreach (var cue in next.cues)
@@ -696,13 +795,16 @@ namespace Hyunja
 
             // The server sends the landing only briefly. Keep its frozen points for the tail.
             blinking.Clear();
+            landings.Clear();
             plumBlinks.RemoveAll(c => c.kind == "HU3" || next.tick - c.start >= 60);
             foreach (var cue in next.cues)
             {
+                if (cue.kind == "SU3" && cue.start > lastTick) landings.Add(cue.owner);
                 if (cue.kind == "HU3") blinking.Add(cue.owner);
                 else if (cue.kind != "HU3Bloom" ||
                          plumBlinks.Exists(c => c.owner == cue.owner && c.start == cue.start)) continue;
                 plumBlinks.Add(cue);
+                landings.Add(cue.owner);
             }
 
             if (plumBlinks.Count == 0) plumAnchors.Clear();
@@ -805,6 +907,8 @@ namespace Hyunja
 
             CollectDamage(next, now);
 
+            int elapsedTicks = next.tick - state.tick;
+            travelUntil = now + .18;
             // Older bits describe the preceding tick. Never replay it on overlapping snapshots.
             foreach (var previous in state.players)
             {
@@ -825,6 +929,8 @@ namespace Hyunja
                 }
                 else if (p.augment == "hwasan" && p.mode == "evade" && previous.mode != "evade") attackPoses.Remove(p.id);
 
+                bool pushed = (p.knockback & (elapsedTicks > 1 ? 3 : 1)) != 0;
+                double hold = 0;
                 int older = next.tick - state.tick > 1 ? p.impact >> 2 : 0;
                 int current = p.impact & 3;
                 int first = older != 0 ? older : current;
@@ -837,7 +943,20 @@ namespace Hyunja
                     contacts.TryGetValue((next.tick, p.id), out var b);
                     impacts[p.id] = new Impact(previous, first, second, now, room.rules.tickMs / 1000.0,
                         a.damage > 0 ? a.damage : previous.hp - p.hp, b.damage,
-                        Push(p, a.attacker, first), Push(p, b.attacker, second));
+                        pushed ? Vector2.zero : Push(p, a.attacker, first),
+                        pushed ? Vector2.zero : Push(p, b.attacker, second));
+                    hold = impacts[p.id].Hold;
+                }
+
+                if (landings.Contains(p.id) || blinking.Contains(p.id) || p.hp <= 0)
+                    travel.Remove(p.id);
+                else if (elapsedTicks > 0)
+                {
+                    var delta = new Vector2(p.x - previous.x, p.y - previous.y);
+                    var inertia = elapsedTicks <= 2 && travel.TryGetValue(p.id, out var old)
+                        ? old.Weight(now) : Vector2.zero;
+                    float speed = elapsedTicks <= 2 && next.phase == "battle" ? room.rules.speed * elapsedTicks : 0;
+                    travel[p.id] = new Travel(Position(previous), delta, inertia, speed, pushed, now, hold);
                 }
 
                 if (next.phase != "battle" || p.hp <= 0 || p.hidden || p.mode == "evade" ||
@@ -1133,8 +1252,8 @@ namespace Hyunja
                 if (p.scentTarget == 0 || (front ? p.scentAge >= 18 : !p.scentMoving) ||
                     !fighters.TryGetValue(p.scentTarget, out var target) ||
                     blinking.Contains(p.id) || blinking.Contains(target.id)) continue;
-                Vector2 a = dense ? markers[p.id] : FighterPoint(p.x, p.y);
-                Vector2 b = dense ? markers[target.id] : FighterPoint(target.x, target.y);
+                Vector2 a = dense ? markers[p.id] : FighterPoint(p);
+                Vector2 b = dense ? markers[target.id] : FighterPoint(target);
                 var delta = b - a;
                 if (delta.sqrMagnitude < 1) continue;
                 var feet = a + Vector2.up * (radius * .8f);
@@ -1173,7 +1292,7 @@ namespace Hyunja
                 if (owner.hp <= 0 && cue.kind != "H12Hit") continue;
                 // A lethal overflow removes the crowd marker before the break finishes.
                 var center = dense && markers.TryGetValue(cue.owner, out var marker)
-                    ? marker : FighterPoint(owner.x, owner.y);
+                    ? marker : FighterPoint(owner);
                 int i = (int)(((state.tick - cue.start) * room.rules.tickMs * .001f + elapsed) * 30);
                 if (cue.kind is "S09" or "S09Eye")
                 {
@@ -1187,7 +1306,7 @@ namespace Hyunja
                 {
                     bool shield = cue.kind == "S12";
                     if (i < (shield ? 90 : 27))
-                        DrawBodySheet(owner, center, r, dense, shield ? guarding : step,
+                        DrawBodySheet(owner, center, r, shield ? guarding : step,
                             shield ? (cue.guards-1)*90+i : 26+i);
                     continue;
                 }
@@ -1212,7 +1331,7 @@ namespace Hyunja
                 {
                     bool hit = cue.kind == "S07Hit";
                     if (i < (hit ? 31 : 41))
-                        DrawBodySheet(owner, center, r, dense, diamondBody, hit ? 41+i : i);
+                        DrawBodySheet(owner, center, r, diamondBody, hit ? 41+i : i);
                     continue;
                 }
                 if (cue.kind == "H14")
@@ -1235,7 +1354,7 @@ namespace Hyunja
         }
 
         // Match the body pose and foot pivot during hit stop and recoil.
-        void DrawBodySheet(Fighter owner, Vector2 center, float radius, bool dense, Texture2D sheet, int frame)
+        void DrawBodySheet(Fighter owner, Vector2 center, float radius, Texture2D sheet, int frame)
         {
             double now = Time.unscaledTimeAsDouble;
             var pose = owner;
@@ -1246,10 +1365,10 @@ namespace Hyunja
             {
                 pose = impact.Pose(owner, now);
                 scale = impact.Sample(now, out _, out offset);
-                if (pose != owner && !dense) center = FighterPoint(pose.x, pose.y);
             }
             else if (motions.TryGetValue(owner.id, out var motion))
                 motion.Apply(now, ref scale, ref offset, ref lean);
+            else ApplyStride(owner, ref scale, ref lean);
             int stride = sheet == guarding ? 360 : sheet == step ? 53 : 72;
             int index = (owner.hair * 6 + pose.walkFrame) * stride + frame;
             var saved = GUI.matrix;
@@ -1352,6 +1471,10 @@ namespace Hyunja
                 {
                     case "S13":
                         SkillFrame(lionRoar, 7, 5, (int)(t*30), at, 64.8f*ArenaScale*60/18.5f, .5f, .5f, 0, 1);
+                        break;
+                    case "wallImpact":
+                        if ((int)(t*30) < 13) SkillFrame(wallImpact, 13, 3, ((int)cue.angle+1)*13+(int)(t*30),
+                            at, 108*ArenaScale, .5f, .5f, 0, 1);
                         break;
                     case "S11":
                         if (t < .9f) SkillFrame(wallPalm, 9, 9, ((int)cue.angle+1)*27+(int)(t*30),
@@ -1527,14 +1650,12 @@ namespace Hyunja
             text ??= new GUIStyle(GUI.skin.label) { font = font, fontStyle = FontStyle.Bold, richText = false };
             var saved = GUI.matrix;
             var previousColor = GUI.color;
-            float s = Mathf.Min(Screen.width / 1440f, Screen.height / 900f);
+            float s = Mathf.Min(Screen.width / 1600f, Screen.height / 900f);
             GUI.matrix = Matrix4x4.TRS(new Vector3((Screen.width - 1440*s)/2, (Screen.height - 900*s)/2, 0),
                 Quaternion.identity, new Vector3(s,s,1));
             Box(-1440, -900, 4320, 2700, Navy);
-            GUI.DrawTexture(new Rect(0, 0, 1440, 900), landscape, ScaleMode.ScaleAndCrop);
-            Box(0, 0, 1440, 900, new Color32(255, 238, 201, 164));
-            Label(46, 26, 300, "공용 전장", 17, Jade);
-            Label(44, 57, 800, "천하제일 현자대회", 43, Ink);
+            GUI.DrawTexture(new Rect(-80, 0, 1600, 900), landscape, ScaleMode.ScaleAndCrop);
+            Box(-80, 0, 1600, 900, new Color32(255, 238, 201, 164));
             if (!connected || state == null || room == null)
             {
                 Label(0, 390, 1440, "서버에 연결하는 중", 32, Vermilion, TextAnchor.MiddleCenter);
@@ -1549,6 +1670,7 @@ namespace Hyunja
 
         void DrawLobby()
         {
+            GUI.DrawTexture(new Rect(44, 8, 304, 132), logo, ScaleMode.ScaleToFit);
             bool counting = state.phase == "countdown";
             string total = state.required > 2 ? $"{state.count} / {state.required}" : state.count.ToString();
             Label(810, 63, 586, $"참가 확정  {total}명    ·    입력 중  {state.entering}명",
@@ -1573,8 +1695,7 @@ namespace Hyunja
                 int x = 80 + (i % 3) * 316;
                 int y = 302 + (i / 3) * 58;
                 Box(x, y, 302, 48, new Color32(255, 250, 234, 190));
-                Label(x + 12, y + 9, 60, "#" + member.id, 15, Jade);
-                Label(x + 60, y + 8, 235, member.nickname + (member.online ? "" : " · 자동"),
+                Label(x + 14, y + 8, 274, member.nickname + (member.online ? "" : " · 자동"),
                     16, member.online ? Ink : Vermilion);
             }
             DrawInvite();
@@ -1685,22 +1806,59 @@ namespace Hyunja
             return true;
         }
 
+        void DrawCharges()
+        {
+            float tick = state.tick + Mathf.Clamp((float)(Time.unscaledTimeAsDouble - receivedAt) * 1000f / room.rules.tickMs, 0, 2);
+            foreach (var swing in state.swings)
+            {
+                if (swing.tick <= tick || !fighters.TryGetValue(swing.from, out var source)) continue;
+                var seal = source.augment == "hwasan" ? plumSeal : source.augment == "shaolin" ? lotusSeal :
+                    source.augment == "tang" ? leafSeal : null;
+                DrawCharge(498, 1 - (swing.tick - tick) / Mathf.Max(1, room.rules.windup), seal, "劍");
+                break;
+            }
+            Hazard rock = null, arrow = null;
+            if (state.hazards == null) return;
+            foreach (var hazard in state.hazards)
+            {
+                if (hazard.due <= tick) continue;
+                if (hazard.kind == "rock")
+                {
+                    if (rock == null || hazard.due < rock.due) rock = hazard;
+                }
+                else if (arrow == null || hazard.due < arrow.due) arrow = hazard;
+            }
+            if (rock != null) DrawCharge(548, Mathf.InverseLerp(rock.start, rock.due, tick), null, "石");
+            if (arrow != null) DrawCharge(598, Mathf.InverseLerp(arrow.start, arrow.due, tick), null, "矢");
+        }
+
+        void DrawCharge(float x, float progress, Texture2D seal, string symbol)
+        {
+            const float y = 240;
+            var matrix = GUI.matrix;
+            var pivot = new Vector2(x, y);
+            for (int i = 0; i < 40; i++)
+            {
+                GUIUtility.RotateAroundPivot(i * 9, pivot);
+                Box(x - 1.8f, y - 21, 3.6f, 21, i < progress * 40 ? Gold : new Color32(158, 140, 111, 255));
+                GUI.matrix = matrix;
+            }
+            if (seal) GUI.DrawTexture(new Rect(x - 14, y - 14, 28, 28), seal, ScaleMode.ScaleToFit);
+            else Label(x - 20, y - 17, 40, symbol, 20, Ink, TextAnchor.MiddleCenter);
+        }
+
         void DrawResult()
         {
             var result = state.result;
-            string title = result.winner == 0 ? "무승부" : $"{result.nickname} #{result.winner} 우승";
-            string reason = result.reason == "survivor" ? "마지막까지 살아남은 현자입니다" :
-                result.reason == "draw" ? "동시 탈락 · 직전 최고 체력 동률" : "동시 탈락 · 직전 체력으로 결정";
+            string title = result.winner == 0 ? "무승부" : $"{result.nickname} 우승";
             bool hasKills = result.topKills?.value > 0;
             bool hasDamage = result.topDamage?.value > 0;
             bool hasLine = !string.IsNullOrEmpty(result.victoryLine);
-            bool hasFinalists = result.finalists.Length > 0;
-            float reasonY = hasLine ? 590 : 507;
-            float leadersY = reasonY + (hasFinalists ? 104 : 52);
+            float leadersY = hasLine ? 602 : 494;
             var panel = new Rect(108, 312, 880, hasKills || hasDamage ? leadersY + 80 - 312 : 396);
             GUI.DrawTexture(panel, resultPaper, ScaleMode.ScaleAndCrop);
             Box(panel.x, panel.y, panel.width, panel.height, new Color32(255, 238, 201, 138));
-            Label(108, 342, 880, "경기 종료", 19, Jade, TextAnchor.MiddleCenter);
+            Label(108, 342, 880, "최종 판정", 19, Jade, TextAnchor.MiddleCenter);
             Label(108, 396, 880, title, 39, Vermilion, TextAnchor.MiddleCenter);
             if (hasLine)
             {
@@ -1710,20 +1868,10 @@ namespace Hyunja
                 GUI.Label(new Rect(142, 460, 812, 122), "“" + result.victoryLine + "”", text);
                 text.wordWrap = false;
             }
-            Label(108, reasonY, 880, reason, 22, Ink, TextAnchor.MiddleCenter);
             if (hasKills)
                 DrawLeader(hasDamage ? 134 : 348, leadersY, "최다 킬", result.topKills, "킬");
             if (hasDamage)
                 DrawLeader(hasKills ? 562 : 348, leadersY, "최다 딜", result.topDamage, "");
-            if (!hasFinalists) return;
-            string values = "탈락 직전 체력";
-            for (int i = 0; i < Mathf.Min(3, result.finalists.Length); i++)
-            {
-                var fighter = result.finalists[i];
-                values += $"     #{fighter.id}  {fighter.hp}";
-            }
-            if (result.finalists.Length > 3) values += $"  외 {result.finalists.Length - 3}명";
-            Label(180, hasLine ? 642 : 568, 736, values, 20, Ink, TextAnchor.MiddleCenter);
         }
 
         // During a close fight, keep nameplates off the fighters and their impact flashes.
@@ -1755,7 +1903,7 @@ namespace Hyunja
 
         void FighterLabel(Fighter p, float x, float y, string mode, Color color)
         {
-            string tag = string.IsNullOrEmpty(p.nickname) ? $"#{p.id}" : $"{p.nickname} #{p.id}";
+            string tag = string.IsNullOrEmpty(p.nickname) ? $"#{p.id}" : p.nickname;
             if (!p.online) mode += "·자동";
             string augment = "";
             foreach (var option in room.rules.augments)
@@ -1798,7 +1946,11 @@ namespace Hyunja
             if (augment.Length > 0) Label(slot.x, slot.y+31, width, augment, 13, Gold, TextAnchor.MiddleCenter);
         }
 
-        Vector2 Position(Fighter p) => ArenaPoint(p.x, p.y);
+        Vector2 Position(Fighter p)
+        {
+            var target = ArenaPoint(p.x, p.y);
+            return travel.TryGetValue(p.id, out var path) ? path.Position(target, motionTime) : target;
+        }
 
         void DrawAttackAreas(bool crowded)
         {
@@ -1891,70 +2043,49 @@ namespace Hyunja
                 center, 4.4f*r, .5f, .5f, 0, 1);
         }
 
+        void DrawRock(Hazard h, float tick)
+        {
+            // Frame 30 lands at the pivot (80,120), with a 28-pixel warning radius.
+            int index = 30 + Mathf.FloorToInt(tick-h.due);
+            if (index < 52)
+                SkillFrame(fallingRock, 9, 6, index, ArenaPoint(h.x,h.y), h.radius*ArenaScale*160/28, .5f, .6f, 0, 1);
+        }
+
         void DrawHazards()
         {
-            if (state.hazards == null || state.hazards.Length == 0) return;
-            float tick = state.tick + Mathf.Clamp((float)(Time.unscaledTimeAsDouble - arrived) * 1000f / room.rules.tickMs, 0, 2);
+            if (state.hazards.Length == 0 && rockTails.Count == 0) return;
+            float tick = state.tick + Mathf.Clamp((float)(Time.unscaledTimeAsDouble - receivedAt) * 1000f / room.rules.tickMs, 0, 2);
+            GUI.BeginGroup(new Rect(68, 215, 960, 600));
             var matrix = GUI.matrix;
+            foreach (var h in rockTails) DrawRock(h,tick);
             foreach (var h in state.hazards)
             {
-                var start = ArenaPoint(h.x, h.y);
-                float radius = h.radius * ArenaScale;
                 if (h.kind == "rock")
                 {
-                    GUI.BeginGroup(new Rect(68, 215, 960, 600));
-                    float progress = Mathf.InverseLerp(h.start, h.due, tick);
-                    Disc(start, radius, new Color(1f, .14f, .20f, .22f + progress*.36f));
-                    Disc(start, radius, new Color(1f, .28f, .34f), 2);
-                    if (progress < 1) Disc(start, radius*(1-progress), new Color(1f, .69f, .63f), 2);
-                    float fall = Mathf.InverseLerp(.66f, 1f, progress);
-                    if (fall > 0)
-                    {
-                        var at = start - Vector2.up * (radius*2.5f*(1-fall*fall));
-                        Disc(at, radius*.62f, new Color(.32f, .28f, .33f));
-                        Disc(at, radius*.62f, new Color(.89f, .78f, .67f), 2);
-                    }
-                    GUI.EndGroup();
-                    GUI.matrix = matrix;
+                    if (state.tick < h.due || state.phase != "battle") DrawRock(h,tick);
                     continue;
                 }
-
+                Vector2 start = ArenaPoint(h.x,h.y);
                 Vector2 path = ArenaPoint(h.endX,h.endY) - start;
-                float angle = Mathf.Atan2(path.y,path.x) * Mathf.Rad2Deg;
                 float length = path.magnitude;
-                // Rotate in arena coordinates before the window's scale and letterboxing.
-                var origin = new Vector3(68+start.x, 215+start.y, 0);
-                var rotated = matrix * Matrix4x4.TRS(origin, Quaternion.Euler(0,0,angle), Vector3.one);
-                GUI.matrix = rotated;
-                Box(0, -radius, length, radius*2, new Color(1f,.81f,.27f,.12f));
-                for (float i = 0; i < length; i += 14)
-                    Box(i, -1, Mathf.Min(8, length-i), 2, Gold);
-                for (int i=0; i<3; i++)
-                {
-                    float offset = length*(i==0 ? .26f : i==1 ? .74f : 1f);
-                    var tip = new Vector3(offset, 0, 0);
-                    GUI.matrix = rotated * Matrix4x4.TRS(tip, Quaternion.Euler(0,0,32), Vector3.one);
-                    Box(-11, -1, 11, 2, Gold);
-                    GUI.matrix = rotated * Matrix4x4.TRS(tip, Quaternion.Euler(0,0,-32), Vector3.one);
-                    Box(-11, -1, 11, 2, Gold);
-                }
-                GUI.matrix = rotated;
-
-                float x = length * Mathf.Clamp01((tick-h.due)/h.travel);
-                Box(x-18, -3, 16, 6, new Color(.3f,.16f,.1f));
-                Box(x-9, -7, 4, 14, Gold);
-                if (h.kind == "club")
-                {
-                    Box(x-5, -6, 18, 12, new Color(.87f,.58f,.31f));
-                    Disc(new Vector2(x+13,0), 6, new Color(.87f,.58f,.31f));
-                }
-                else
-                {
-                    Box(x-5, -3, 20, 6, Color.white);
-                    Box(x+15, -1, 4, 2, Color.white);
-                }
+                if (length <= 0 || h.travel <= 0) continue;
+                float flight = Mathf.Clamp01((tick-h.due)/h.travel);
+                if (flight >= 1) continue;
+                float angle = Mathf.Atan2(path.y,path.x) * Mathf.Rad2Deg;
+                int index = Mathf.Min(19, (int)(Mathf.InverseLerp(h.start,h.due,tick)*20));
+                GUIUtility.RotateAroundPivot(angle, start);
+                // Keep warning width independent of clipped path length.
+                float height = h.radius * ArenaScale * 40 / 17;
+                float tip = flight * length;
+                GUI.color = new Color(1,1,1,1-flight);
+                GUI.DrawTextureWithTexCoords(new Rect(start.x+tip, start.y-height/2, length-tip, height), arrowPath,
+                    new Rect((index%4+flight)*.25f, (4-index/4)*.2f, (1-flight)*.25f, .2f));
+                GUI.color = Color.white;
+                if (tick >= h.due)
+                    SkillFrame(arrowShot, 1, 1, 0, start+Vector2.right*tip, Mathf.Max(144,168*ArenaScale), 1, .5f, 0, 1);
                 GUI.matrix = matrix;
             }
+            GUI.EndGroup();
         }
 
         bool CompactLabels()
@@ -2024,6 +2155,7 @@ namespace Hyunja
         int bodyRadius = 19;
 
         Vector2 Project(Vector2 point) => point * boardZoom + boardOffset;
+        Vector2 FighterPoint(Fighter actor) => new Vector2(68,215) + Project(Position(actor));
         Vector2 FighterPoint(float x, float y) => new Vector2(68,215) + Project(ArenaPoint(x,y));
 
         FeatureEvent feature;
@@ -2088,7 +2220,7 @@ namespace Hyunja
             if (!casting && weight <= 0) return;
             int id = casting ? castId : feature.id;
             if (!fighters.TryGetValue(id, out var p) || (casting && p.hp <= 0)) return;
-            var point = ScreenPoint(p.x,p.y);
+            var point = new Vector2(68,215) + Position(p);
             if (dense && markers.TryGetValue(id, out var mark))
                 point = new Vector2(68,215) + (mark - new Vector2(68,215) - boardOffset) / boardZoom;
             if (casting) weight = Mathf.Clamp01(Mathf.Min(age/.12f,(1-age)/.34f));
@@ -2152,6 +2284,20 @@ namespace Hyunja
         static Vector2 Cell(int index) => new Vector2(
             21 + index % CrowdColumns * MarkerWidth, 28 + index / CrowdColumns * MarkerHeight);
 
+        // Assign cells only once per packet. Interpolate the packed endpoints
+        // together so every layer uses the same center even inside a crowd.
+        readonly Dictionary<int, (Vector2 from, Vector2 to)> markerPaths = new();
+
+        void SampleCrowd()
+        {
+            foreach (var entry in markerPaths)
+            {
+                var path = entry.Value;
+                float t = travel.TryGetValue(entry.Key, out var movement) ? movement.Progress(motionTime) : 1;
+                markers[entry.Key] = Vector2.Lerp(path.from, path.to, t);
+            }
+        }
+
         void LayoutCrowd()
         {
             var min = new Vector2(960,600);
@@ -2159,7 +2305,7 @@ namespace Hyunja
             foreach (var p in state.players)
             {
                 if (p.hp <= 0) continue;
-                var point = Position(p);
+                var point = ArenaPoint(p.x, p.y);
                 min = Vector2.Min(min, point);
                 max = Vector2.Max(max, point);
             }
@@ -2167,14 +2313,14 @@ namespace Hyunja
                                                    534 / Mathf.Max(1,max.y-min.y)));
             var center = (min+max)/2;
             boardOffset = new Vector2(480,300) - center*boardZoom;
-            markers.Clear();
+            markerPaths.Clear();
             occupied.Clear();
             Array.Clear(reserved, 0, reserved.Length);
             int available = reserved.Length, remaining = state.alive;
             foreach (var p in state.players)
             {
                 if (p.hp <= 0) continue;
-                var point = Project(Position(p));
+                var point = Project(ArenaPoint(p.x, p.y));
                 var rect = new Rect(point.x-17,point.y-17,MarkerWidth,MarkerHeight);
                 bool overlaps = false;
                 foreach (var other in occupied)
@@ -2212,8 +2358,10 @@ namespace Hyunja
                 }
                 remaining--;
                 occupied.Add(rect);
-                markers[p.id] = point + new Vector2(68,215);
+                point += new Vector2(68,215);
+                markerPaths[p.id] = (markers.TryGetValue(p.id, out var from) ? from : point, point);
             }
+            markers.Clear();
         }
 
         void DrawCrowdLinks()
@@ -2222,7 +2370,7 @@ namespace Hyunja
             foreach (var p in state.players)
             {
                 if (!markers.TryGetValue(p.id, out var point)) continue;
-                var anchor = FighterPoint(p.x,p.y);
+                var anchor = FighterPoint(p);
                 var delta = point-anchor;
                 if (delta.sqrMagnitude <= 256) continue;
                 GUIUtility.RotateAroundPivot(Mathf.Atan2(delta.y,delta.x)*Mathf.Rad2Deg, anchor);
@@ -2290,7 +2438,7 @@ namespace Hyunja
                 else if (cue.kind is "TU1" or "TU2" or "TU3" or "HU3")
                 {
                     if (fighters.TryGetValue(cue.owner, out var caster))
-                        center = ScreenPoint(caster.x, caster.y);
+                        center = new Vector2(68,215) + Position(caster);
                     float radius = cue.kind == "TU2" ? 172.8f : cue.kind == "HU3" ? 108 : 144;
                     Disc(center,radius*ArenaScale,cue.kind == "HU3" ? Gold : rangeColor,2);
                 }
@@ -2332,7 +2480,7 @@ namespace Hyunja
                 foreach (var fighter in state.players)
                 {
                     if (fighter.hp <= 0) continue;
-                    var center = FighterPoint(fighter.x, fighter.y);
+                    var center = FighterPoint(fighter);
                     occupied.Add(new Rect(center.x-bodyRadius-5, center.y-bodyRadius-12, 2*bodyRadius+10, 2*bodyRadius+17));
                 }
             }
@@ -2341,14 +2489,13 @@ namespace Hyunja
             {
                 if (p.hp <= 0)
                 {
-                    if (mountainBursts.ContainsKey(p.id)) DrawMountainMark(p, FighterPoint(p.x,p.y), bodyRadius);
+                    if (mountainBursts.ContainsKey(p.id)) DrawMountainMark(p, FighterPoint(p), bodyRadius);
                     continue;
                 }
-                var pose = impacts.TryGetValue(p.id, out var impact) ? impact.Pose(p, Time.unscaledTimeAsDouble) : p;
                 bool hasAugment = !string.IsNullOrEmpty(p.augment);
                 if (hasAugment) augmented++;
                 if (blinking.Contains(p.id)) continue;
-                var point = FighterPoint(pose.x, pose.y);
+                var point = FighterPoint(p);
                 float x = point.x, y = point.y;
                 Color color = p.mode == "attack" ? Red : p.mode == "guard" ? Mint : Blue;
                 string mode = p.mode == "attack" ? "공격" : p.mode == "guard" ? "수비" : "회피";
@@ -2406,20 +2553,7 @@ namespace Hyunja
                 GUI.EndGroup();
                 GUI.EndGroup();
             }
-            if (state.alive <= DetailLimit && state.hazards != null)
-            {
-                foreach (var hazard in state.hazards)
-                {
-                    if (hazard.due <= state.tick) continue;
-                    int n = 0;
-                    foreach (var other in state.hazards) if (other.batch == hazard.batch) n++;
-                    float seconds = (hazard.due-state.tick)*room.rules.tickMs/1000f;
-                    bool rocks = hazard.kind == "rock";
-                    string title = rocks ? $"바위 낙하 {n}곳" : $"무기 발사 {n}개";
-                    Label(388, 217, 320, $"{title}  ·  {seconds:0.0}초", 16, rocks ? Red : Gold, TextAnchor.MiddleCenter);
-                    break;
-                }
-            }
+            if (state.phase == "battle") DrawCharges();
             DrawDamage(dense);
             string heading = state.phase == "selection" ? $"선택 완료 {state.picked}/{state.selecting}명" :
                 state.alive == 2 ? "최후의 결투" : $"문파 {augmented}명";
@@ -2442,7 +2576,7 @@ namespace Hyunja
                 var h = state.hits[state.hits.Length-1-i];
                 string source = h.kind switch
                 {
-                    "rock" => "바위", "sword" => "검", "club" => "몽둥이", _ => h.from.ToString()
+                    "rock" => "바위", "arrow" => "화살", _ => h.from.ToString()
                 };
                 int row = 708 + i*37;
                 Label(1098, row, 62, $"#{h.id}", 15, Color.white);

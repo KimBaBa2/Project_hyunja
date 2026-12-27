@@ -11,6 +11,8 @@ function replay(loadout,ticks,mode='attack'){
     augment:{H:'hwasan',S:'shaolin',T:'tang'}[loadout[0]]});
   const q=Object.assign(m.join({nickname:'상대'}),{x:536,y:450,ready:999,
     cards:'S02 S06 S07 S11 S13 SU1'.split(' '),augment:'shaolin'});
+  const pauseFlurry=mode==='guard'&&p.cards[5]==='SU1';
+  if(pauseFlurry)p.mode='attack';
   const {encodeFrame,decodeFrame}=globalThis.battleFrame;
   return ticks.map(t=>{
     while(m.tick<t){
@@ -18,7 +20,10 @@ function replay(loadout,ticks,mode='attack'){
         p.stored=3;
         m.choose(p,{type:'choose',seq:1,mode:'attack'});
       }
-      if(m.tick===1&&mode==='guard'&&p.augment==='shaolin')ultimate(p,m.tick,[p,q]);
+      if(m.tick===1&&pauseFlurry){
+        assert.equal(ultimate(p,m.tick,[p,q]),'applied');
+        m.choose(p,{type:'choose',seq:1,mode:'guard'});
+      }
       m.step();
     }
     const s=nearby(m.snapshot(),p);
@@ -80,7 +85,7 @@ try{
   await sample('follow',replay('S02 S05 S07 S11 S13 SU1',[7,8]),[/추가타  12/,/−12/]);
   await sample('normal-stack',replay('T02 T06 T07 T12 T13 TU1',[36,37]),[],/−[0-9]|독 [0-9]|폭발 임박/);
   await sample('stack',replay('T02 T04 T07 T12 T13 TU1',[36,37]),[],/−[0-9]|독 [0-9]|폭발 임박/);
-  await sample('poison',replay('T02 T04 T07 T12 T13 TU1',[48,49]),[/오독 폭발  72/,/−72/],/독 4\/5/);
+  await sample('poison',replay('T02 T04 T07 T12 T13 TU1',[48,49]),[/오독 폭발  90/,/−90/],/독 4\/5/);
   await sample('poison-impact',replay('T02 T04 T07 T12 T13 TU1',[52,53]),[]);
   await sample('wait',replay('S02 S05 S07 S11 S13 SU1',[1,2],'guard'),[/연권 · 공격 대기/],/명중|−[0-9]/);
   await sample('finish',replay('S02 S05 S07 S11 S13 SU1',[61,62],'guard'),[],/연권|명중|−[0-9]/);

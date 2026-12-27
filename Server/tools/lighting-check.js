@@ -174,7 +174,7 @@ function checkPixels(state) {
     update({...visible,tick:12});
     expect(lighting.lights[0].power>=first,'new poison on re-entry');
   }
-  const durations={HU1:8,HU2:24,HU3:12,SU1:60,SU2:120,SU3:60,TU1:24,TU2:60,TU3:12};
+  const durations={HU1:8,HU2:24,HU3:12,SU1:60,SU2:80,SU3:60,TU1:24,TU2:60,TU3:12};
   const cue=kind=>({kind,x:center.x,y:center.y,owner:1,target:1,angle:0,start:state.tick+2,until:state.tick+2+durations[kind]});
   // The two back layers can extend down to the ankles. Check the whole pose,
   // including simultaneous lighting of the selected hair and body.
@@ -318,7 +318,7 @@ async function check(page,phone) {
   await capture(page,view+'-still');
   await page.evaluate(state=>{
     const cues=['HU3','SU2','TU2'].map((kind,i)=>({
-      ...state.players[i],owner:state.players[i].id,kind,start:2,until:[14,122,62][i]
+      ...state.players[i],owner:state.players[i].id,kind,start:2,until:[14,82,62][i]
     }));
     clock=100;
     update({...state,tick:2,cues});
