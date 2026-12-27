@@ -1458,10 +1458,11 @@ function crowdCamera(living, world, w, h, top) {
 // The phone receives only nearby players. Use the match total on both views.
 const detailLimit = 16;
 const spriteSize = 32;
-function crowdMarkers(players, positions, focusId, w, h, top, focusColor, hideDetails) {
-  // Ignore transparent margins of the 32px sprite when reserving space.
+function crowdMarkers(players, positions, focusId, w, h, top, focusColor, hideDetails, r) {
+  // Reserve the painted sprite including its one-pixel source border.
+  const extra = Math.max(0, Math.ceil(r*34/32)-17);
   const bottom = h-46;
-  const cellHeight = hideDetails ? 34 : wall ? 58 : 48;
+  const cellHeight = hideDetails ? 34 : wall ? 58+2*extra : 48;
   const offset = hideDetails ? 0 : wall ? 11 : 6;
   const visible = players.filter(p=>{
     const {x,y} = positions.get(p.id);
@@ -1530,7 +1531,7 @@ function crowdMarkers(players, positions, focusId, w, h, top, focusColor, hideDe
     remaining--;
     const box = {x,y:y-offset,half:cellWidth/2,radius:cellHeight/2};
     taken.push(box);
-    markers.set(p.id,{x,y,anchor,box});
+    markers.set(p.id,{x,y,anchor,box,extra});
   }
   ctx.save();
   ctx.lineWidth=1;
@@ -1574,17 +1575,18 @@ function drawMarker(p, mark, color, r) {
   const {x,name,half}=mark;
   const y=mark.y-effectGap(p);
   if (wall) {
+    const lift = mark.extra;
     const width = mark.box.half*2-4;
     const title = p.nickname && width>=60 ? p.nickname+' #'+p.id : '#'+p.id;
     ctx.fillStyle='#081324ed';
     ctx.beginPath();
-    ctx.roundRect(x-width/2,y-39,width,22,4);
+    ctx.roundRect(x-width/2,y-39-lift,width,22,4);
     ctx.fill();
     ctx.font='bold 13px sans-serif';
     ctx.fillStyle='#f1f7ff';
-    ctx.fillText(title,x,y-30,width-6);
+    ctx.fillText(title,x,y-30-lift,width-6);
     ctx.fillStyle=color;
-    ctx.fillRect(x-width/2+2,y-22,(width-4)*p.hp/rules.maxHp,3);
+    ctx.fillRect(x-width/2+2,y-22-lift,(width-4)*p.hp/rules.maxHp,3);
     return;
   }
   const primary=!!name;
@@ -1694,15 +1696,21 @@ function draw() {
   const compactFinal = wall && frame.phase==='battle' && !hideDetails &&
     living.some((p,i)=>living.some((q,j)=>i<j &&
       Math.abs(p.x-q.x)*scale<130 && Math.abs(p.y-q.y)*scale<128));
-  const r = wall && studio?.duel ? Math.max(16,Math.min(32,scale*20)) :
-    dense || compactFinal || crowded ? spriteSize/2 : wall ? Math.min(20,Math.max(16,scale * 23)) : Math.min(18,Math.max(16,scale * 18));
+  // Compact labels can still be needed at close range with only a few survivors.
+  // Keep the crowd grid at native size and bound zoom for readability on small screens.
+  let r = spriteSize/2;
+  if (!dense && (frame.phase==='battle' || frame.result)) {
+    r = Math.max(12, Math.min(wall ? 40 : 24, scale * (wall ? 16 : 18)));
+  } else if (!dense && !crowded) {
+    r = wall ? Math.min(20,Math.max(16,scale*23)) : Math.min(18,Math.max(16,scale*18));
+  }
   // Keep the camera on the caster, but hide the body, shadow and labels until landing.
   const visible = p => plumBlinks.get(p.id)?.kind !== 'HU3';
   const players = frame.players.filter(visible);
   if (!wall) players.sort((a,b) =>
     Number(b.id === focusId) - Number(a.id === focusId));
   const focusColor = frame.watching ? '#75d6ff' : '#ffdf47';
-  const markers = dense || (compactFinal && !studio?.duel) ? crowdMarkers(players,positions,focusId,w,h,top,focusColor,hideDetails) : null;
+  const markers = dense || (compactFinal && !studio?.duel) ? crowdMarkers(players,positions,focusId,w,h,top,focusColor,hideDetails,r) : null;
   const tick = frame.tick + (now-tickArrived)/rules.tickMs;
   lighting.ground(ctx,players.filter(p=>p.hp && (!markers || markers.has(p.id))),markers || positions,r);
   drawPlumBlinks(tick,ox,oy,scale,crowded,false);

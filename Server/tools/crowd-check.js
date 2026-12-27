@@ -60,7 +60,11 @@ try {
       return {sprites:boxes.length-tags-bars,collisions,outside,sizes:[...sizes],tags,bars};
     },state);
     if (name) await page.screenshot({path:'../Logs/'+name+'.png'});
-    assert.deepEqual(result,{sprites:expected,collisions:0,outside:0,sizes:['34,34,34,34'],tags:details,bars:details});
+    const scale = details && await page.evaluate(()=>studio.lastLens.scale);
+    const size = details ? Math.round(Math.max(24,Math.min(80,32*scale))) : 32;
+    const painted = size*34/32;
+    assert.deepEqual(result,{sprites:expected,collisions:0,outside:0,sizes:['34,34,'+painted+','+painted],tags:details,bars:details});
+    return size;
   }
 
   for (const [width,height] of [[1366,768],[1280,720],[1920,1080],[761,560],[375,800],[320,568]]) {
@@ -98,13 +102,37 @@ try {
 
   // Sample a spread-out final group so every label and bar is countable.
   match.players.forEach((p,i)=>Object.assign(p,{x:300+(i%4)*285,y:180+Math.floor(i/4)*180,hp:i<16?300:0}));
-  await check(wall,match.snapshot(),16,'final-16',16);
+  const far = await check(wall,match.snapshot(),16,'final-16',16);
   for (const p of match.players) Object.assign(p,{x:480,y:300});
   for (const [width,height] of [[1366,768],[761,560],[375,800],[320,568]]) {
     await wall.setViewportSize({width,height});
-    await check(wall,match.snapshot(),16,null,16);
+    const near = await check(wall,match.snapshot(),16,null,16);
+    if (width===1366) assert.ok(near>far, 'zoom in enlarges all 16 fighters');
   }
   console.log('PASS 16 survivors with labels and health bars');
+
+  await phone.setViewportSize({width:390,height:844});
+  async function phoneSize(distance,count) {
+    match.players.forEach((p,i)=>Object.assign(p,{hp:i<count?300:0,x:480+(i?distance:0)}));
+    return phone.evaluate(state=>{
+      frame=null;
+      update({...state,selfId:1,spectators:0});
+      const original=lighting.sprite;
+      let size;
+      lighting.sprite=function(...args) {
+        size=args[6];
+        return original.apply(this,args);
+      };
+      try { draw(); } finally { lighting.sprite=original; }
+      return size;
+    },nearby(match.snapshot(),match.players[0]));
+  }
+  assert.equal(await phoneSize(90,7),32);
+  const distant = await phoneSize(240,2);
+  const close = await phoneSize(90,2);
+  assert.ok(close>distant, 'phone zoom enlarges duelists');
+  assert.equal(await phoneSize(240,2),distant);
+  console.log('PASS phone crowd and duel zoom',distant,close);
 } finally {
   await browser?.close();
   game.close();
