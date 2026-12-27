@@ -39,13 +39,19 @@ try {
   await a.locator('[data-mode="guard"]').tap();
   await expectTitle(a,'반전매화');
   const locked = a.locator('[data-mode]:disabled .mode-time');
-  const times = await locked.allTextContents();
-  assert.equal(times.length,3);
-  assert.ok(times.every(t=>t===times[0] && /^(1\.0|0\.[1-9])초$/.test(t)));
+  assert.deepEqual(await locked.allTextContents(),['','','']);
   assert.equal(await b.locator('[data-mode]:disabled').count(),0);
-  await a.waitForFunction(t=>document.querySelector('.mode-time').textContent!==t,times[0]);
-  assert.ok(await a.locator('[data-mode=attack]').isDisabled());
+  await a.waitForFunction(()=>{
+    const masks = [...document.querySelectorAll('[data-mode]:disabled .mode-time')];
+    return masks.length===3 && masks.every(mask=>{
+      const box = mask.getBoundingClientRect();
+      const offset = box.left - mask.parentElement.getBoundingClientRect().left;
+      return offset > box.width*.35 && offset < box.width*.75;
+    });
+  },null,{timeout:1500});
   await a.screenshot({path:'../Logs/skill-title/cooldown.png'});
+  await a.waitForSelector('[data-mode=attack]:enabled',{timeout:1500});
+  assert.equal(await a.locator('.mode-time:visible').count(),0);
   assert.notEqual(await title(b).textContent(),'반전매화');
   await a.locator('[data-mode="evade"]').tap();
   await expectTitle(a,'회풍검');

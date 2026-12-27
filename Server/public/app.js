@@ -2,6 +2,7 @@
 const $ = id => document.getElementById(id);
 const wall = Boolean($('invite'));
 if (wall && window !== window.top) document.querySelector('.wall').classList.add('embedded');
+const actions = document.querySelector('.actions');
 const buttons = [...document.querySelectorAll('button[data-mode]')];
 const names = {attack:'공격', guard:'수비', evade:'회피'};
 const colors = {attack:'#ff9776', guard:'#59e3ba', evade:'#95c7ff'};
@@ -168,6 +169,7 @@ function status(text, online = false) {
 
 function enable(value, allowAugment = false) {
   active = value;
+  if (!value) actions?.classList.remove('cooling');
   canAugment = allowAugment;
   for (const button of buttons) button.disabled = !value;
   if (!wall && !canAugment) {
@@ -272,10 +274,14 @@ function setMode(player) {
   for (const button of buttons) button.setAttribute('aria-pressed', String(button.dataset.mode === player.mode));
   label('killBonus', frame.kills ? frame.kills + '킬 · 공격력 +' + frame.kills * rules.attackPerKill : '');
   const remaining = frame.modeLeft || 0;
-  const countdown = remaining ? (Math.ceil(remaining*rules.tickMs/100)/10).toFixed(1)+'초' : '';
+  actions.classList.toggle('cooling', active && remaining > 0);
+  if (remaining) {
+    // The server locks all modes for one second. Follow its ticks even after reconnect.
+    const progress = Math.max(0, 1 - remaining * rules.tickMs / 1000);
+    actions.style.setProperty('--mode-progress', progress * 100 + '%');
+  }
   for(const button of buttons){
     button.disabled = !active || remaining > 0 || (button.dataset.mode==='evade' && stunned);
-    button.querySelector('.mode-time').textContent = countdown;
     if(button.dataset.mode==='evade'){
       const seconds=Math.ceil(frame.stealthLeft*rules.tickMs/1000);
       button.querySelector('small').textContent=player.augment==='tang' && frame.cards?.length
