@@ -32,7 +32,6 @@ namespace Hyunja
         readonly List<SpriteRenderer> bodies = new();
         readonly List<(Rect bounds, bool hidden)> feet = new();
         readonly List<Light2D> lights = new();
-        readonly Dictionary<int,int> sprays = new();
         readonly List<(Hazard cue, Vector2 at)> endings = new();
         int bodyCount, lightCount;
         bool translucent;
@@ -118,7 +117,6 @@ namespace Hyunja
 
         public void Reset()
         {
-            sprays.Clear();
             endings.Clear();
             camera.enabled = false;
             bodyCount = lightCount = 0;
@@ -143,11 +141,6 @@ namespace Hyunja
                         ? new Vector2(p.x,p.y) : new Vector2(c.x,c.y);
                     endings.Add((c, at));
                 }
-            }
-            foreach (var p in next.players)
-            {
-                if (p.spraying && p.hp > 0) sprays.TryAdd(p.id, next.tick);
-                else sprays.Remove(p.id);
             }
         }
 
@@ -274,10 +267,6 @@ namespace Hyunja
         public void Combat(BattleState state, Dictionary<int,Fighter> players, AugmentOption fist, float tick,
                            Dictionary<int,Hazard> flurries)
         {
-            foreach (var p in state.players)
-                if (p.hp > 0 && p.spraying && sprays.TryGetValue(p.id, out int start))
-                    Glow(Mint, new Vector2(p.x,p.y), p.reach > 0 ? p.reach : 86.4f, 1 - (tick-start)/4);
-
             foreach (var s in state.swings)
             {
                 float age = tick - s.tick;

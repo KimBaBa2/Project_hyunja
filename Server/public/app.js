@@ -758,7 +758,7 @@ function updateEffects(state, now) {
     }
   }
   if (state.tick === frame.tick || frame.phase !== 'battle') return;
-  feedback.collect(state,frame,now,rules.tickMs);
+  feedback.collect(state,frame,now,rules.tickMs,augments.get('tang')?.reach);
   // Do not let a simultaneous heal erase impact strength. Two broadcast
   // ticks may contain very different hits on the same fighter.
   const losses = new Map();
@@ -950,6 +950,7 @@ const skills = {
   gold:skillSheet('Gold',64,60,12),
   mint:skillSheet('Mint',64,60,12),
   wall:skillSheet('Wall',160,134,10),
+  wind:skillSheet('PoisonWind',192,192,5),
   fan:skillSheet('Fan',160,160,8),
   rain:skillSheet('Rain',160,160,8)
 };
@@ -1746,33 +1747,26 @@ function draw() {
     }
     ctx.restore();
   }
+  const windOpacity=crowded ? Math.max(.12,Math.min(.55,12/Math.max(1,feedback.winds.length))) : 1;
+  for (let i=feedback.winds.length-1;i>=0;i--) {
+    const wind=feedback.winds[i];
+    const age=now-wind.start;
+    if (age>=500) { feedback.winds.splice(i,1); continue; }
+    skillFrame(skills.wind,Math.floor(age*.03),ox+wind.x*scale,oy+wind.y*scale,
+      wind.reach*scale*(44/14),.5,.5,0,windOpacity);
+  }
   for (const p of frame.players) {
-    if (!p.hp || (p.aim < 0 && !p.spraying)) continue;
+    if (!p.hp || p.aim < 0) continue;
     const option = p.reach?p:augments.get(p.augment);
     if (!option) continue;
-    const trail=p.spraying&&feedback.origins.get(p.id);
-    const origin=trail&&now<trail.until?trail:null;
-    const {x,y}=origin?{x:ox+origin.x*scale,y:oy+origin.y*scale}:positions.get(p.id);
+    const {x,y}=positions.get(p.id);
     ctx.save();
     ctx.translate(x,y);
-    if (p.aim >= 0) {
-      ctx.rotate(p.aim*Math.PI/180);
-      ctx.fillStyle = crowded ? '#d9510d33' : '#d9510d5c';
-      ctx.fillRect(0,-option.width*scale/2,option.reach*scale,option.width*scale);
-      ctx.fillStyle = '#a43e0e';
-      ctx.fillRect(0,-1,option.reach*scale,2);
-    } else {
-      const age = tick-(lighting.sprays.get(p.id) ?? tick);
-      if (frame.phase === 'battle' && p.spraying) {
-        const at = origin||world.get(p.id);
-        lighting.add(mint,at.x,at.y,option.reach,1-age/4);
-      }
-      ctx.beginPath();
-      ctx.arc(0,0,option.reach*scale,0,2*Math.PI);
-      ctx.strokeStyle = crowded ? '#0575478c' : '#057547';
-      ctx.lineWidth = 2 + Math.max(0,1-age/4);
-      ctx.stroke();
-    }
+    ctx.rotate(p.aim*Math.PI/180);
+    ctx.fillStyle = crowded ? '#d9510d33' : '#d9510d5c';
+    ctx.fillRect(0,-option.width*scale/2,option.reach*scale,option.width*scale);
+    ctx.fillStyle = '#a43e0e';
+    ctx.fillRect(0,-1,option.reach*scale,2);
     ctx.restore();
   }
   const self = focus && frame.players.find(p => p.id === focusId);

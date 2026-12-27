@@ -511,12 +511,80 @@ try{
       return points;
     });
     assert.deepEqual(centers,[[53,20],[714,450],[714,450]]);
+
+    // Reuse the renderer and camera, including the phone's real two-tick codec.
+    const windMatch=new Match();
+    const count=mobile ? 2 : 150;
+    for(let i=0;i<count;i++)Object.assign(windMatch.join(),{
+      augment:'tang',x:450+40*(i%15),y:280+36*Math.floor(i/15),ready:999
+    });
+    const windState=tick=>{
+      windMatch.tick=tick;
+      const state={...windMatch.snapshot(),phase:'battle',spectators:0};
+      const p=state.players[0];
+      if(tick===12){
+        for(const actor of state.players)Object.assign(actor,{spraying:true,actionMask:1});
+        Object.assign(p,{actionMask:3,reach:86.4,width:36});
+        state.feedback=[{owner:p.id,target:p.id,kind:'T13',tick:11,x:490,y:280,value:0}];
+      }
+      if(!mobile)return state;
+      return {...nearby(state,p),selfId:p.id};
+    };
+    const result=await page.evaluate(({states,mobile})=>{
+      const [before,cast,tail]=states.map(view=>{
+        if(!mobile)return view;
+        const {encodeFrame,decodeFrame}=globalThis.battleFrame;
+        const names=Object.fromEntries(view.players.map(p=>[p.id,p.nickname]));
+        return decodeFrame(encodeFrame(view,{id:view.selfId},rules),rules,view,names);
+      });
+      frame=null;
+      let clock=500;
+      performance.now=()=>clock;
+      update(before);
+      clock=600;
+      update(cast);
+      update(cast);
+      const releases=feedback.winds.slice();
+      clock=850;
+      update(tail);
+      const drawWind=()=>{
+        const original=ctx.drawImage;
+        let draws=0;
+        ctx.drawImage=function(image,...args){
+          if(image===skills.wind.image)draws++;
+          return original.call(this,image,...args);
+        };
+        try{draw()}finally{ctx.drawImage=original;}
+        return draws;
+      };
+      const during=drawWind();
+      clock=1050;
+      const last=drawWind();
+      clock=1100;
+      const expired=drawWind();
+      frame=null;
+      clock=1500;
+      update(before);
+      clock=1600;
+      if(mobile){
+        cast.feedback=[];
+        for(const p of cast.players)p.actionMask=p.id===cast.selfId ? 1 : 0;
+      }
+      update(cast);
+      clock=1750;
+      draw();
+      return {during,last,expired,first:releases.slice(0,2)};
+    },{states:[10,12,17].map(windState),mobile});
+    await page.screenshot({path:dir+'/wind-'+screen+'.png'});
+    assert.deepEqual(result,{during:count+1,last:count,expired:0,first:[
+      {x:490,y:280,reach:64.8,start:550},{x:450,y:280,reach:86.4,start:600}
+    ]});
     await page.close();
   }
   // The web sheets are lossless WebP. Read stored pixels through WebGL, because a 2D canvas
   // premultiplies alpha and rounds the two formats differently.
   const compare=await browser.newPage();
-  for(const name of ['QuickFist','MountainBreakFistMark','HundredStepFist','Fist','Gold','Mint','Fan','Rain','Wall','InkSlash','PlumSeal','PlumBlink','VeilBack','VeilFront','Parry','QiGuard','QiGuardHit','ForceStack','ForceCombo','WhirlBack','WhirlFront','PlumAfterimage','DiamondBody','Rebound','LionRoar','WallBreakPalm','ThousandWeight','DiamondStep','GuardingQi']){
+  for(const name of ['PoisonWind','QuickFist','MountainBreakFistMark','HundredStepFist','Fist','Gold','Mint','Fan','Rain','Wall','InkSlash','PlumSeal','PlumBlink','VeilBack','VeilFront','Parry','QiGuard','QiGuardHit','ForceStack','ForceCombo','WhirlBack','WhirlFront','PlumAfterimage','DiamondBody','Rebound','LionRoar','WallBreakPalm','ThousandWeight','DiamondStep','GuardingQi']){
     const web=await readFile('public/Skill'+name+'.webp','base64');
     const unity=await readFile('../Assets/Resources/Skill'+name+'.png.bytes','base64');
     const same=await compare.evaluate(async ({urls,mark})=>{
@@ -543,7 +611,7 @@ try{
     assert.ok(same,'Skill'+name+' differs from the Unity sheet');
   }
   assert.deepEqual(errors,[]);
-  console.log('Verified all 29 sheets including five Shaolin effects, Rebound, Mountain Break Fist, Diamond Body, Quick Fist, Hundred Step Fist, Plum Afterimage, Whirlwind Sword, Qi Guard, Sword Veil and three parries, burst/finisher frames, expiry, camera cut, repeated snapshot and Unity pixel parity');
+  console.log('Verified all 30 sheets including Poison Wind, five Shaolin effects, Rebound, Mountain Break Fist, Diamond Body, Quick Fist, Hundred Step Fist, Plum Afterimage, Whirlwind Sword, Qi Guard, Sword Veil and three parries, burst/finisher frames, expiry, camera cut, repeated snapshot and Unity pixel parity');
 }finally{
   await browser?.close();
   game.close();

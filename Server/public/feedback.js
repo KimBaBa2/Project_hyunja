@@ -18,12 +18,12 @@ globalThis.createBattleFeedback = function createBattleFeedback(ctx,wall) {
     poison:'독 폭발',counter:'반격',evade:'무효'
   };
   const strong=new Set(['H04','H09','HU1','HU2','HU3','SU1','TU3']);
-  const popups=[],active=[],origins=new Map();
+  const popups=[],active=[],winds=[];
   let message=null;
   function reset(){
     active.length=0;
     popups.length=0;
-    origins.clear();
+    winds.length=0;
     message=null;
   }
   function announce(text,color,start,rank){
@@ -37,7 +37,7 @@ globalThis.createBattleFeedback = function createBattleFeedback(ctx,wall) {
     if(popups.length>=32)popups.shift();
     popups.push({target:e.target,x:e.x,y:e.y,start,label,color,big,lane});
   }
-  function collect(state,prev,now,tickMs){
+  function collect(state,prev,now,tickMs,baseReach){
     const people=new Map(state.players.map(p=>[p.id,p]));
     const focus=wall?0:state.watching||state.selfId;
     const mine=people.get(focus);
@@ -46,6 +46,20 @@ globalThis.createBattleFeedback = function createBattleFeedback(ctx,wall) {
     const grouped=new Map();
     let victims=0,kills=0;
     const events=(state.feedback||[]).filter(e=>fresh(e.tick));
+    // A phone snapshot can contain two releases. Match each to its own cast point.
+    for(const p of state.players){
+      if(p.augment!=='tang'||!p.spraying||!p.hp)continue;
+      for(let age=1;age>=0;age--){
+        const tick=state.tick-age;
+        if(!fresh(tick)||!(p.actionMask & (1<<age)))continue;
+        const cue=events.find(e=>e.owner===p.id&&e.tick===tick&&
+          (e.kind==='T13'||e.kind==='T07'||e.kind==='T15'));
+        const at=cue||p;
+        // Only the newer release has a radius in a double snapshot.
+        const reach=age && p.actionMask===3 && cue ? (cue.kind==='T13' ? 64.8 : baseReach) : p.reach||baseReach;
+        winds.push({x:at.x,y:at.y,reach,start:now-age*tickMs});
+      }
+    }
     const previousTargets=new Set(events.filter(e=>e.tick<state.tick&&e.target&&damage.has(e.kind)).map(e=>e.target));
     for(const cue of state.cues||[])if(cue.kind==='H07Parry'&&fresh(cue.start)&&cue.owner===focus)
       announce('패링 · '+cue.guards+'회 남음',ice,now,3);
@@ -61,7 +75,6 @@ globalThis.createBattleFeedback = function createBattleFeedback(ctx,wall) {
       }
       const color=colors[people.get(owner)?.augment]||({H:fire,S:gold,T:mint})[kind[0]]||gold;
       const start=now+(e.tick===state.tick&&previousTargets.has(target)?tickMs:0);
-      if(kind==='T13'||kind==='T07'||kind==='T15')origins.set(owner,{x:e.x,y:e.y,until:now+200-(state.tick-e.tick)*tickMs});
       if(target&&damage.has(kind)){
         if(!value)continue;
         const key=e.tick+':'+owner+':'+target;
@@ -88,7 +101,7 @@ globalThis.createBattleFeedback = function createBattleFeedback(ctx,wall) {
         else if(kind==='counter')announce('반격 · '+value+'명',gold,now,3);
         else if(labels[kind]&&kind!=='H14')announce(labels[kind],color,now,2);
       }
-      if(kind!=='S03'&&kind!=='counter')active.push({...e,color,start});
+      if(kind!=='S03'&&kind!=='counter'&&kind!=='T07'&&kind!=='T15')active.push({...e,color,start});
     }
     // The hit log overlaps feedback, but also contains hazards and basic attacks.
     // Each stream can be truncated separately. Never add the two totals together.
@@ -150,7 +163,6 @@ globalThis.createBattleFeedback = function createBattleFeedback(ctx,wall) {
     ctx.save();
     ctx.lineJoin=ctx.lineCap='round';
     ctx.textAlign='center';ctx.textBaseline='middle';
-    for(const [id,v] of origins)if(v.until<=now)origins.delete(id);
     for(let i=active.length-1;i>=0;i--){
       const e=active[i],{owner,target,kind,value}=e;
       const t=(now-e.start)/(kind==='kill'?450:e.impact?240:320);
@@ -278,5 +290,5 @@ globalThis.createBattleFeedback = function createBattleFeedback(ctx,wall) {
     });
     ctx.restore();
   }
-  return {reset,collect,world,status,origins,get active(){return active.length>0||popups.length>0;}};
+  return {reset,collect,world,status,winds,get active(){return winds.length>0||active.length>0||popups.length>0;}};
 };

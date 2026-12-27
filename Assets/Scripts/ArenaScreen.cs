@@ -149,7 +149,7 @@ namespace Hyunja
         Welcome room;
         BattleState state;
         Texture2D qr, characters, attack, attackStrong, dustSheet, thrust, background;
-        Texture2D skillFist, quickFist, hundredStep, poisonSheet, mountainMarkSheet, skillGold, skillMint, skillWall, skillFan, skillRain, skillInk, skillPlum, skillPlumBlink;
+        Texture2D skillFist, quickFist, hundredStep, poisonSheet, mountainMarkSheet, skillGold, skillMint, skillWall, poisonWind, skillFan, skillRain, skillInk, skillPlum, skillPlumBlink;
         Texture2D qiGuard, qiGuardHit;
         readonly HashSet<int> qiLabels = new();
         Texture2D veilBack, veilFront, parry, forceStack, forceCombo, whirlBack, whirlFront;
@@ -170,7 +170,7 @@ namespace Hyunja
         readonly Dictionary<int, Hazard> flurries = new();
         const float DustSeconds = 0.3f;
         readonly List<(Vector2 center, double start)> dust = new();
-        AugmentOption fist;
+        AugmentOption fist, fan;
         double arrived;
         const float SlashSeconds = 0.3f;
         readonly List<(Vector2 center, float angle, double start, float reach, bool strong)> slashes = new();
@@ -178,7 +178,7 @@ namespace Hyunja
         const double FlashSeconds = .032, ReboundSeconds = .12, ImpactSeconds = .22;
         readonly Dictionary<int, Impact> impacts = new();
         readonly Dictionary<(int tick, int target), (int attacker, int damage)> contacts = new();
-        readonly Dictionary<int, CombatFeedback> sprayOrigins = new();
+        readonly List<(Vector2 center, float radius, double start)> winds = new();
         readonly List<(CombatFeedback cue, Accent accent, double start)> accents = new();
         readonly Dictionary<int, AttackMotion> motions = new();
         // Frame playback survives the short lunge and simultaneous hit recoil.
@@ -344,6 +344,7 @@ namespace Hyunja
             skillGold = LoadSheet("SkillGold.png");
             skillMint = LoadSheet("SkillMint.png");
             skillWall = LoadSheet("SkillWall.png");
+            poisonWind = LoadSheet("SkillPoisonWind.png");
             skillFan = LoadSheet("SkillFan.png");
             skillRain = LoadSheet("SkillRain.png");
             skillInk = LoadSheet("SkillInkSlash.png");
@@ -391,6 +392,7 @@ namespace Hyunja
             if (skillGold) Destroy(skillGold);
             if (skillMint) Destroy(skillMint);
             if (skillWall) Destroy(skillWall);
+            if (poisonWind) Destroy(poisonWind);
             if (skillFan) Destroy(skillFan);
             if (skillRain) Destroy(skillRain);
             if (skillInk) Destroy(skillInk);
@@ -430,6 +432,8 @@ namespace Hyunja
         {
             // A hidden Game view can stop repainting while snapshots keep arriving.
             double now = Time.unscaledTimeAsDouble;
+            for (int i = winds.Count - 1; i >= 0; i--)
+                if (now - winds[i].start >= .5) winds.RemoveAt(i);
             for (int i = specialPunches.Count - 1; i >= 0; i--)
                 if (now - specialPunches[i].start >= (specialPunches[i].swing.quick ? 13.0/30 : .5)) specialPunches.RemoveAt(i);
 
@@ -463,6 +467,7 @@ namespace Hyunja
                 ResetEffects();
                 fighters.Clear();
                 room = JsonUtility.FromJson<Welcome>(greeting);
+                fan = Array.Find(room.rules.augments, option => option.id == "tang");
                 fist = Array.Find(room.rules.augments, option => option.id == "shaolin");
                 if (qr) Destroy(qr);
                 qr = new Texture2D(2, 2, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point };
@@ -577,7 +582,7 @@ namespace Hyunja
             mountainBursts.Clear();
             impacts.Clear();
             contacts.Clear();
-            sprayOrigins.Clear();
+            winds.Clear();
             accents.Clear();
             damageLabels.Clear();
             motions.Clear();
@@ -672,6 +677,28 @@ namespace Hyunja
                 if (s.pull > 0 || s.quick) specialPunches.Add((s, now - (next.tick - s.tick) * room.rules.tickMs / 1000.0));
             }
             if (transition || state.phase != "battle") return;
+
+            // Two consecutive sprays can share a snapshot. A smoke step leaves its wind behind.
+            foreach (var p in next.players)
+            {
+                if (p.augment != "tang" || !p.spraying || p.hp <= 0) continue;
+                for (int age = 1; age >= 0; age--)
+                {
+                    int tick = next.tick - age;
+                    if (tick <= lastTick || (p.actionMask & (1 << age)) == 0) continue;
+                    var at = new Vector2(p.x, p.y);
+                    float radius = p.reach > 0 ? p.reach : fan.reach;
+                    foreach (var cue in next.feedback ?? Array.Empty<CombatFeedback>())
+                    {
+                        if (cue.owner != p.id || cue.tick != tick || cue.kind is not ("T13" or "T07" or "T15")) continue;
+                        at = new Vector2(cue.x, cue.y);
+                        // Only the newer release has a radius in a double snapshot.
+                        if (age == 1 && p.actionMask == 3) radius = cue.kind == "T13" ? 64.8f : fan.reach;
+                        break;
+                    }
+                    winds.Add((at, radius, now - age * room.rules.tickMs * .001));
+                }
+            }
 
             // A swing can hit any number of players, including zero. Only animate new releases.
             foreach (var swing in next.swings)
@@ -834,7 +861,7 @@ namespace Hyunja
             }
         }
 
-        enum Accent { None, Step, Contact, Heal, Mark, Ward, Wave, Cut, Punch, Burst, Ultimate, Kill }
+        enum Accent { None, Step, Contact, Heal, Mark, Ward, Cut, Punch, Burst, Ultimate, Kill }
 
         static double Lifetime(Accent accent) => accent switch
         {
@@ -852,7 +879,6 @@ namespace Hyunja
 
         void AddAccent(CombatFeedback cue, BattleState next, double now)
         {
-            if (cue.kind is "T13" or "T07" or "T15") sprayOrigins[cue.owner] = cue;
             if (cue.target == 0) return;
             var accent = cue.kind switch
             {
@@ -862,7 +888,6 @@ namespace Hyunja
                 "H01" or "H03" or "H04" or "H09" or "H10" or "H13" or "H14" => Accent.Cut,
                 "S04" or "S05" or "SU1" => Accent.Punch,
                 "S07" or "guard" or "charge" or "T09" or "T14" or "evade" => Accent.Ward,
-                "T07" or "T15" => Accent.Wave,
                 "heal" or "S10" or "SU2" or "T12" => Accent.Heal,
                 "T08" => Accent.Mark,
                 "H08" or "H15" or "S01" or "S02" or "S14" or "T13" or "T06" => Accent.Step,
@@ -951,11 +976,6 @@ namespace Hyunja
                         break;
                     case Accent.Ward:
                         Disc(center, 21 - t*6, color, 2);
-                        break;
-                    case Accent.Wave:
-                        const float range = 86.4f;
-                        float reach = range * ArenaScale * boardZoom;
-                        Disc(at, Mathf.Lerp(10, reach, 1 - (1-t)*(1-t)), color, 2);
                         break;
                     case Accent.Cut:
                     case Accent.Ultimate:
@@ -1613,9 +1633,17 @@ namespace Hyunja
             float scale = ArenaScale;
             GUI.BeginGroup(new Rect(68, 215, 960, 600));
             var groupMatrix = GUI.matrix;
+            float windOpacity = crowded ? Mathf.Clamp(12f / Mathf.Max(1, winds.Count), .12f, .55f) : 1;
+            // The 44-unit graph reaches 14 units either side of the pivot.
+            foreach (var wind in winds)
+            {
+                int index = (int)((Time.unscaledTimeAsDouble - wind.start) * 30);
+                SkillFrame(poisonWind, 5, 3, index, ArenaPoint(wind.center.x, wind.center.y),
+                    wind.radius * scale * (44f / 14f), .5f, .5f, 0, windOpacity);
+            }
             foreach (var p in state.players)
             {
-                if (p.hp <= 0 || (p.aim < 0 && !p.spraying)) continue;
+                if (p.hp <= 0 || p.aim < 0) continue;
                 var center = Position(p);
                 foreach (var option in room.rules.augments)
                 {
@@ -1628,15 +1656,6 @@ namespace Hyunja
                         Box(center.x, center.y - width/2, reach, width, new Color(.85f,.32f,.05f,crowded ? .20f : .36f));
                         Box(center.x, center.y - 1, reach, 2, new Color32(164, 62, 14, 255));
                         GUI.matrix = groupMatrix;
-                    }
-                    if (p.augment == "tang" && p.spraying)
-                    {
-                        // A smoke step sprays before the caster moves. Preserve that origin for all four ticks.
-                        if (sprayOrigins.TryGetValue(p.id, out var origin) && state.tick - origin.tick < 4)
-                            center = ArenaPoint(origin.x, origin.y);
-                        var bounds = new Rect(center.x - reach, center.y - reach, reach*2, reach*2);
-                        GUI.DrawTexture(bounds, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0,
-                            new Color(.02f,.46f,.28f,crowded ? .65f : 1), 3, reach);
                     }
                     break;
                 }
