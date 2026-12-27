@@ -31,6 +31,11 @@ for (const file of ['BG.webp','characters.png','attack.webp','attack-strong.webp
   assets['/arena/'+file] = [file.endsWith('.png')?'image/png':'image/webp',
     readFileSync(resolve(dir,'../Server/public',file)).toString('base64'),true];
 }
+for (const {id} of cards) {
+  const file = 'previews/'+id+'.webp';
+  const path = resolve(dir,'../Server/public',file);
+  if (existsSync(path)) assets['/arena/'+file] = ['image/webp',readFileSync(path).toString('base64'),true];
+}
 const qr = await QRCode.toBuffer(home,{errorCorrectionLevel:'M',scale:24,margin:4});
 writeFileSync(resolve(dir,'hyunja-qr.png'),qr);
 assets['/hyunja-qr.png'] = ['image/png',qr.toString('base64'),true];

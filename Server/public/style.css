@@ -66,7 +66,7 @@ button small { display:block; font-size:12px; font-weight:600; opacity:.8; margi
 #augment.chosen { background:#143b42; color:var(--sea); border-color:#2c6969; opacity:1 }
 #ultimate { background:#14233a; color:#b2c3d8; opacity:1; border-style:dashed }
 #focusAugment { flex:none; margin-right:auto; font-size:13px; color:var(--amber); font-weight:bold }
-#picker { width:min(360px,92vw); max-height:94dvh; padding:22px; border:1px solid #45617c;
+#picker { width:min(420px,96vw); max-width:96vw; max-height:98dvh; padding:16px; border:1px solid #45617c;
   border-radius:20px; color:var(--ink); background:#101f36; text-align:left }
 #picker::backdrop, #credits::backdrop { background:#060e1dcc }
 #picker h2 { font-size:clamp(18px, 6vw, 23px); letter-spacing:-.05em }
@@ -77,15 +77,15 @@ button small { display:block; font-size:12px; font-weight:600; opacity:.8; margi
 #sects [data-choice=tang] { --accent:var(--sea) }
 #pickerHint { font-size:14px; color:#c8d8ec; margin:6px 0 16px; word-break:keep-all }
 #pickerCondition { display:block; color:var(--sea) }
-#choices { --accent:var(--amber); display:grid; gap:8px }
-#choices button { display:grid; text-align:left; gap:3px; color:var(--accent);
-  padding:13px 15px; font-size:18px; background:#1d304a; border:1px solid #405879; border-left:4px solid var(--accent) }
-#choices button small { color:var(--ink); font-size:13px; font-weight:500; margin:0; opacity:1; word-break:keep-all }
-@media (max-height:500px) and (min-width:520px) {
-  #picker { width:94vw }
-  #choices { grid-template-columns:repeat(3,1fr) }
-  #pickProgress { margin:2px 0 6px }
-}
+#choices { display:grid; gap:8px }
+#choices button { --accent:var(--amber); display:grid; align-items:center; text-align:left; gap:10px;
+  grid-template-columns:clamp(90px,28vw,118px) 1fr; padding:9px; font-size:17px; line-height:1.3;
+  color:var(--accent); background:#1d304a; border:1px solid #405879; border-left:4px solid var(--accent) }
+#choices .preview { display:grid; place-items:center; aspect-ratio:184/140; font-size:12px;
+  background:#0b1a2e; color:var(--dim); overflow:hidden; border-radius:7px }
+#choices img { display:block; width:100%; height:100%; pointer-events:none }
+#choices button small { color:var(--ink); font-size:13px; line-height:1.35; font-weight:500;
+  margin-top:3px; opacity:1; word-break:keep-all; overflow-wrap:anywhere }
 #choices button:enabled:is(:hover,:focus-visible) { border-color:var(--amber) }
 #later { width:100%; padding:12px 0; margin-top:10px; border:none; background:none; color:var(--dim); font-size:15px }
 @media (max-height:730px) {
@@ -96,11 +96,25 @@ button small { display:block; font-size:12px; font-weight:600; opacity:.8; margi
   .skills { margin-bottom:5px }
   .skills button { padding:5px 0; font-size:15px }
 }
-@media (max-height:510px) {
-  #picker { padding:12px 18px }
+@media(max-height:670px), (max-width:360px) {
+  #picker { padding:10px }
   #pickerHint { font-size:12px; margin:2px 0 6px }
-  #choices button { padding:8px 12px; font-size:16px }
+  #pickProgress { margin:3px 0 6px }
+  #choices { gap:5px }
+  #choices button { padding:6px; gap:7px; font-size:16px }
   #later { padding:7px 0; margin-top:3px }
+}
+@media(max-height:510px) and (min-width:520px) {
+  #picker { width:98vw; padding:7px 10px }
+  #picker .row { float:right; margin-left:8px }
+  #picker h2 { font-size:16px }
+  #pickProgress { display:none }
+  #pickerCondition { display:inline; margin-right:8px }
+  #choices { grid-template-columns:repeat(3,minmax(0,1fr)) }
+  #choices button { grid-template-columns:1fr; align-content:start; gap:4px; padding:5px 7px }
+  #choices .preview { width:clamp(78px,24dvh,108px); justify-self:center }
+  #choices button small { font-size:12px; margin-top:1px }
+  #later { padding:4px 0 }
 }
 .metrics { color:var(--dim); font-size:12px }
 .wall { height:min(100dvh,1050px); min-height:560px; max-width:1760px;
