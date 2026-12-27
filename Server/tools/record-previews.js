@@ -49,19 +49,19 @@ const scenes = {
   S14: ['뒤로 돌진', 6, '길 옆으로 밀기'],
   S15: ['회피 중 피격', 11, '반격 충전'],
   SU1: ['필살기', 9, '3초간 연속 펀치'],
-  SU2: ['전투 중', 22, '초당 체력 +4'],
+  SU2: ['즉시 체력 +8', 26, '4초간 매초 +4'],
   SU3: ['돌벽에 가두기', 14, '공격은 통과'],
   T01: ['첫 독 2겹', 14, '한 명 맞히면 가속'],
   T02: ['넓은 첫 살포', 17, '둘 이상이면 유지'],
   T03: ['독 많은 적 추적', 9, '속도 +20%'],
   T04: ['독 5겹 쌓기', 30, '폭발 피해 72'],
-  T05: ['독 폭발', 9, '한 겹 유지'],
-  T06: ['독 폭발', 9, '옆 적에게 한 겹'],
+  T05: ['독 폭발', 9, '두 겹 유지'],
+  T06: ['독 폭발', 9, '주변에 두 겹씩'],
   T07: ['즉시 살포', 12, '연속 살포'],
   T08: ['근접 피격', 10, '공격자 중독'],
   T09: ['중독된 적', 10, '받는 피해 감소'],
   T10: ['독 지속 시간', 9, '1.5초 → 2.2초'],
-  T11: ['주변 중독자', 9, '한 명당 속도 +6%'],
+  T11: ['주변 중독자', 9, '한 명당 추격 +6%'],
   T12: ['독 폭발', 8, '체력 +3'],
   T13: ['독 뿌리기', 7, '은신 후 이탈'],
   T14: ['은신', 8, '피해 무시'],
@@ -90,8 +90,7 @@ function replay(card) {
   const attack = (who,ready)=>{who.ready=ready;mode(who,'attack');};
   if(round<=2) at(5,()=>attack(p,6));
   if(round===3 || round===4) at(5,()=>mode(p,'guard'));
-  // Start H13 in the lobby's evade stance so an attack can follow inside its
-  // one-second window without bypassing the one-second battle stance cooldown.
+  // The opening retreat keeps the original target in the preview until the return.
   if(round===5) at(id==='H13'?0:5,()=>mode(p,'evade'));
   if(round===6) at(5,()=>assert.equal(ultimate(p,match.tick,match.players),'applied',id));
   // End the retreat before the opponent leaves the thumbnail.

@@ -27,7 +27,7 @@ for(let age=0;age<=120;age++){
     caster.punch={x:1,y:0};
     punch(caster,m.players,[]);
   }
-  if([8,12,16,23,24,30,40,54,60,63,74,120].includes(age))samples.set(age,structuredClone({...m.snapshot(),spectators:0}));
+  if([8,12,16,23,24,30,40,54,60,63,74,79,80,120].includes(age))samples.set(age,structuredClone({...m.snapshot(),spectators:0}));
 }
 // Capture a real HU3 cast, including the first snapshot after landing.
 const blinkMatch=new Match();
@@ -322,6 +322,8 @@ try{
     assert.equal((await show(63,1,true)).fist,94);
     assert.equal((await show(63,1,true)).fist,94);
     assert.ok(!('fist' in await show(74)));
+    assert.ok('gold' in await show(79,2));
+    assert.ok(!('gold' in await show(80,2)));
     assert.deepEqual(await show(120),{});
     // Replay the warning disappearing without sending a second cue.
     const base = samples.get(120);

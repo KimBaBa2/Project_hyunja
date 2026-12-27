@@ -51,8 +51,83 @@ test('poison can earn multiple kills with uncapped attack, without scaling later
   a.hp=5; b.hp=10; c.x=p.x+54;
   for (const q of [a,b,c]) p.poison.set(q,{count:4,until:99});
   m.step();
-  assert.deepEqual(m.tickHits.map(h=>h.damage),[5,10,172]); // T04 deals 72 + 100 * 1.
-  assert.deepEqual([p.kills,p.hp,p.dealt],[102,p.maxHp,187]);
+  assert.deepEqual(m.tickHits.map(h=>h.damage),[5,10,154]); // Secondary T04 burst gets 54 + the original 100 kills.
+  assert.deepEqual([p.kills,p.hp,p.dealt],[102,p.maxHp,169]);
+});
+
+test('ordinary blades and HU2 limit only the extra bonus above two kills',()=>{
+  for(const [kills,follow] of [[0,6],[1,7],[2,8],[3,8],[5,8]]){
+    const [m,p]=fight('hwasan','shaolin');
+    p.kills=kills;
+    p.ready=0;
+    for(let i=0;i<7;i++)m.step();
+    assert.deepEqual(m.hits.map(h=>h.damage),[6+kills,follow]);
+    p.ready=1000;
+    p.cards[5]='HU2';
+    assert.equal(ultimate(p,m.tick,m.players),'applied');
+    for(let i=0;i<=20;i++)m.step();
+    assert.deepEqual(m.hits.slice(2).map(h=>h.damage),[6+kills,follow,follow,follow,follow,follow]);
+  }
+});
+
+test('a third kill takes effect after the tick, even during H02 and HU2, with a fresh blade timer',()=>{
+  const [m,p,q,other]=fight('hwasan','shaolin','shaolin');
+  Object.assign(p,{kills:2,first:true,ready:0,target:q});
+  p.cards[5]='HU2';
+  assert.equal(ultimate(p,m.tick,m.players),'applied');
+  other.hp=1;
+  p.extra.push([p,other,1]);
+  m.step();
+  assert.equal(p.kills,3);
+  assert.deepEqual(m.tickHits.map(h=>h.damage),[8,8,1]);
+  while(m.tick<27)m.step();
+  assert.deepEqual(m.hits.filter(h=>h.to===q.id).map(h=>[h.tick,h.damage]),
+    [[21,8],[21,8],[23,8],[25,8],[25,8],[27,9]]);
+});
+
+test('same-target blades refresh at 20 ticks and switching targets starts a separate chain',()=>{
+  const [m,p,a,b]=fight('hwasan','shaolin','shaolin');
+  p.kills=5;
+  function cut(q){
+    p.target=q;p.ready=0;
+    m.step();
+    assert.equal(m.tickHits.length,1);
+    assert.equal(m.tickHits[0].to,q.id);
+    p.ready=1000;
+    return m.tickHits[0].damage;
+  }
+  assert.equal(cut(a),11);
+  while(m.tick<39)m.step();
+  assert.equal(cut(a),8);
+  assert.equal(cut(a),11);
+  assert.equal(cut(b),11);
+  assert.equal(cut(b),8);
+});
+
+test('a repeated sword hit applies the retained two points before guard and shield',()=>{
+  const [m,p,q]=fight('hwasan','shaolin');
+  Object.assign(p,{kills:5,ready:0});
+  m.step();
+  assert.equal(m.tickHits[0].damage,11);
+  Object.assign(q,{mode:'guard',shield:2,shieldEnd:99});
+  p.ready=0;
+  m.step();
+  assert.equal(m.tickHits[0].damage,2); // floor((6 + 2) * 0.6) - 2
+  assert.equal(q.shield,0);
+});
+
+test('HU2 retains two points on later cuts without carrying over a parried first bonus',()=>{
+  for(const parry of [false,true]){
+    const [m,p,q]=fight('hwasan','hwasan');
+    p.cards[5]='HU2';p.kills=5;
+    if(parry)Object.assign(q,{parry:30,blocks:1});
+    assert.equal(ultimate(p,m.tick,m.players),'applied');
+    for(let i=0;i<=20;i++)m.step();
+    assert.deepEqual(m.hits.map(h=>h.damage),[parry?0:11,8,8,8,8,8]);
+    p.ready=0;
+    m.step();
+    assert.equal(m.tickHits[0].damage,11);
+  }
 });
 
 test('a delayed ultimate gets the bonus and heals its caster on the final elimination',()=>{

@@ -36,7 +36,11 @@ function topFive(players, stat) {
 
 function resolveDamage(hit, alive, cues) {
   const [source, target] = hit;
-  if (source) hit[2] += source.kills * RULES.attackPerKill;
+  if (source) {
+    // Only the bonus above the first two kills is gated on repeated sword hits.
+    const kills=hit[5]==='followUp' ? Math.min(source.kills,fx.unrestrictedBladeKills) : source.kills;
+    hit[2] += kills * RULES.attackPerKill;
+  }
   if (target.cards.length) return fx.damage(hit, alive, cues);
   return hit[3] === 'rock' ? hit[2] : guardedDamage(target, hit[2]);
 }

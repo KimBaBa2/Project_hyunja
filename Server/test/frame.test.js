@@ -694,7 +694,11 @@ test('Plum Blink freezes each cut and landing even if the caster is omitted',()=
     const data=encodeFrame(local,focus,RULES);
     const {cues}=decodeFrame(data,RULES,{},{});
     if(age===12)assert.deepEqual([caster.x,caster.y],[321,450]);
-    if([1,4,7,10].includes(age))cuts.push({id:cuts.length,target:cuts.length+1,x:300+cuts.length,y:450});
+    if([1,4,7,10].includes(age)){
+      // The closest fighter is both the landing target and the first cut.
+      const offset=RULES.nearbyEnemies-cuts.length;
+      cuts.push({id:cuts.length,target:offset+1,x:300+offset,y:450});
+    }
     assert.equal(data.byteLength,19+16*local.players.length+(age<16?6+cuts.length*4:0));
     if(age===16)assert.deepEqual(cues,[]);
     else assert.deepEqual(cues,[{kind:age<12?'HU3':'HU3Bloom',start:41,owner:caster.id,

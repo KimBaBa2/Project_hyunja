@@ -356,7 +356,8 @@ function cardPicker(state,previous) {
     choosing=false;
     $('picker').close();
     label('pickerTitle',category+' 선택');
-    label('pickerCondition',condition);
+    const sword=round===1&&state.options?.[0]?.sect==='hwasan';
+    label('pickerCondition',sword?'같은 적 연속 검격 시 처치 보너스 +2까지 매 타격, 초과분은 초당 1회':condition);
     $('picker').querySelector('.eyebrow').textContent=round+' / '+cardCategories.length;
     $('choices').replaceChildren(...(done ? [] : state.options).map((c,index)=>{
       const button=document.createElement('button');
@@ -449,8 +450,9 @@ function setMode(player) {
     const left=Math.ceil(((frame[button.dataset.mode+'Ready']||0)-frame.tick)*rules.tickMs/1000);
     button.querySelector('small').textContent=left>0?'기술 '+left+'초':'기술 준비';
   }
-  $('ultimate').disabled=!active||stunned||!frame.ultimate||frame.used;
-  $('ultimate').querySelector('small').textContent=frame.used?'사용 완료':frame.ultimate||'선택 대기';
+  const needsAttack=frame.cards?.[5]==='SU1'&&player.mode!=='attack';
+  $('ultimate').disabled=!active||stunned||!frame.ultimate||frame.used||needsAttack;
+  $('ultimate').querySelector('small').textContent=frame.used?'사용 완료':needsAttack?'공격 중 사용':frame.ultimate||'선택 대기';
   const start = pending.get(confirmed);
   if (start === undefined) return;
   const id = confirmed;
@@ -1354,7 +1356,7 @@ function drawSkills(positions,ox,oy,scale,r,crowded,now) {
         break;
       case 'SU2':
       case 'TU2':
-        if (owner && t < (c.kind==='SU2' ? 6 : 3))
+        if (owner && t < (c.kind==='SU2' ? 4 : 3))
           skillFrame(c.kind==='SU2'?skills.gold:skills.mint,Math.floor(t*16),cx,cy+r,4*r,.5,53/60,0,.95);
         break;
       case 'TU1':
@@ -2944,7 +2946,9 @@ function connect() {
     else if (msg.type === 'ultimateAck') {
       if (msg.status !== 'applied') {
         sound?.play('error');
-        label('current','시전 불가 · 대상과 거리 확인');
+        const id=frame?.cards?.[5];
+        label('current',id==='HU1'?'일섬 불가 · 전방 벽과 대상 확인':
+          id==='SU1'?'백팔나한권 · 공격 중 사용':'시전 불가 · 대상과 거리 확인');
       } else if (frame?.cards?.[5] === 'SU3') {
         // Phone frames omit the caster of a wall. Confirm only our own request.
         sound?.play('stone');
