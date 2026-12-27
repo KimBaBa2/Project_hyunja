@@ -30,7 +30,7 @@ const frameFeedbackCodes = new Map(frameFeedbackKinds.map((kind,i) => [kind,i]))
 // Zero means the fighter has no cards and the page falls back to the sect defaults.
 const tenths = value => Math.round((value ?? 0) * 10);
 
-function encodeFrame({tick, alive, players, hits, swings, cues = [], walls = [], images = [], feedback = [], gauge, skillCasts = []}, self, rules) {
+function encodeFrame({tick, alive, players, hits, swings, cues = [], walls = [], images = [], feedback = [], gauge, skillCasts = []}, self, rules, withPoison = true) {
   const stealthLeft = Math.max(0, (self.stealthReady ?? 0) - tick);
   // H07, H12, H14 and S07 follow a visible fighter. Reuse that row instead of retransmitting ID and position.
   let cueSize = 0;
@@ -70,7 +70,11 @@ function encodeFrame({tick, alive, players, hits, swings, cues = [], walls = [],
   for (const p of players) {
     // Ids count lobby visitors, so they can pass 255 even with 150 fighters.
     view.setUint16(at, p.id);
-    view.setUint16(at + 2, p.x);
+    // The arena is 1440 wide. Legacy decoders read all 16 bits as X.
+    const stage = withPoison ? (p.poisonStage ?? 0) : 0;
+    if (p.x < 0 || p.x > 8191 || !Number.isInteger(stage) || stage < 0 || stage > 5)
+      throw new RangeError('Invalid player X or poison stage');
+    view.setUint16(at + 2, p.x | stage << 13);
     view.setUint16(at + 4, p.y);
     view.setUint16(at + 6, p.hp);
     // bits: 0-1 strategy, 2 online, 3 hair high bit, 4-6 walk frame, 7 hair low bit, 8-13 augment (0 = none), 14-15 held H09 stacks
@@ -265,7 +269,10 @@ function decodeFrame(data, rules, info, names) {
   for (let i = view.getUint8(11); i > 0; i--, at += playerBytes) {
     const id = view.getUint16(at), bits = view.getUint16(at + 8);
     const cue = view.getUint16(at+10);
-    const player = {stunUntil:cue>>10 ? tick+(cue>>10) : 0, aim:(cue & 511)-1, spraying:Boolean(cue & 512), id, nickname:names[id], x:view.getUint16(at + 2), y:view.getUint16(at + 4),
+    const packedX = view.getUint16(at + 2);
+    const player = {
+      ...(packedX >> 13 && {poisonStage:packedX >> 13}),
+      stunUntil:cue>>10 ? tick+(cue>>10) : 0, aim:(cue & 511)-1, spraying:Boolean(cue & 512), id, nickname:names[id], x:packedX & 8191, y:view.getUint16(at + 4),
       hp:view.getUint16(at + 6), mode:frameModes[bits & 3], online:Boolean(bits & 4), hair:(bits >> 2 & 2) | (bits >> 7 & 1),
       walkFrame:bits >> 4 & 7, augment:rules.augments[(bits >> 8 & 63) - 1]?.id ?? ''};
     const cut = (cue & 511) - cutBase;
@@ -399,4 +406,4 @@ function decodeFrame(data, rules, info, names) {
     tick, alive:view.getUint8(4), players, hits, swings, cues, walls, images};
 }
 
-globalThis.battleFrame = {encodeFrame, decodeFrame};
+globalThis.battleFrame = {encodeFrame, decodeFrame, protocol:'arena-poison-v1'};

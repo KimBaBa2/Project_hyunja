@@ -763,6 +763,7 @@ const skills = {
   parry:skillSheet('Parry',96,96,6),
   fist:skillSheet('Fist',160,100,12),
   quickFist:skillSheet('QuickFist',168,144,5),
+  poison:{image:loadImage('SkillPoisonStack.png'),width:64,height:64,columns:16},
   mountainMark:skillSheet('MountainBreakFistMark',112,112,12),
   hundredStep:skillSheet('HundredStepFist',200,112,5),
   gold:skillSheet('Gold',64,60,12),
@@ -845,6 +846,10 @@ function drawGuardHits(id,x,y,r,tick) {
 }
 
 function effectGap(p) {
+  return bodyEffectGap(p) + (p.poisonStage ? 28 : 0);
+}
+
+function bodyEffectGap(p) {
   if (wall && specialPunches.get(p.id)?.s.quick) return 38;
   if (p.mountainMark || p.mountainBursts?.length) return 24;
   return p.force || forceCombos.has(p.id) || qiGuards.has(p.id) ? 16 : 0;
@@ -1634,6 +1639,10 @@ function draw() {
     }
     if (drawMountainMark(p,x,y,r,now)) posing = true;
     drawGuardHits(p.id,x,y,r,tick);
+    if (p.hp && p.poisonStage) {
+      const index = (p.poisonStage-1)*16 + Math.floor(frame.tick/2)%16;
+      skillFrame(skills.poison,index,x,y-r-bodyEffectGap(p)-14,28,.5,.5,0,1);
+    }
     if (p.stunUntil>frame.tick) {
       // Every tag drawn after this ring still needs the dark outline.
       ctx.save();
@@ -2159,7 +2168,7 @@ function connect() {
     roomNumber && /^\d{8}$/.test(roomNumber) ? '/screen/'+roomNumber : '/screen';
   const endpoint = new URL(wall ? screenPath : location.pathname + '/play', location.href);
   endpoint.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
-  const socket = ws = new WebSocket(endpoint);
+  const socket = ws = new WebSocket(endpoint, wall ? [] : globalThis.battleFrame?.protocol ?? []);
   socket.binaryType = 'arraybuffer';
   lastUpdate = Date.now();
   socket.onmessage = event => {

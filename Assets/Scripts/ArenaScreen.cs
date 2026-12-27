@@ -33,7 +33,7 @@ namespace Hyunja
 
     [Serializable] internal class Fighter
     {
-        public int mountainMark = 0, mountainBreaks = 0;
+        public int poisonStage = 0, mountainMark = 0, mountainBreaks = 0;
         public int id = 0, x = 0, y = 0, hp = 0, impact = 0, walkFrame = 0, hair = 0;
         public string mode = "", augment = "", nickname = "";
         public SwordCut cut;
@@ -148,7 +148,7 @@ namespace Hyunja
         Welcome room;
         BattleState state;
         Texture2D qr, characters, attack, attackStrong, dustSheet, thrust, background;
-        Texture2D skillFist, quickFist, hundredStep, mountainMarkSheet, skillGold, skillMint, skillWall, skillFan, skillRain, skillInk, skillPlum, skillPlumBlink;
+        Texture2D skillFist, quickFist, hundredStep, poisonSheet, mountainMarkSheet, skillGold, skillMint, skillWall, skillFan, skillRain, skillInk, skillPlum, skillPlumBlink;
         Texture2D qiGuard, qiGuardHit;
         readonly HashSet<int> qiLabels = new();
         Texture2D veilBack, veilFront, parry, forceStack, forceCombo, whirlBack, whirlFront;
@@ -336,6 +336,7 @@ namespace Hyunja
             thrust = LoadSheet("Thrust.png");
             skillFist = LoadSheet("SkillFist.png");
             quickFist = LoadSheet("SkillQuickFist.png");
+            poisonSheet = LoadSheet("SkillPoisonStack.png");
             mountainMarkSheet = LoadSheet("SkillMountainBreakFistMark.png");
             hundredStep = LoadSheet("SkillHundredStepFist.png");
             skillGold = LoadSheet("SkillGold.png");
@@ -376,6 +377,7 @@ namespace Hyunja
             if (thrust) Destroy(thrust);
             if (skillFist) Destroy(skillFist);
             if (quickFist) Destroy(quickFist);
+            if (poisonSheet) Destroy(poisonSheet);
             if (mountainMarkSheet) Destroy(mountainMarkSheet);
             if (hundredStep) Destroy(hundredStep);
             if (skillGold) Destroy(skillGold);
@@ -803,7 +805,7 @@ namespace Hyunja
             }
         }
 
-        enum Accent { None, Stack, Step, Contact, Heal, Mark, Ward, Wave, Cut, Punch, Burst, Ultimate, Kill }
+        enum Accent { None, Step, Contact, Heal, Mark, Ward, Wave, Cut, Punch, Burst, Ultimate, Kill }
 
         static double Lifetime(Accent accent) => accent switch
         {
@@ -833,7 +835,6 @@ namespace Hyunja
                 "S07" or "S09" or "S15" or "guard" or "charge" or "T09" or "T14" or "evade" => Accent.Ward,
                 "counter" or "S13" or "T07" or "T15" => Accent.Wave,
                 "heal" or "S10" or "SU2" or "T12" => Accent.Heal,
-                "stack" => Accent.Stack,
                 "T08" => Accent.Mark,
                 "H08" or "H15" or "S01" or "S02" or "S14" or "T13" or "T06" => Accent.Step,
                 "hit" when cue.value >= 16 || next.alive <= DetailLimit => Accent.Contact,
@@ -890,7 +891,7 @@ namespace Hyunja
                 var color = accent switch
                 {
                     Accent.Kill or Accent.Punch => Gold,
-                    Accent.Heal or Accent.Burst or Accent.Stack => Mint,
+                    Accent.Heal or Accent.Burst => Mint,
                     Accent.Cut when cue.kind == "H09" => Gold,
                     Accent.Cut or Accent.Ultimate => Red,
                     Accent.Contact => Color.white,
@@ -909,15 +910,6 @@ namespace Hyunja
                             GUI.matrix = saved;
                         }
                         Disc(at, 6 + 9*t, color, 2);
-                        break;
-                    case Accent.Stack:
-                        int count = Mathf.Clamp(cue.value, 1, 5);
-                        for (int i = 0; i < count; i++)
-                        {
-                            var dot = center + new Vector2((i - (count - 1)*.5f)*6, 15 - 4*t);
-                            Disc(dot, 3, new Color(0, .1f, .1f, alpha));
-                            Disc(dot, 2, color);
-                        }
                         break;
                     case Accent.Heal:
                         var plus = center + new Vector2(13, 4 - 13*t);
@@ -1009,7 +1001,9 @@ namespace Hyunja
             }
         }
 
-        float EffectGap(Fighter p)
+        float EffectGap(Fighter p) => BodyEffectGap(p) + (p.poisonStage > 0 ? 28 : 0);
+
+        float BodyEffectGap(Fighter p)
         {
             foreach (var punch in specialPunches)
                 if (punch.swing.quick && punch.swing.from == p.id) return 38;
@@ -1975,6 +1969,12 @@ namespace Hyunja
                 }
                 int r = crowded ? 16 : 19;
                 DrawMountainMark(p, new Vector2(x,y), r);
+                if (p.hp > 0 && p.poisonStage > 0)
+                {
+                    int index = (p.poisonStage-1)*16 + state.tick/2%16;
+                    var crest = new Vector2(x, y-r-BodyEffectGap(p)-14);
+                    SkillFrame(poisonSheet, 16, 5, index, crest, 28, .5f, .5f, 0, 1);
+                }
                 if (forceMarks.TryGetValue(p.id, out var starts))
                     for (int i = 0; i < p.force; i++)
                     {
