@@ -44,7 +44,7 @@ async function run(game,browser) {
     const p = await browser.newPage({viewport:mobile ? {width:390,height:844} : {width:1440,height:900},
       isMobile:mobile,hasTouch:mobile});
     p.setDefaultTimeout(8000);
-    p.on('pageerror',e=>errors.push(e.message));
+    p.on('pageerror',e=>errors.push(e.stack || e.message));
     return p;
   };
   const [display,a,b] = await Promise.all([page(false),page(true),page(true)]);
@@ -61,10 +61,34 @@ async function run(game,browser) {
     assert.ok(await p.locator('#augment').isHidden());
   }
 
+  const traffic = {frames:0, binary:0, json:0, gaps:0, finals:0, peakBytes:0, stages:{}};
+  const finished = new Set();
   async function connect(user) {
-    const client = peer(url,user.cookie);
+    const client = peer(url,user.cookie,globalThis.battleFrame.protocol);
+    let previousTick;
     client.ws.on('message', (raw, binary) => {
-      if (binary) return;
+      if (binary) {
+        const state=client.state;
+        if (state.phase==='finished') {
+          finished.add(client.id);
+          traffic.finals=finished.size;
+        }
+        if (state.spectating) {
+          assert.ok(state.players.some(p=>p.id===state.watching && p.hp));
+          if (state.alive<=16 && (!state.manual || state.alive===2)) assert.equal(state.players.length,state.alive);
+          if (state.tick-previousTick>2) traffic.gaps++;
+          traffic.frames++;
+          traffic.binary+=raw.length;
+          traffic.peakBytes=Math.max(traffic.peakBytes,raw.length);
+          const stage=[2,4,8,16,50,150].find(n=>state.alive<=n);
+          const sample=traffic.stages[stage] ??= {frames:0,bytes:0};
+          sample.frames++;
+          sample.bytes+=raw.length;
+          previousTick=state.tick;
+        }
+        return;
+      }
+      if (client.state?.spectating) traffic.json+=raw.length;
       const msg = JSON.parse(raw);
       if (msg.type==='ack' && msg.status==='applied') ackCount++;
     });
@@ -104,32 +128,18 @@ async function run(game,browser) {
   assert.equal(ready.count,150);
   assert.equal(new Set(users.map(u=>u.client.id)).size,148);
   assert.ok(users.every(u=>u.client.id>2));
-  const extra = peer(url,await ticket(url));
-  await extra.ready;
-  assert.equal(extra.id,0);
-  assert.equal(await extra.profile('지각'),'closed');
-  const denied = extra.until(m=>m.type==='augmentAck');
-  extra.ws.send(JSON.stringify({type:'augment',choice:'haste'}));
-  assert.equal((await denied).status,'invalid');
+  // The room now caps participants and spectators together at 150 phones.
+  const full=await fetch(url);
+  assert.match(await full.text(),/data-full/);
   assert.ok(await a.locator('#augment').isHidden());
   const first = await wall.until(m=>m.phase==='selection' && m.tick===0,8000);
   assert.ok(first.players.every(p=>p.online && p.augment));
   const selectionStart=elapsed();
   const countdownMs=selectionStart-startAt;
   assert.ok(countdownMs>=5000 && countdownMs<7000, 'unexpected countdown: '+countdownMs);
-  assert.equal(first.spectators,1);
+  assert.equal(first.spectators,0);
   assert.ok(!JSON.stringify(first).includes('승리 '));
-  const targets = await extra.until(m=>m.targets?.length===150);
-  assert.equal(targets.selfId,0);
-  await wall.until(m=>m.players?.filter(p=>p.online && p.augment).length===150);
-  const watch = extra.until(m=>m.type==='watchAck');
-  extra.ws.send(JSON.stringify({type:'watch',target:1}));
-  assert.ok((await watch).accepted);
-  const view=await extra.until(m=>m.watching===1);
-  assert.ok(view.players.length<=13);
-  assert.equal(view.players.at(-1).augment,'shaolin');
-  assert.equal((await extra.send({type:'choose',mode:'guard',seq:1})).status,'invalid');
-  console.log('150 registered, 151st spectating, countdown',countdownMs,'ms');
+  console.log('150 registered, full room confirmed, countdown',countdownMs,'ms');
 
   const setupMs = (rules.selectionSeconds + rules.zoneSeconds) * 1000;
   const started = await wall.until(m=>m.phase==='battle',setupMs+12000);
@@ -179,26 +189,34 @@ async function run(game,browser) {
     assert.equal(ackCount,users.length*5);
     assert.ok(delays.filter(v=>v<=300).length>=delays.length*.95);
   }
-  const [phoneA,phoneB]=await Promise.all([touch(a),touch(b),bursts(),capture(display,'battle'),capture(a,'phone')]);
-  console.log('ACKs',ackCount,'rejoins 15, stale retries rejected',phoneA,phoneB);
-  // Release guards after both 100-input samples so neither test phone dies mid-sample.
-  // A guard can die from area damage during the two 100-tap samples.
-  // Account for every reply and verify rejected inputs against the same round.
-  const released = await Promise.all(users.map(u=>u.client.send({type:'choose',mode:'attack',seq:++u.seq})));
-  const lastTick = Math.max(...released.map(ack=>ack.tick));
-  const afterRelease = await wall.until(m=>m.type==='state' && m.tick>=lastTick);
-  let eliminated = 0;
-  for (const [i,ack] of released.entries()) {
-    const player = afterRelease.players.find(p=>p.id===users[i].client.id);
-    if (ack.status==='out') {
-      assert.deepEqual([player.hp,player.seq,ack.seq],[0,5,5]);
-      eliminated++;
-    } else {
-      assert.deepEqual([ack.status,ack.mode,ack.seq,player.seq],['applied','attack',6,6]);
+  // The spectator run lets the battle proceed with default strategies.
+  // Do not count the separate input-stress suite as passed in this mode.
+  const spectatorRun=process.argv.includes('--spectators');
+  let phoneA,phoneB,eliminated=0;
+  if (!spectatorRun) {
+    [phoneA,phoneB]=await Promise.all([touch(a),touch(b),bursts(),capture(display,'battle'),capture(a,'phone')]);
+    console.log('ACKs',ackCount,'rejoins 15, stale retries rejected',phoneA,phoneB);
+    // Release guards after both 100-input samples so neither test phone dies mid-sample.
+    // A guard can die from area damage during the two 100-tap samples.
+    // Account for every reply and verify rejected inputs against the same round.
+    const released = await Promise.all(users.map(u=>u.client.send({type:'choose',mode:'attack',seq:++u.seq})));
+    const lastTick = Math.max(...released.map(ack=>ack.tick));
+    const afterRelease = await wall.until(m=>m.type==='state' && m.tick>=lastTick);
+    eliminated = 0;
+    for (const [i,ack] of released.entries()) {
+      const player = afterRelease.players.find(p=>p.id===users[i].client.id);
+      if (ack.status==='out') {
+        assert.deepEqual([player.hp,player.seq,ack.seq],[0,5,5]);
+        eliminated++;
+      } else {
+        assert.deepEqual([ack.status,ack.mode,ack.seq,player.seq],['applied','attack',6,6]);
+      }
     }
+    assert.equal(ackCount+eliminated,users.length*6);
+    console.log('Guard release:',released.length-eliminated,'applied,',eliminated,'already eliminated');
+  } else {
+    await Promise.all([capture(display,'battle'),capture(a,'phone')]);
   }
-  assert.equal(ackCount+eliminated,users.length*6);
-  console.log('Guard release:',released.length-eliminated,'applied,',eliminated,'already eliminated');
   const losses = await wall.until(m=>m.alive>1 && m.players?.some(p=>p.id>2 && !p.hp),85000);
   const spectator = users.find(u=>!losses.players.find(p=>p.id===u.client.id).hp);
   assert.ok(spectator);
@@ -230,9 +248,6 @@ async function run(game,browser) {
   assert.equal(end.count,150);
   assert.ok(end.alive<=1);
   assert.ok(end.players.every(p=>p.online));
-  const watched=await extra.until(m=>m.phase==='finished');
-  assert.deepEqual(watched.result,end.result);
-  assert.equal(watched.record,null);
   if (end.result.winner) {
     assert.equal(end.result.nickname,'현자'+end.result.winner);
     assert.equal(end.result.victoryLine,'승리 '+end.result.winner);
@@ -259,7 +274,7 @@ async function run(game,browser) {
   const environment = records.reduce((n,r)=>n+r.environment,0);
   assert.equal(records.reduce((n,r)=>n+r.dealt,0)+environment,records.reduce((n,r)=>n+r.received,0));
   const hazards = {rocks:rocks.size,weapons:weapons.size,environment};
-  assert.ok(rocks.size && weapons.size && environment>0,JSON.stringify(hazards));
+  if (!spectatorRun) assert.ok(rocks.size && weapons.size && environment>0,JSON.stringify(hazards));
   await capture(display,'result');
   await capture(a,'record');
   await display.locator('#next').click();
@@ -268,23 +283,26 @@ async function run(game,browser) {
   assert.notEqual(next,url);
   assert.equal((await fetch(url)).url,next);
   const roundMs=elapsed();
-  // Separate smoke check on the fresh QR. No bots were involved in the measured round.
-  await Promise.all([a.waitForURL(next),b.waitForURL(next)]);
-  assert.equal(await a.inputValue('#nickname'),'현자1');
-  assert.equal(await b.inputValue('#nickname'),'현자2');
-  await display.locator('#fill').click();
-  await display.waitForFunction(()=>frame?.phase==='waiting' && frame.bots===148);
-  await display.locator('#start').click();
-  await display.waitForFunction(()=>frame?.phase==='countdown' && frame.bots===148);
-  await a.waitForFunction(()=>frame?.phase==='countdown' && frame.count===150);
-  await capture(display,'local-demo');
-  await display.waitForFunction(()=>frame?.phase==='battle' && frame.players.length===150,undefined,{timeout:99000});
-  assert.equal(await display.evaluate(()=>frame.players.filter(p=>p.bot && p.augment).length),148);
+  if (!spectatorRun) {
+    // Separate smoke check on the fresh QR. No bots were involved in the measured round.
+    await Promise.all([a.waitForURL(next),b.waitForURL(next)]);
+    assert.equal(await a.inputValue('#nickname'),'현자1');
+    assert.equal(await b.inputValue('#nickname'),'현자2');
+    await display.locator('#fill').click();
+    await display.waitForFunction(()=>frame?.phase==='waiting' && frame.bots===148);
+    await display.locator('#start').click();
+    await display.waitForFunction(()=>frame?.phase==='countdown' && frame.bots===148);
+    await a.waitForFunction(()=>frame?.phase==='countdown' && frame.count===150);
+    await capture(display,'local-demo');
+    await display.waitForFunction(()=>frame?.phase==='battle' && frame.players.length===150,undefined,{timeout:99000});
+    assert.equal(await display.evaluate(()=>frame.players.filter(p=>p.bot && p.augment).length),148);
+  }
   assert.deepEqual(errors,[]);
   delays.sort((x,y)=>x-y);
-  const report={hazards,sessions:records.length,bots:ready.bots,countdownMs,selectionMs,lateSpectators:first.spectators,phoneA,phoneB,ackCount,eliminated,
-    ackP95:Math.ceil(delays[Math.ceil(delays.length*.95)-1]),ackMax:Math.ceil(delays.at(-1)),
-    rejoined:15,staleRejected:15,spectatorChecked:!!spectator,battleMs,simulationMs,elapsedMs:roundMs,
+  assert.ok(traffic.finals===148 && traffic.frames>0);
+  const report={spectatorRun,traffic,hazards,sessions:records.length,bots:ready.bots,countdownMs,selectionMs,lateSpectators:first.spectators,phoneA,phoneB,ackCount,eliminated,
+    ...(delays.length && {ackP95:Math.ceil(delays[Math.ceil(delays.length*.95)-1]),ackMax:Math.ceil(delays.at(-1))}),
+    rejoined:spectatorRun?0:15,staleRejected:spectatorRun?0:15,spectatorChecked:!!spectator,battleMs,simulationMs,elapsedMs:roundMs,
     finalTick:end.tick,alive:end.alive,winner:end.result.winner,reason:end.result.reason};
   await writeFile(dir+'report.json',JSON.stringify(report,null,2)+'\n');
   console.log(report);

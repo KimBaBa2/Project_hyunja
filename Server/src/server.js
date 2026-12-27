@@ -35,6 +35,7 @@ const pages = new Map([
   ['/entry.js', ['entry.js', 'text/javascript']],
   ['/entry.css', ['entry.css', 'text/css']],
   ['/broadcast.js', ['broadcast.js', 'text/javascript']],
+  ['/spectator.css', ['spectator.css', 'text/css']],
   ['/broadcast.css', ['broadcast.css', 'text/css']],
   ['/wall', ['screen.html', 'text/html']],
   ['/BG.webp', ['BG.webp', 'image/webp']],
@@ -190,11 +191,14 @@ async function createArena({display, origin, openTunnel, portal, adminCode, stan
   function finishHostedRound() {
     const final = snapshot();
     const records = new Map();
+    const summary = desk.phone(final,match).summary;
+    const names = Object.fromEntries(final.players.map(p=>[p.id,p.nickname]));
     for (const [token,member] of room.members) {
       const ws = connections.get(member);
       const view = room.view(final,member);
       const {selfId,record} = view;
-      records.set(token,{selfId,record,kills:member.player?.kills ?? 0});
+      records.set(token,{selfId,record,kills:member.player?.kills ?? 0,
+        ...((!member.player || member.wasWatching) && {broadcast:summary, nicknames:names})});
       // The last frame must not be skipped by the normal slow-link filter.
       if (ws) {
         sendView(ws,final,{...view,canReturn:true});
@@ -488,7 +492,12 @@ async function createArena({display, origin, openTunnel, portal, adminCode, stan
             return;
           }
           if (request?.type === 'watch') {
-            const accepted = match.watch(player || member, request);
+            const subject = player || member;
+            const modern = ws.protocol === globalThis.battleFrame.protocol;
+            const automatic = modern && request.target===0 && Object.keys(request).length===2 &&
+              room.started && !subject.hp && !match.result;
+            const accepted = automatic || match.watch(subject, request);
+            if (modern && accepted) subject.manualTarget = request.target;
             send(ws, {type:'watchAck', accepted});
             sendView(ws, room.snapshot(performance.now()));
             return;
@@ -522,7 +531,20 @@ async function createArena({display, origin, openTunnel, portal, adminCode, stan
   // Everything else is resent only when it differs.
   function sendView(ws, state, view) {
     if (ws.readyState !== WebSocket.OPEN) return;
-    view ??= room.view(state,ws.member);
+    const modern = ws.protocol === globalThis.battleFrame.protocol;
+    const member = ws.member;
+    const observer = !member.player || !member.player.hp;
+    const shot = modern && observer && (state.phase==='battle' || (state.result && (!member.player || member.wasWatching)))
+      ? desk.phone(state,match) : null;
+    view ??= room.view(state,member,shot);
+    // The result clears watching. Keep the last two visible fighters for the
+    // decisive hit, including a double KO, before the numbered room closes.
+    if (shot && state.result && ws.inspectable?.length===2 && ws.duel) {
+      const ids=new Set(ws.inspectable.map(p=>p.id));
+      view.players=state.players.filter(p=>ids.has(p.id));
+      view.hits=state.hits.filter(h=>ids.has(h.to)).slice(-8);
+      view.swings=state.swings.filter(s=>ids.has(s.from));
+    }
     const {tick, alive, players, hits, swings, cues, walls, images, feedback, gauge:meter, targetNames, ...rest} = view;
     let gauge = meter;
     if (room.started && !ws.named) {
@@ -531,12 +553,26 @@ async function createArena({display, origin, openTunnel, portal, adminCode, stan
     }
     const player = ws.member.player;
     // Only inspect fighters in this spectator's last delivered battle view.
+    ws.duel = !!shot && state.alive===2;
     ws.inspectable = state.phase === 'battle' && rest.watching && !player?.hp ? players : null;
     // Names are fixed after selection. Send only our three active names once per connection.
     if (!ws.skillsNamed && player?.cards.length === RULES.selectionRounds) {
       send(ws, {type:'skillNames', names:[0,2,4].map(i => cards.find(c => c.id === player.cards[i]).name)});
       ws.skillsNamed = true;
     }
+    let camera;
+    if (shot && rest.watching) {
+      member.wasWatching = true;
+      camera = {target:rest.watching, manual:!!(player || member).manualTarget};
+      if (ws.boardKey !== shot.boardKey) camera.board=shot.board;
+      ws.boardKey=shot.boardKey;
+      delete rest.watching;
+      rest.spectating = true;
+      // Variable-length narrative text only travels when the commentary changes.
+      if (ws.stories !== shot.stories) ws.send(shot.stories);
+      ws.stories = shot.stories;
+    }
+    if (shot && (camera || state.result)) rest.broadcast = shot.summary;
     const info = JSON.stringify({...rest, type:'info'});
     if (info !== ws.info) ws.send(info);
     ws.info = info;
@@ -545,7 +581,7 @@ async function createArena({display, origin, openTunnel, portal, adminCode, stan
     // A skipped broadcast leaves the owner's activations queued until the next writable frame.
     const skillCasts = player?.hp && !state.result ? player.skillCasts?.splice(0,255) : undefined;
     // Pages opened before an update keep the format that they can read.
-    const withHealth = ws.protocol === globalThis.battleFrame.protocol;
+    const withHealth = modern || ws.protocol === 'arena-health-v1';
     const withPalette = withHealth || ws.protocol === 'arena-ranking-v2';
     const withRanking = withPalette || ws.protocol === 'arena-ranking-v1';
     const withStrong = withRanking || ws.protocol === 'arena-scent-v2';
@@ -557,7 +593,7 @@ async function createArena({display, origin, openTunnel, portal, adminCode, stan
       const power = gauge.power & 24;
       gauge = power || gauge.flags ? {power,flags:gauge.flags,timer:0,target:0} : undefined;
     }
-    ws.send(globalThis.battleFrame.encodeFrame({tick, alive, players, hits, swings, cues, walls, images,
+    ws.send(globalThis.battleFrame.encodeFrame({tick, alive, players, hits, swings, cues, walls, images, camera,
       healthEvents:withHealth ? match.healthEvents : undefined,
       feedback:withPoison ? feedback?.filter(e=>e.kind!=='stack') : feedback, gauge, skillCasts, ranking}, self, RULES, withPoison, withScent, withStrong, withPalette));
   }

@@ -1,4 +1,4 @@
-// Only screen.html loads this module. Never send a participant's name to a remote voice.
+// Never send a participant's name to a remote voice.
 globalThis.createVictoryVoice = function createVictoryVoice() {
   let synth, current;
   try {
@@ -14,7 +14,7 @@ globalThis.createVictoryVoice = function createVictoryVoice() {
     .map(word => word.normalize('NFKC'));
 
   function announcement({result, players}) {
-    if (players.find(p => p.id === result.winner)?.bot) return '이런! 인공지능이 승리했습니다!';
+    if (players.find(p => p.id === result.winner)?.bot || result.bot) return '이런! 인공지능이 승리했습니다!';
     const name = (result.nickname || '').replace(/\p{Default_Ignorable_Code_Point}/gu,'')
       .replace(/[^\p{L}\p{Nd}\s]/gu,'').normalize('NFKC').trim().replace(/\s+/g,' ');
     const compact = name.replace(/[\s\p{Nd}]/gu,'').toLowerCase();

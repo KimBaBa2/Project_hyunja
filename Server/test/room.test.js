@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Match, RULES } from '../src/match.js';
+import { Broadcast } from '../src/broadcast.js';
 import { Room } from '../src/room.js';
 import { serve } from '../src/server.js';
 import { peer, ticket } from '../tools/peer.js';
@@ -233,4 +234,45 @@ test('host-only start, eligibility on reconnect, and no private victory lines in
     assert.equal(snapshot.tick,0);
     assert.equal(JSON.stringify(snapshot).includes('최종 대사'),false);
   }
+});
+
+test('shared broadcast chooses a live fight, preserves private cameras and returns to automatic on loss',()=>{
+  const room=readyRoom(20), desk=new Broadcast(RULES);
+  room.start(0);
+  room.step(5000);
+  room.step(75000);
+  const m=room.match, a=room.enter('A'), b=room.enter('B');
+  m.tick=100;
+  m.players.forEach((p,i)=>Object.assign(p,{x:10+10*i,y:120}));
+  m.hits=[{tick:99,from:7,to:8}];
+  let s=room.snapshot(75000);
+  const view=member=>room.view(s,member,desk.phone(s,m));
+  assert.equal(view(a).watching,7);
+  m.tick+=42;
+  s=room.snapshot(77100);
+  s.cues=[{kind:'SU3',owner:9,start:m.tick}];
+  assert.equal(view(a).watching,9);
+  assert.equal(view(a).cues[0].kind,'SU3');
+  a.manualTarget=1;
+  desk.focus={tick:m.tick+1,id:4,seq:2};
+  m.tick++;
+  s=room.snapshot(75050);
+  assert.equal(view(a).watching,1);
+  assert.equal(view(b).watching,4);
+  assert.equal(view(room.enter('phone3')).watching,0);
+  m.players[0].hp=0;
+  s=room.snapshot(75100);
+  assert.equal(view(a).watching,4);
+  assert.equal(a.manualTarget,0);
+  for (const p of m.players.slice(4)) p.hp=0;
+  m.players[2].x=1300;
+  a.manualTarget=2;
+  s=room.snapshot(75200);
+  assert.equal(view(a).players.length,2);
+  assert.equal(view(b).players.length,3);
+  m.players[3].hp=0;
+  s=room.snapshot(75300);
+  assert.equal(view(a).watching,2);
+  assert.equal(view(a).players.length,2);
+  assert.equal(view(b).players.length,2);
 });

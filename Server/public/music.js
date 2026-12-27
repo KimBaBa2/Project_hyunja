@@ -1,4 +1,4 @@
-// Loaded by screen.html only. Music never consumes a combat voice.
+// Shared by the display and opted-in spectators. Music never consumes a combat voice.
 globalThis.createArenaMusic = function(ctx, destination, report) {
   const level = ctx.createGain(), duck = ctx.createGain();
   level.connect(duck).connect(destination);

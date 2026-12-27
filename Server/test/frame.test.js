@@ -972,3 +972,53 @@ test('T04 palette follows the caster independently of poison received, without e
     assert.deepEqual(decodeFrame(legacy,RULES,{},{}).players,[rest,victim]);
   }
 });
+
+test('spectator camera uses one byte, full lobby IDs and an optional live board',()=>{
+  const self={id:0,kills:4};
+  const players=Array.from({length:16},(_,i)=>({id:500+i,hp:250,mode:'guard',augment:'tang'}));
+  const state={tick:10,alive:16,players,hits:[],swings:[],ranking:{mine:{kills:0,damage:0},
+    kills:[{id:512,value:4}],damage:[]}};
+  const pack=camera=>encodeFrame({...state,camera},self,RULES);
+  const decode=bytes=>decodeFrame(bytes,RULES,{spectating:true},{});
+  const board={counts:{hwasan:150,shaolin:0,tang:0},
+    leaders:Array.from({length:8},(_,i)=>[65535-i,149-i,RULES.augments[i%3].id])};
+  for(const manual of [true,false]){
+    const camera={manual,target:515};
+    const plain=pack(), full=pack({...camera,board});
+    assert.equal(pack(camera).byteLength,plain.byteLength+1);
+    assert.equal(full.byteLength,plain.byteLength+31);
+    const view=decode(full);
+    assert.deepEqual([view.manual,view.watching,view.board,view.ranking,view.kills],
+      [manual,515,board,state.ranking,4]);
+    assert.equal(decode(pack(camera)).board,undefined);
+    assert.equal(decodeFrame(plain,RULES,{},{}).kills,4);
+  }
+  state.players=players.slice(0,1);
+  assert.equal(decode(pack({target:500})).watching,500);
+  state.players=[];
+  assert.equal(decodeFrame(pack(),RULES,{},{}).players.length,0);
+  assert.throws(()=>pack({target:500}),RangeError);
+  state.players=[...players,players[0]];
+  assert.throws(()=>pack({target:500}),RangeError);
+});
+
+test('opposite corners, invisible targets and independent spectator views',()=>{
+  const m=new Match({fullRoster:true});
+  m.fillWithBots(300);
+  for (const p of m.players) p.hp=0;
+  const [a,b]=m.players;
+  Object.assign(a,{x:40,y:40,hp:30});
+  Object.assign(b,{x:1400,y:865,hp:50});
+  const state=m.snapshot();
+  state.cues=[{kind:'SU3',owner:b.id,x:b.x,y:b.y,start:0}];
+  state.hazards=[{kind:'rock',x:b.x,y:b.y,radius:10}];
+  const self={watching:a.id};
+  assert.equal(nearby(state,self).players.length,1);
+  const wide=nearby(state,self,true);
+  const bytes=encodeFrame({...wide,camera:{target:a.id,manual:true}},{id:0},RULES);
+  const result=decodeFrame(bytes,RULES,{spectating:true},{});
+  assert.deepEqual(result.players.map(p=>p.id),[a.id,b.id]);
+  assert.equal(result.cues[0].owner,b.id);
+  assert.deepEqual(wide.hazards,state.hazards);
+  assert.equal(nearby(state,a).players.length,1);
+});
