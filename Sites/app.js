@@ -59,7 +59,7 @@ const skills = {
   shaolin:'권법 · 주먹으로 적을 밀어내고 수비 중 반격합니다.',
   tang:'독공 · 여러 적에게 독을 쌓은 뒤 한꺼번에 터뜨립니다.'
 };
-const rounds = ['공격 기술','공격 패시브','수비 기술','생존 패시브','회피 기술','필살기'];
+const rounds = ['공격 기술과 지속 효과','공격 패시브','수비 기술','생존 패시브','회피 기술','필살기'];
 function show(name) {
   const current = $('dialog[open]');
   if (current === $('#' + name)) return;
@@ -80,7 +80,7 @@ async function book(selected) {
   try {
     catalogue ??= fetch('/cards.json').then(response => response.json());
     const cards = await catalogue;
-    if (selected !== sect) return;
+    if (selected !== sect || !$('#book').open) return;
     list.replaceChildren();
     rounds.forEach((title,index) => {
       const group = document.createElement('h3');
@@ -91,8 +91,22 @@ async function book(selected) {
         const name = document.createElement('summary');
         const effect = document.createElement('p');
         name.textContent = card.name;
-        effect.textContent = card.effect;
-        detail.append(name,effect);
+        effect.textContent = card.opening
+          ? '공격 전환 · '+card.opening+'\n지속 효과 · '+card.effect
+          : (card.round === 6 ? '경기당 한 번 · ' : '')+card.effect;
+        const body = document.createElement('div');
+        body.className = 'technique';
+        body.append(effect);
+        detail.append(name,body);
+        detail.addEventListener('toggle',()=>{
+          body.querySelector('img')?.remove();
+          if (!detail.open || !detail.isConnected || !$('#book').open) return;
+          const img = new Image(184,140);
+          img.alt = '';
+          img.onerror = ()=>img.remove();
+          img.src = '/arena/previews/'+card.id+'.webp';
+          body.prepend(img);
+        });
         list.append(detail);
       }
     });
@@ -101,6 +115,9 @@ async function book(selected) {
     list.textContent = '불러오지 못했습니다. 문파를 다시 선택해 주세요.';
   }
 }
+$('#book').addEventListener('close',()=>{
+  if (!$('#book').open) $('#cards').replaceChildren();
+});
 for (const item of document.querySelectorAll('[data-dialog]')) {
   item.onclick = () => item.dataset.dialog === 'book' ? book(sect) : show(item.dataset.dialog);
 }

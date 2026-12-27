@@ -198,7 +198,7 @@ function setupAugments() {
 }
 
 const cardCategories = [
-  {category:'공격 기술과 지속 효과', condition:'두 효과를 함께 획득'},
+  {category:'공격 기술과 지속 효과', condition:'공격 전환 기술과 지속 효과를 함께 획득'},
   {category:'공격 패시브', condition:'조건을 만족하면 자동 발동'},
   {category:'수비 기술', condition:'수비로 전환할 때 발동'},
   {category:'생존 패시브', condition:'조건을 만족하면 자동 발동'},
@@ -217,18 +217,33 @@ function cardPicker(state,previous) {
     label('pickerTitle',category+' 선택');
     label('pickerCondition',condition);
     $('picker').querySelector('.eyebrow').textContent=round+' / '+cardCategories.length;
-    $('choices').replaceChildren(...state.options.map(c=>{
+    $('choices').replaceChildren(...(done ? [] : state.options).map((c,index)=>{
       const button=document.createElement('button');
       button.dataset.choice=c.id;
-      const desc=document.createElement('small');
-      if(c.opening){
-        const opening=document.createElement('small');
-        opening.textContent='공격 전환 · '+c.opening;
-        button.append(c.name,opening);
+      const preview=document.createElement('span');
+      preview.className='preview';
+      preview.setAttribute('aria-hidden','true');
+      const img=new Image();
+      img.alt='';
+      img.decoding='async';
+      img.onerror=()=>{preview.textContent='미리보기 없음';};
+      // Offset each phone within a 120ms window to avoid a simultaneous connection burst.
+      // The choices remain tappable throughout, even if a file fails.
+      setTimeout(()=>{
+        if(img.isConnected)img.src=new URL('previews/'+c.id+'.webp',assetBase);
+      },index*120 + (state.selfId%30)*4);
+      preview.append(img);
+      const copy=document.createElement('span');
+      copy.textContent=c.name;
+      function line(text){
+        const row=document.createElement('small');
+        row.textContent=text;
+        copy.append(row);
       }
-      desc.textContent=(c.opening?'지속 효과 · ':'')+c.effect+(c.synergy?.length?' · 추천 조합 '+c.synergy.join(', '):'');
-      if(!c.opening)button.append(c.name);
-      button.append(desc);
+      if(c.opening)line('전환 · '+c.opening);
+      line((c.opening?'지속 · ':'')+c.effect);
+      if(c.synergy?.length)line('추천 조합 · '+c.synergy.join(', '));
+      button.append(preview,copy);
       button.onclick=()=>{
         if(choosing || !canAugment || frame.round!==round || ws.readyState!==1)return;
         choosing=true;
@@ -238,7 +253,10 @@ function cardPicker(state,previous) {
     }));
     if(!done) $('picker').showModal();
   }
-  if(done) $('picker').close();
+  if(done && $('choices').childElementCount) {
+    $('picker').close();
+    $('choices').replaceChildren();
+  }
   label('current',done?'선택 완료':category+' 선택 중');
   label('pickerTime',state.remaining+'초');
   $('pickProgress').value=state.remaining;

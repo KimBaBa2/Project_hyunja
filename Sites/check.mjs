@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 
 import {portalUrl} from '../Server/src/portal.js';
 import worker from '../Logs/sites/dist/server/index.js';
+import {cards} from '../Server/src/cards.js';
 
 const require = createRequire(new URL('../Server/package.json',import.meta.url));
 const {chromium} = require('playwright-core');
@@ -59,11 +60,41 @@ try {
     for (const id of ['hwasan','shaolin','tang']) {
       await page.click('#filter [data-sect="'+id+'"]');
       assert.equal(await page.locator('details').count(),18);
-      await page.locator('summary').first().click();
-      assert.ok(await page.locator('details p').first().isVisible());
+      assert.equal(await page.locator('#cards img').count(),0);
+      const sectCards=cards.filter(c=>c.sect===id);
+      // Check the entire local catalogue once, then sample compact and desktop layouts.
+      const count=!live && width===390 ? 18 : 1;
+      for(let i=0;i<count;i++){
+        const card=sectCards[i], detail=page.locator('#cards details').nth(i);
+        const heading=detail.locator('summary');
+        assert.equal(await heading.textContent(),card.name);
+        await heading.click();
+        const image=detail.locator('img');
+        await image.evaluate(img=>img.decode());
+        assert.equal(await image.getAttribute('src'),'/arena/previews/'+card.id+'.webp');
+        assert.equal(await page.locator('#cards img').count(),1);
+        const text=await detail.locator('p').textContent();
+        assert.ok(text.includes(card.effect));
+        if(card.round===1)assert.ok(text.includes(card.opening));
+        assert.ok(await detail.evaluate(d=>d.scrollWidth<=d.clientWidth));
+        if(i+1<count){
+          await heading.click();
+          await image.waitFor({state:'detached'});
+        }
+      }
     }
     await page.screenshot({path:'Logs/book'+width+'.png'});
+    if(!live && width===390){
+      await page.route('**/previews/H01.webp',r=>r.abort());
+      await page.click('#filter [data-sect=hwasan]');
+      const failed=page.waitForEvent('requestfailed',r=>r.url().endsWith('/previews/H01.webp'));
+      await page.locator('#cards summary').first().click();
+      await failed;
+      await page.waitForFunction(()=>!document.querySelector('#cards img'));
+      assert.ok(await page.locator('#cards details p').first().isVisible());
+    }
     await page.click('#book .close');
+    await page.waitForFunction(()=>!document.querySelector('#cards img'));
     await page.click('.share');
     const png=PNG.sync.read(await page.locator('#share img').screenshot());
     assert.equal(jsQR(new Uint8ClampedArray(png.data),png.width,png.height)?.data,portalUrl);
