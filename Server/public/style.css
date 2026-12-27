@@ -257,7 +257,7 @@ dd { font-weight:700; font-size:18px; margin:2px 0 0 }
 #roster b { font-size:13px; color:var(--sea); padding-right:10px }
 #roster small { color:var(--amber); margin-left:6px }
 #roster:empty::before { content:'아직 참가자가 없습니다'; color:var(--dim); grid-column:1/-1 }
-#start { background:var(--sea); color:#0b192d; width:100%; margin-top:8px; font-size:18px }
+#startWithBots, #start { background:var(--sea); color:#0b192d; width:100%; margin-top:8px; font-size:18px }
 #start:disabled { color:#c4d5e8; background:#293e59; opacity:1 }
 #spectators { color:var(--dim); font-size:14px; font-weight:600 }
 .phone:has(#lobby:not([hidden])) { display:flex; flex-direction:column; min-height:0; height:auto }
@@ -287,7 +287,7 @@ dd { font-weight:700; font-size:18px; margin:2px 0 0 }
   #profile { padding:14px }
   #profile input { padding:10px; margin:6px 0 12px }
   #qr { width:min(100%,25vh) }
-  #start { font-size:16px; padding:10px }
+  #startWithBots, #start { font-size:16px; padding:10px }
 }
 @media (max-width:760px) {
   .wall:has(#lobby:not([hidden])) .arena { height:48vh; min-height:310px }

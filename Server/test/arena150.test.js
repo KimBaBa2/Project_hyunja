@@ -8,6 +8,59 @@ import { peer, ticket } from '../tools/peer.js';
 
 function step(m,n) { for(let i=0; i<n; i++) m.step(); }
 
+test('random start fills only missing seats at the deadline and preserves human choices', () => {
+  const match = new Match({random:()=>0.9});
+  match.required = 3;
+  const room = new Room(match);
+  const first = room.enter('first'), second = room.enter('second');
+  room.save(first,{nickname:'첫째',victoryLine:''},0);
+  room.pick(first,{type:'augment',choice:'shaolin'},0);
+  assert.equal(room.start(0),false);
+  assert.ok(room.startWithBots(0));
+  assert.equal(room.startWithBots(1),false);
+  assert.equal(room.snapshot(1).bots,2);
+  room.save(second,{nickname:'둘째',victoryLine:''},4999);
+  assert.equal(room.snapshot(4999).bots,1);
+  room.step(5000);
+  assert.equal(first.player.augment,'shaolin');
+  assert.equal(match.players.length,3);
+  const bot = match.players[2];
+  assert.ok(bot.bot);
+  assert.equal(bot.augment,RULES.augments.at(-1).id);
+  assert.equal(bot.mode,'evade');
+  room.step(75000);
+  assert.equal(room.snapshot(75000).phase,'battle');
+  assert.equal(bot.cards.length,6);
+  step(match,60);
+  assert.equal(bot.mode,'attack');
+});
+
+test('empty room can launch a two-bot battle, full room keeps normal start', () => {
+  const room = new Room(new Match());
+  assert.ok(room.startWithBots(0));
+  room.step(5000);
+  assert.equal(room.snapshot(5000).phase,'battle');
+  assert.equal(room.match.bots,2);
+  const full = new Room(new Match());
+  for (const nickname of ['A','B']) full.save(full.enter(nickname),{nickname,victoryLine:''},0);
+  assert.equal(full.startWithBots(0),false);
+  assert.ok(full.start(0));
+});
+
+test('only the local host can start a short room with random bots', async t => {
+  const game = await serve({port:0,screenPort:0});
+  t.after(game.close);
+  const wall = peer(game.screen);
+  const {key} = await wall.ready;
+  const phone = peer(game.url,await ticket(game.url));
+  await phone.ready;
+  assert.equal((await phone.send({type:'startWithBots',key})).status,'invalid');
+  wall.ws.send(JSON.stringify({type:'startWithBots',key:'wrong'}));
+  assert.equal((await wall.until(m=>m.type==='state')).phase,'waiting');
+  wall.ws.send(JSON.stringify({type:'startWithBots',key}));
+  assert.equal((await wall.until(m=>m.phase==='countdown')).bots,2);
+});
+
 test('149 wait, 150 still need the host, then one countdown and distinct spawn positions', () => {
   const m = new Match({fullRoster:true});
   const room = new Room(m);

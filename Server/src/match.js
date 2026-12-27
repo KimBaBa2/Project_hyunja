@@ -84,14 +84,20 @@ export class Match {
     return player;
   }
 
-  fillWithBots(nextId = Math.max(0, ...this.players.map(p => p.id)) + 1) {
-    if (!this.fullRoster || !this.canJoin) return;
+  fillWithBots(nextId = Math.max(0, ...this.players.map(p => p.id)) + 1, randomize = false) {
+    const random = this.random ?? Math.random;
     const modes = ['attack','guard','evade'];
-    while (this.canJoin) {
+    while (this.canJoin && this.players.length < this.required) {
       const id = nextId++;
       const bot = this.join({id,nickname:'봇 ' + id});
       bot.bot = true;
-      bot.mode = modes[Math.floor(this.bots / augments.length) % modes.length];
+      if (randomize) {
+        bot.randomBot = true;
+        bot.augment = augments[Math.floor(random() * augments.length)].id;
+        bot.mode = modes[Math.floor(random() * modes.length)];
+      } else {
+        bot.mode = modes[Math.floor(this.bots / augments.length) % modes.length];
+      }
       this.bots++;
     }
   }
@@ -147,6 +153,15 @@ export class Match {
     const moves = [];
     const attacks = [];
     const pushes = new Map();
+    // Return to attack after each defensive interval so small matches keep moving.
+    if (this.tick % (3 * second) === 0) {
+      for (const p of alive) {
+        if (!p.randomBot) continue;
+        const roll = (this.random ?? Math.random)();
+        const mode = p.mode !== 'attack' || roll < 0.5 ? 'attack' : roll < 0.75 ? 'guard' : 'evade';
+        if (mode !== p.mode) this.choose(p, {type:'choose',mode,seq:p.seq + 1});
+      }
+    }
     fx.prepare(this,alive,attacks);
     for (const p of alive) {
       expirePoison(p,this.tick);

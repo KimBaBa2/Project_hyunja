@@ -21,7 +21,7 @@ const phases = {
   selection:'무공 선택', zone:'구역 선택', battle:'전투 중', finished:'경기 종료'
 };
 const commands = {standby:'open',waiting:'start',finished:'next'};
-const labels = {open:'방 개설',start:'게임 시작',next:'다음 경기 열기',close:'방 닫기',kick:'강제 퇴장'};
+const labels = {open:'방 개설',start:'게임 시작',startWithBots:'봇을 채워서 시작',next:'다음 경기 열기',close:'방 닫기',kick:'강제 퇴장'};
 let state, poll, busy, pending, target, queued;
 let session, epoch=0, expiry;
 function forget() {
@@ -180,11 +180,12 @@ function presets() {
 }
 function canKick(s,p) {
   return ['waiting','selection','zone','battle'].includes(s.phase) &&
-    Number.isSafeInteger(p.id) && p.id > 0 && !p.kicked;
+    Number.isSafeInteger(p.id) && p.id > 0 && !p.kicked && !p.bot;
 }
 function applicable(s,input,person) {
   if (!s || !input || s.round !== input.round) return false;
   if (input.action === 'close') return ['waiting','finished'].includes(s.phase);
+  if (input.action === 'startWithBots') return s.phase === 'waiting' && s.count < s.required;
   if (input.action === 'kick') {
     const p = s.roster.find(row=>row.id === input.playerId);
     return p && canKick(s,p) && p.nickname === person.nickname && p.online === person.online;
@@ -262,16 +263,18 @@ function display(s) {
   const missing = Math.max(0,s.required - s.count);
   const hints = {
     standby:'방을 열면 전용 QR과 방 번호가 발급됩니다. 방을 닫을 때까지 이 관리 탭을 유지하세요.',
-    waiting:missing ? missing+'명이 더 참가하면 시작할 수 있습니다.' : '시작하면 참가 접수가 마감되고 5초 카운트다운이 시작됩니다.',
+    waiting:missing ? '참가자 '+missing+'명을 더 기다리거나 랜덤 봇으로 채울 수 있습니다.' : '시작하면 참가 접수가 마감되고 5초 카운트다운이 시작됩니다.',
     countdown:'시작까지 '+s.remaining+'초',
     selection:'이번 선택 마감까지 '+s.remaining+'초',
     zone:'전투 시작까지 '+s.remaining+'초',
     battle:seats?.used === 150 ? '정원이 찼습니다. 기존 참가자는 복귀할 수 있습니다.' : '지금 접속하는 사람은 전투를 관전합니다.',
     finished:s.winner ? '우승자 · '+s.winner : '경기가 종료되었습니다.'
   };
-  $('hint').textContent = hints[s.phase];
+  $('hint').textContent = hints[s.phase] + (s.bots ? ' · 봇 '+s.bots+'명 포함' : '');
   $('endRoom').hidden = !['waiting','finished'].includes(s.phase);
   $('endRoom').disabled = false;
+  $('startWithBots').hidden = action !== 'start' || !missing;
+  $('startWithBots').disabled = false;
   $('command').hidden = !action;
   $('command').disabled = action === 'start' && missing > 0;
   $('command').textContent = labels[action] || '';
@@ -282,7 +285,7 @@ function display(s) {
     const name = document.createElement('bdi');
     name.textContent = '#'+p.id+'　'+p.nickname;
     const status = document.createElement('span');
-    status.textContent = p.kicked ? '퇴장 처리' : p.online ? '접속 중' : '연결 끊김';
+    status.textContent = p.bot ? '랜덤 봇' : p.kicked ? '퇴장 처리' : p.online ? '접속 중' : '연결 끊김';
     if (p.kicked || !p.online) status.className = 'away';
     li.append(name,status);
     if (canKick(s,p)) {
@@ -313,7 +316,7 @@ async function request(input,person) {
     message('비밀번호를 확인하고 있습니다.');
   }
   if (action !== 'status') {
-    $('command').disabled = $('endRoom').disabled = true;
+    $('startWithBots').disabled = $('command').disabled = $('endRoom').disabled = true;
     $('roster').inert = true;
   }
   let retry = true;
@@ -398,6 +401,13 @@ $('required').oninput = presets;
 for (const button of document.querySelectorAll('[data-n]')) button.onclick = () => {
   $('required').value = button.dataset.n;
   presets();
+};
+$('startWithBots').onclick = () => {
+  pending = {round:state.round,action:'startWithBots'};
+  $('question').textContent = labels.startWithBots;
+  $('explain').textContent = '5초 뒤 확정된 참가자를 우선하고 '+state.required+'명까지 빈자리를 랜덤 봇으로 채울까요?';
+  $('confirm').textContent = labels.startWithBots;
+  dialog.showModal();
 };
 $('command').onclick = () => {
   const action = commands[state.phase];

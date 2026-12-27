@@ -383,6 +383,10 @@ if (wall) {
       ws.send(JSON.stringify({type:'fill', key:roomKey}));
     }
   });
+  $('startWithBots').addEventListener('click', () => {
+    if (frame?.phase === 'waiting' && ws.readyState === WebSocket.OPEN)
+      ws.send(JSON.stringify({type:'startWithBots', key:roomKey}));
+  });
   $('start').addEventListener('click', () => {
     if (frame?.phase === 'waiting' && ws.readyState === WebSocket.OPEN) {
       const botPlan = $('botSetup').hidden ? undefined : readBotPlan();
@@ -1814,6 +1818,7 @@ function showWall(state) {
   $('botSetup').hidden = !allowBots || !waiting || state.bots !== rules.capacity;
   if ($('botSetup').hidden && $('botDialog').open) $('botDialog').close();
   label('bots',state.bots ? '봇 ' + state.bots + '명 포함' : '');
+  $('startWithBots').hidden = !roomKey || !waiting || state.count >= state.required;
   $('start').hidden = !roomKey || !waiting;
   $('start').disabled = !roomKey || !waiting || state.count < state.required;
   label('start', state.count < state.required ? state.required + '명 모이면 시작 가능' : '게임 시작');

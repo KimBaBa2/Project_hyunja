@@ -238,6 +238,18 @@ async function concurrentHosts(browser,site,game) {
   await pages[1].click('#unlock');
   await pages[1].waitForSelector('#roomQR:visible');
   assert.equal(await pages[1].textContent('#roomNumber'),rooms[1].number);
+  const host = pages[1];
+  await host.click('#startWithBots');
+  await host.click('#cancel');
+  assert.ok(await host.isDisabled('#command'));
+  await host.click('#startWithBots');
+  await host.click('#confirm');
+  await host.waitForSelector('#startWithBots',{state:'hidden'});
+  await host.waitForFunction(()=>document.querySelector('#phase').textContent==='무공 선택');
+  assert.equal(await host.textContent('#count'),'3');
+  assert.equal(await host.locator('#roster li').count(),3);
+  assert.equal(await host.locator('#roster button').count(),1);
+  assert.equal(await host.getByText('랜덤 봇',{exact:true}).count(),2);
   console.log('parallel host logins, rendered QR, numbered entry, wall and reauthentication OK');
 }
 

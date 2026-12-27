@@ -202,8 +202,11 @@ async function createArena({display, origin, openTunnel, portal, adminCode, stan
       room.members.delete(token); // Keep the fighter in match.players, release the revoked seat.
       ws?.close(4006,'Removed by host');
       broadcast();
-    } else if (action === 'start') {
-      if (standby || match.result || !room.start(performance.now())) return null;
+    } else if (action === 'start' || action === 'startWithBots') {
+      if (standby || match.result) return null;
+      const now = performance.now();
+      const started = action === 'startWithBots' ? room.startWithBots(now) : room.start(now);
+      if (!started) return null;
       broadcast();
     } else if (action === 'next' || action === 'close') {
       if (!await nextRound(key,required,action === 'close')) return null;
@@ -316,6 +319,9 @@ async function createArena({display, origin, openTunnel, portal, adminCode, stan
             catch { return ws.close(1007, 'Bad JSON'); }
             if (message?.type === 'fill' && allowBots && message.key === key && !rotating) {
               room.fillWithBots();
+            }
+            if (message?.type === 'startWithBots' && message.key === key && !rotating) {
+              if (room.startWithBots(performance.now())) broadcast();
             }
             if (message?.type === 'start' && message.key === key && !rotating) {
               if (room.start(performance.now(), allowBots ? message.botPlan : undefined)) broadcast();

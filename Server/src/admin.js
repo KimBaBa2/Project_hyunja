@@ -83,7 +83,7 @@ async function handleHost(req, res, execute, operators, login) {
     return res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({token:result.token}));
   }
   if (delegate && command?.action==='logout') return fail(operators.authorize(req.headers['x-arena-session'],'logout'));
-  if (!['status','open','start','next','close','kick'].includes(command?.action)) return fail(400);
+  if (!['status','open','start','startWithBots','next','close','kick'].includes(command?.action)) return fail(400);
   const fields = command.action === 'status' ? ['action'] :
     command.action === 'kick' ? ['action','round','playerId'] : ['action','round','required'];
   if (command.action === 'kick' && (!Number.isSafeInteger(command.playerId) || command.playerId < 1)) return fail(400);
@@ -105,8 +105,8 @@ export function hostStatus(round, state, admission) {
   // Project only public nicknames and attendance, never the full simulation.
   const {required,count,alive,spectators,remaining = 0} = state;
   const phase = state.standby ? 'standby' : state.result ? 'finished' : state.phase;
-  const roster = (state.roster || state.players).map(({id,nickname,online}) => ({
-    id,nickname,online,...(admission?.kicked.has(id) ? {kicked:true} : {})
+  const roster = (state.roster || state.players).map(({id,nickname,online,bot}) => ({
+    id,nickname,online,bot,...(admission?.kicked.has(id) ? {kicked:true} : {})
   }));
-  return {round,phase,required,count,alive,spectators,remaining,roster,winner:state.result?.nickname || ''};
+  return {round,phase,required,count,bots:state.bots,alive,spectators,remaining,roster,winner:state.result?.nickname || ''};
 }

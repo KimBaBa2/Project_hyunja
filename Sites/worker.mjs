@@ -104,7 +104,7 @@ async function manage(request,env) {
   } else if (login) {
     if (token || typeof input.password!=='string' || !input.password || new TextEncoder().encode(input.password).length>128) return empty(400);
     payload.password=input.password;
-  } else if (!['status','open','start','next','close','kick','logout'].includes(action)) return empty(400);
+  } else if (!['status','open','start','startWithBots','next','close','kick','logout'].includes(action)) return empty(400);
   if (!change && !login && !logout && action !== 'status') {
     if (typeof round !== 'string' || !round || round.length>100) return empty(400);
     payload.round = round;

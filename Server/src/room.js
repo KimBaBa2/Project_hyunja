@@ -36,6 +36,7 @@ export class Room {
   notice = '';
   nextId = 1;
   fillBots = false;
+  randomBots = false;
 
   constructor(match) {
     this.match = match;
@@ -66,6 +67,13 @@ export class Room {
   // Reserve empty slots until the deadline so a bot can never displace a person.
   fillWithBots() {
     if (this.waiting && this.match.fullRoster) this.fillBots = true;
+  }
+
+  startWithBots(now) {
+    if (!this.waiting || this.fillBots || this.roster.length >= this.match.required) return false;
+    this.fillBots = true;
+    this.randomBots = true;
+    return this.start(now);
   }
 
   start(now, botPlan = {}) {
@@ -206,7 +214,7 @@ export class Room {
       member.player = this.match.join(member);
       Object.assign(member.player, member.loadout, {online:member.online, skillCasts:member.online ? [] : null});
     }
-    if (this.fillBots) this.match.fillWithBots(this.nextId);
+    if (this.fillBots) this.match.fillWithBots(this.nextId, this.randomBots);
     if (this.fillBots && !roster.length) {
       this.prepareBots();
       new ZoneSelection().place(this.match.players, this.match.random);
@@ -232,7 +240,7 @@ export class Room {
       state.remaining = this.waiting ? 0 : Math.max(1, Math.ceil((this.deadline - now) / 1000));
       state.notice = this.notice;
       state.roster = roster.map(({id, nickname, online}) => ({id, nickname, online}));
-      state.bots = this.fillBots ? RULES.capacity - roster.length : 0;
+      state.bots = this.fillBots ? Math.max(0, this.match.required - roster.length) : 0;
       state.count = roster.length + state.bots;
     }
     if (this.selectionEnd !== null) {
