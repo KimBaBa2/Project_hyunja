@@ -1002,11 +1002,11 @@ function updateEffects(state, now) {
     const nextDamage=second===2?Math.max(b,prev.hp-p.hp-damage):0;
     const tier=damageTier(damage), nextTier=damageTier(nextDamage);
     const origin = glide.get(p.id);
-    if (origin) origin.hold = first===1 ? shieldHit.stop : tier.stop;
+    if (origin && !origin.pushed) origin.hold = first===1 ? shieldHit.stop : tier.stop;
     const own = !wall && !state.watching && state.selfId === p.id;
     const last = now + (second ? rules.tickMs : 0);
-    const dir = first===2 && recoil(p,state.tick-(older?1:0),state.hits,players);
-    const nextDir = second===2 && recoil(p,state.tick,state.hits,players);
+    const dir = !origin?.pushed && first===2 && recoil(p,state.tick-(older?1:0),state.hits,players);
+    const nextDir = !origin?.pushed && second===2 && recoil(p,state.tick,state.hits,players);
     impacts.set(p.id,{start:now,last,first,second,own,tier,nextTier,dir,nextDir,pose:prev.walkFrame});
     if (!reducedMotion.matches && own && (first === 2 || second === 2)) {
       shake = {start:first === 2 ? now : last, strength:shakeStrength(Math.max(damage,nextDamage,prev.hp-p.hp))};
@@ -1050,10 +1050,11 @@ function updateDust(state, previous) {
     return;
   }
   // Frames 1 and 4 touch the ground. Frame 0 also represents standing still.
+  if (state.tick===previous.tick) return;
   for (const p of state.players) {
     if (!p.hp || (p.walkFrame !== 1 && p.walkFrame !== 4)) continue;
     const from = glide.get(p.id);
-    if (from && from.walkFrame !== p.walkFrame)
+    if (from && !from.pushed && from.walkFrame !== p.walkFrame)
       dust.push({x:from.x, y:from.y, start:arrived});
   }
 }
@@ -1479,12 +1480,74 @@ function drawSwings(ox, oy, scale, now, crowded, markers, focusId, span, positio
   return warning;
 }
 
-// States arrive every 100 ms. Cover that gap instead of jumping, the camera included.
-function position(p) {
+// Both displays use the same 100 ms broadcast interval. Damage holds the
+// sprite pose independently of the brief pause before a real displacement.
+const travelMs = 100, pushStopMs = 17;
+function position(p, now=performance.now()) {
   const from = glide.get(p.id);
-  const left = from ? Math.min(1,Math.max(0,(arrived + 100 - performance.now()) /
-    (100 - (from.hold ?? 0)))) : 0;
-  return {x:p.x + (from?.x - p.x || 0) * left, y:p.y + (from?.y - p.y || 0) * left};
+  if (!from) return {x:p.x,y:p.y};
+  let left = Math.min(1,Math.max(0,(travelMs-(now-from.start))/(travelMs-(from.hold ?? 0))));
+  if (from.pushed) left *= left;
+  return {x:p.x+(from.x-p.x)*left, y:p.y+(from.y-p.y)*left};
+}
+
+// Tilt around the feet. Carry the previous stride into braking, then
+// relax to neutral if the next packet never arrives. Never move the camera.
+function weightAt(g,now) {
+  const t = Math.min(2,Math.max(0,(now-g.start)/travelMs));
+  if (t>=1) {
+    const fade=1-smooth(Math.min(1,(t-1)/.8));
+    return {x:g.vx*fade,y:g.vy*fade};
+  }
+  const blend = smooth(t);
+  const carry = 1-blend + g.brake*16*t*t*(1-t)*(1-t);
+  return {x:g.leanX*carry+g.vx*blend,y:g.leanY*carry+g.vy*blend};
+}
+
+function runningPose(id,now) {
+  const g=glide.get(id);
+  if (!g || reducedMotion.matches || now-g.start>=2*travelMs) return null;
+  const {x,y}=weightAt(g,now);
+  if (!x && !y) return null;
+  return {tilt:x*4*Math.PI/180,sx:1+.015*Math.abs(y),sy:1-.026*Math.abs(y)-.009*Math.abs(x)};
+}
+
+function beginTravel(state,previous,now) {
+  if (previous?.phase!=='battle' || (state.phase!=='battle' && state.phase!=='finished') ||
+      previous.watching!==(state.replayTarget || state.watching) || previous.selfId!==state.selfId || state.tick<previous.tick) {
+    glide.clear();
+    return;
+  }
+  const ticks=state.tick-previous.tick;
+  if (!ticks) return; // Duplicate broadcasts must not restart the same push.
+  const next=new Map(), before=new Map(previous.players.map(p=>[p.id,p]));
+  for (const p of state.players) {
+    const old=before.get(p.id);
+    if (!old) continue;
+    const dx=p.x-old.x, dy=p.y-old.y;
+    const pushed=!!(p.knockback & (ticks>1 ? 3 : 1));
+    if (p.augment==='shaolin' && state.walls?.some(w=>w.owner===p.id && w.until-60>previous.tick)) {
+      wallOffsets.delete(p.id);
+      continue;
+    }
+    const from=position(old,now), last=glide.get(p.id);
+    const weight=last && ticks<=2 ? weightAt(last,now) : {x:0,y:0};
+    const speed=Math.max(1,rules.speed*Math.min(ticks,2),Math.hypot(dx,dy));
+    const stride=!pushed && p.hp && ticks<=2 && state.phase==='battle';
+    const vx=stride ? dx/speed : 0, vy=stride ? dy/speed : 0;
+    const cap=Math.max(1,Math.hypot(weight.x,weight.y));
+    // Measure lost forward speed relative to the last stride. Ignore small
+    // changes from coordinate rounding and steady, slower walking.
+    const ix=weight.x/cap, iy=weight.y/cap;
+    const prior=ix*ix+iy*iy;
+    const retained=prior ? (ix*vx+iy*vy)/prior : 1;
+    const brake=Math.min(1,Math.max(0,(.75-retained)*2));
+    const length=Math.hypot(dx,dy) || 1;
+    next.set(p.id,{...from,start:now,walkFrame:old.walkFrame,pushed,vx,vy,
+      leanX:pushed ? 1.8*dx/length : ix, leanY:pushed ? 1.8*dy/length : iy,
+      brake:pushed ? 0 : brake,hold:pushed ? pushStopMs : 0});
+  }
+  glide=next;
 }
 
 // Lay out the focus first, then paint it last so nearby names cannot cover it.
@@ -1884,7 +1947,7 @@ function draw() {
   const focusId = frame.watching || frame.replayTarget || me;
   const animatingBars=healthBars.advance(now);
   if (!wall) drawHealth(focusId,now);
-  const world = new Map(frame.players.map(p => [p.id, position(p)]));
+  const world = new Map(frame.players.map(p => [p.id, position(p,now)]));
   const focus = wall ? null : world.get(focusId);
   if (!wall && !focus) {
     ctx.clearRect(0,0,w,h);
@@ -2103,7 +2166,9 @@ function draw() {
     if (veil!=null) skillFrame(skills.veilBack,veil,x,y,4.4*r,.5,.5,0,.95);
     ctx.save();
     const motion = attacks.get(p.id);
-    const pose = impact || (motion && attackPose(motion,now));
+    const run = !impact && !motion && !attackPoses.has(p.id) && p.hp && runningPose(p.id,now);
+    if (run) posing = true;
+    const pose = impact || (motion && attackPose(motion,now)) || run;
     if (pose || flip) {
       const foot = y + r*.875;
       ctx.translate(x + (pose?.x ?? 0),foot + (pose?.y ?? 0));
@@ -2646,8 +2711,8 @@ function update(state) {
   if (!previous || previous.phase!=='battle' || state.phase!=='battle' || previous.tick>state.tick)
     wallOffsets.clear();
   // A new spectator target is a camera cut, not a movement.
-  glide = new Map(previous && previous.phase !== 'zone' && previous.watching === state.watching ? previous.players.map(p => [p.id, {...position(p), walkFrame:p.walkFrame}]) : []);
   arrived = performance.now();
+  beginTravel(state,previous,arrived);
   updateDust(state, previous);
   // A finished round can keep broadcasting the same tick. Never restart its tail.
   if (previous?.tick !== state.tick) tickArrived = arrived;
@@ -2822,14 +2887,14 @@ function connect() {
   const endpoint = new URL(wall ? screenPath : location.pathname + '/play', location.href);
   if (wall) endpoint.search = '?reactions=1';
   endpoint.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
-  const socket = ws = new WebSocket(endpoint, wall ? [] : globalThis.battleFrame?.protocol ?? []);
+  const socket = ws = new WebSocket(endpoint, wall ? [] : globalThis.battleFrame?.protocols ?? globalThis.battleFrame?.protocol ?? []);
   socket.binaryType = 'arraybuffer';
   lastUpdate = Date.now();
   socket.onmessage = event => {
     if (socket !== ws) return;
     lastUpdate = Date.now();
     if (typeof event.data !== 'string') {
-      const state = decodeFrame(event.data, rules, info, nicknames);
+      const state = decodeFrame(event.data, rules, info, nicknames, socket.protocol === globalThis.battleFrame.protocol);
       if (state.canReturn && state.result) {
         if (state.broadcast) update(state);
         else sound?.update(state);

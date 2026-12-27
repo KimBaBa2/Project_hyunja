@@ -1,4 +1,4 @@
-import {move} from './effects.js';
+import {shove} from './effects.js';
 import { constrain } from './arena.js';
 import { distance2, tickMs } from './combat.js';
 
@@ -226,6 +226,6 @@ export function applyHazardPushes(attacks,rules) {
   for (const [,p,,kind,dir] of attacks) {
     if (!p.hp || !dir || kind==='sword') continue;
     const distance = kind==='rock' ? 72 : 36;
-    move(p,p.x+dir.x*distance,p.y+dir.y*distance,true);
+    shove(p,p.x+dir.x*distance,p.y+dir.y*distance);
   }
 }

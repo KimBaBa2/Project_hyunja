@@ -74,6 +74,7 @@ test('S03 marks a single punch only after actual displacement, including later p
     if(hits.length)assert.equal(hits[0][2],fx.punchDamage);
     fx.finish(m.players);
     assert.equal(p.swing.pull??0,expected);
+    assert.equal(q.knockback,Number(q.x!==p.x+range));
     assert.equal(q.x,p.x+range+(expected?-36:range===80?36:0));
   }
   const [m,p,q,r,s]=setup('shaolin','shaolin','shaolin','shaolin');
@@ -667,6 +668,21 @@ test('elimination during windup leaves the full visual at the last point without
   }
 });
 
+test('impulse history ignores a blocked shove and continuous suction but records a partial displacement',()=>{
+  const [m,p,q]=setup('tang','shaolin');
+  Object.assign(p,{x:600,y:450,root:50,pull:44});
+  Object.assign(q,{x:700,y:450,root:50});
+  advance(m,2);
+  assert.ok(q.x<700);
+  assert.equal(q.knockback,0);
+  q.walls=[{x:q.x+80,y:450}];
+  assert.equal(fx.shove(q,q.x+36,q.y),true);
+  assert.equal(q.knockback,0);
+  q.walls=[];
+  assert.equal(fx.shove(q,2000,q.y),true);
+  assert.equal(q.knockback,1);
+});
+
 test('S13 leaves a seal, then pushes once six ticks later using current targets',()=>{
   const [m,p,inside,leaving,entering,immune]=setup('shaolin','tang','tang','tang','tang');
   p.cards[4]='S13';
@@ -683,7 +699,14 @@ test('S13 leaves a seal, then pushes once six ticks later using current targets'
   m.step();
   assert.deepEqual([inside.x,leaving.x,immune.x],[478.8,465,420]);
   assert.ok(Math.abs(entering.x-306.4)<1e-6);
-  advance(m,17);
+  const masks=()=>m.snapshot().players.map(p=>p.knockback??0);
+  assert.deepEqual(masks(),[0,1,0,1,0]);
+  assert.equal(inside.hp,300);
+  m.step();
+  assert.deepEqual(masks(),[0,2,0,2,0]);
+  m.step();
+  assert.deepEqual(masks(),[0,0,0,0,0]);
+  advance(m,15);
   assert.equal(inside.x,478.8);
   assert.deepEqual(m.snapshot().cues,[]);
 });

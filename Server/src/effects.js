@@ -39,7 +39,18 @@ export function move(p,x,y,force=false){
   p.x=nx;p.y=ny;
   return Math.hypot(x-nx,y-ny)>1e-6;
 }
-function shift(p,a,r,force=false){const q=end(p,a,r);return move(p,q.x,q.y,force);}
+// move returns collision, which includes fully blocked attempts. Only a real
+// displacement starts the presentation impulse, never a continuous suction tick.
+export function shove(p,x,y){
+  const beforeX=p.x,beforeY=p.y;
+  const collision=move(p,x,y,true);
+  if(p.x!==beforeX || p.y!==beforeY)p.knockback|=1;
+  return collision;
+}
+function shift(p,a,r,force=false){
+  const q=end(p,a,r);
+  return force?shove(p,q.x,q.y):move(p,q.x,q.y);
+}
 export const immune=p=>p.hidden>p.now && has(p,'T14');
 export const hidden=p=>p.cards?.length?p.hidden>p.now:p.mode==='evade';
 export const reach=p=>has(p,'H06')?2.4:2;
@@ -194,7 +205,7 @@ function cast(p,c,list,hits,game){
         swordPose(p,a);
         const victims=strip(live,p,c,a,4.5,1.2).sort((x,y)=>dist(c,y)-dist(c,x));
         const last=victims[0];
-        for(const v of victims){contact(rows,p,v,24,'HU1');move(v,last.x,last.y,true);}
+        for(const v of victims){contact(rows,p,v,24,'HU1');shove(v,last.x,last.y);}
         Object.assign(p,end(c,a,4.5));
       });break;
     case 'HU2': {
@@ -359,7 +370,8 @@ export function prepare(game,list,hits){
       shift(p,angle(p,p.back),dist(p,p.back)-.25);contact(hits,p,p.back,6,'H13');p.back=null;
     }
     if(p.pull>t)for(const v of near(list,p,4)){
-      shift(v,angle(v,p),Math.max(0,dist(p,v)-1.2)/(p.pull-t),true);
+      const goal=end(v,angle(v,p),Math.max(0,dist(p,v)-1.2)/(p.pull-t));
+      move(v,goal.x,goal.y,true);
     }
     if(has(p,'T15')&&p.hidden===t&&spray(p,list,hits,true))note(p,'T15');
     const jobs=p.jobs;p.jobs=[];

@@ -236,7 +236,10 @@ export function applyPushes(pushes) {
   for (const [p,{x,y}] of pushes) {
     if (!p.hp) continue;
     const scale = unit/Math.max(1,Math.hypot(x,y));
-    [p.x,p.y] = constrain(p.x+x*scale,p.y+y*scale);
+    const [nx,ny] = constrain(p.x+x*scale,p.y+y*scale);
+    if (p.x!==nx || p.y!==ny) p.knockback |= 1;
+    p.x=nx;
+    p.y=ny;
   }
 }
 
