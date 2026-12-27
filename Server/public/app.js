@@ -2032,7 +2032,9 @@ function connect() {
   if (stopped) return;
   clearTimeout(reconnect);
   const roomNumber = new URLSearchParams(location.search).get('room');
-  const screenPath = roomNumber && /^\d{8}$/.test(roomNumber) ? '/screen/'+roomNumber : '/screen';
+  const remoteWall = wall && location.pathname.startsWith('/watch/');
+  const screenPath = remoteWall ? location.pathname :
+    roomNumber && /^\d{8}$/.test(roomNumber) ? '/screen/'+roomNumber : '/screen';
   const endpoint = new URL(wall ? screenPath : location.pathname + '/play', location.href);
   endpoint.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
   const socket = ws = new WebSocket(endpoint);
@@ -2149,12 +2151,17 @@ function connect() {
       return;
     }
     const reason = {
-      4001:'다른 탭에서 참가 중입니다', 4002:'전장 정원이 찼습니다', 4005:'대기실이 닫혔습니다. 새 경기에는 QR로 다시 참가하세요.',
+      4001:'다른 탭에서 참가 중입니다', 4002:'전장 정원이 찼습니다',
+      4005:remoteWall ? '방이 닫혔습니다. 진행자에게 새 공용 화면 링크를 받으세요.' : '대기실이 닫혔습니다. 새 경기에는 QR로 다시 참가하세요.',
       4006:'진행자가 퇴장 처리했습니다. 이번 경기에는 다시 입장할 수 없습니다.'
     }[event.code];
     if (reason) {
       stopped = true;
       status('연결 종료');
+      if (remoteWall) {
+        $('lobby').hidden = $('outcome').hidden = $('invite').hidden = $('closed').hidden = true;
+        label('count','');
+      }
       label('notice', reason);
       if (!wall) {
         saved(reason);
@@ -2168,7 +2175,9 @@ function connect() {
       return;
     }
     status('다시 연결 중');
-    label('notice', attempt > 3 ? '서버와 최신 QR 코드를 확인하세요' : '연결 복구 중');
+    const hint = remoteWall ? '경기 관리에서 공용 화면 링크를 다시 확인하세요' : '서버와 최신 QR 코드를 확인하세요';
+    label('notice', attempt > 3 ? hint : '연결 복구 중');
+    if (remoteWall && attempt > 3) label('lobbyHint',hint);
     // A sleeping phone can miss the round-change close frame.
     if (!wall && event.code === 1006) {
       fetch(location.pathname).then(async response => {

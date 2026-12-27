@@ -160,6 +160,7 @@ function reset(signedIn=false) {
   $('roomQR').removeAttribute('src');
   $('saveQR').removeAttribute('href');
   $('wallLink').removeAttribute('href');
+  $('localWall').removeAttribute('href');
   clearSecurity();
   dialog.close();
   pending = target = queued = null;
@@ -202,22 +203,27 @@ function kick(p) {
   $('confirm').textContent = labels.kick;
   dialog.showModal();
 }
-$('copyRoom').onclick = async () => {
-  const url = state?.roomUrl || location.origin;
+async function copyLink(button,url,label) {
+  if (!url) return;
   try {
     await navigator.clipboard.writeText(url);
-    $('copyRoom').textContent = '복사했습니다';
-    setTimeout(()=>{ $('copyRoom').textContent = '참가 링크 복사'; },1800);
-  } catch { window.prompt('참가 링크를 복사하세요.',url); }
-};
+    button.textContent = '복사했습니다';
+    setTimeout(()=>{ button.textContent = label+' 복사'; },1800);
+  } catch { window.prompt(label+'를 복사하세요.',url); }
+}
+$('copyRoom').onclick = () => copyLink($('copyRoom'),state?.roomUrl || location.origin,'참가 링크');
+$('copyWall').onclick = () => copyLink($('copyWall'),$('wallLink').getAttribute('href'),'공용 화면 링크');
 function invitation(s) {
   const numbered = /^\d{8}$/.test(s.roomNumber || '');
   $('invite').hidden = s.phase === 'standby';
-  $('wallLink').hidden = !numbered;
+  $('localWall').hidden = !numbered;
+  $('wallTools').hidden = !numbered || !/^https?:\/\/[^/]+\/watch\/[a-f0-9]{48}$/.test(s.wallUrl);
+  if ($('wallTools').hidden) $('wallLink').removeAttribute('href');
+  else $('wallLink').href = s.wallUrl;
   if (s.phase === 'standby') {
     $('roomQR').removeAttribute('src');
     $('saveQR').removeAttribute('href');
-    $('wallLink').removeAttribute('href');
+    $('localWall').removeAttribute('href');
     return;
   }
   const image = numbered ? 'data:image/png;base64,'+s.qr : '/hyunja-qr.png';
@@ -228,7 +234,7 @@ function invitation(s) {
   $('roomHint').textContent = numbered ?
     'QR을 스캔하거나 홈페이지에 방 번호 8자리를 입력하세요. 닉네임을 입력하면 참가가 확정됩니다.' :
     '다음 경기에도 같은 QR을 사용합니다.';
-  if (numbered) $('wallLink').href = 'http://127.0.0.1:8788/?room='+s.roomNumber;
+  if (numbered) $('localWall').href = 'http://127.0.0.1:8788/?room='+s.roomNumber;
 }
 function display(s) {
   if (!state || state.round !== s.round || state.phase !== s.phase) {

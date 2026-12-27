@@ -89,7 +89,12 @@
       <a id="saveQR" download>QR 이미지 저장</a>
       <button id="copyRoom" type="button">참가 링크 복사</button>
       <p id="roomHint">다음 경기에도 같은 QR을 사용합니다.</p>
-      <a id="wallLink" target="_blank" rel="noopener noreferrer">운영 PC에서 공용 화면 열기</a>
+      <section id="wallTools" hidden>
+        <a id="wallLink" target="_blank" rel="noopener noreferrer">공용 화면 열기</a>
+        <button id="copyWall" type="button">공용 화면 링크 복사</button>
+        <p>공용 화면을 띄울 PC에만 링크를 보내세요. 경기 시작 전에 열어 두면 자동으로 전환됩니다.</p>
+      </section>
+      <a id="localWall" target="_blank" rel="noopener noreferrer">서버 PC용 공용 화면 열기</a>
     </aside>
   </main>
   <dialog aria-labelledby="question" aria-describedby="explain">

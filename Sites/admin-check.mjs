@@ -206,12 +206,22 @@ async function concurrentHosts(browser,site,game) {
     assert.match(number,/^\d{8}$/);
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
     assert.equal(await page.textContent('#roomNumber'),number);
+    const wallUrl=await page.getAttribute('#wallLink','href');
+    assert.equal(new URL(wallUrl).origin,game.local);
+    assert.notEqual(wallUrl,url);
+    assert.equal(await page.getAttribute('#localWall','href'),'http://127.0.0.1:8788/?room='+number);
+    await page.evaluate(()=>{navigator.clipboard.writeText=async value=>{window.copied=value;};});
+    await page.click('#copyWall');
+    assert.equal(await page.evaluate(()=>window.copied),wallUrl);
+    await page.click('#copyRoom');
+    assert.equal(await page.evaluate(()=>window.copied),url);
+    // Use a separate browser context with no operator session or player cookies.
     const wall=await browser.newPage();
-    await wall.goto(game.screen.replace('ws:','http:').replace('/screen','/?room='+number));
+    await wall.goto(wallUrl);
     await wall.waitForSelector('#roomCode:visible');
     assert.equal(await wall.textContent('#roomCode'),number);
-    await wall.close();
-    return {url,number};
+    assert.ok(await wall.isHidden('#start'));
+    return {url,number,wall};
   }));
   for(const field of ['url','number']) assert.notEqual(rooms[0][field],rooms[1][field]);
   const phone=await browser.newPage({viewport:{width:320,height:568}});
@@ -233,6 +243,8 @@ async function concurrentHosts(browser,site,game) {
   await pages[0].click('#endRoom');
   await pages[0].click('#confirm');
   await pages[0].waitForSelector('#invite',{state:'hidden'});
+  await rooms[0].wall.getByText(/방이 닫혔습니다/).waitFor();
+  await rooms[0].wall.close();
   await pages[1].reload();
   await pages[1].fill('#password',testPassword);
   await pages[1].click('#unlock');
@@ -246,10 +258,41 @@ async function concurrentHosts(browser,site,game) {
   await host.click('#confirm');
   await host.waitForSelector('#startWithBots',{state:'hidden'});
   await host.waitForFunction(()=>document.querySelector('#phase').textContent==='무공 선택');
+  const wall=rooms[1].wall;
+  await wall.waitForSelector('#lobby',{state:'hidden'});
+  assert.match(await wall.textContent('#tick'),/\/6회/);
+  assert.equal(await wall.textContent('#roomCode'),rooms[1].number);
+  await wall.reload();
+  await wall.waitForSelector('#roomCode:visible');
+  assert.equal(await wall.textContent('#roomCode'),rooms[1].number);
+  assert.ok(await wall.isHidden('#lobby'));
+  await wall.close();
   assert.equal(await host.textContent('#count'),'3');
   assert.equal(await host.locator('#roster li').count(),3);
   assert.equal(await host.locator('#roster button').count(),1);
   assert.equal(await host.getByText('랜덤 봇',{exact:true}).count(),2);
+  // The first host can start a bots-only fight while the second selects cards.
+  const first=pages[0];
+  await first.fill('#required','8');
+  await first.click('#command');
+  await first.waitForSelector('#wallLink:visible');
+  const number=await first.textContent('#roomNumber');
+  const local=await browser.newPage();
+  await local.goto(game.screen.replace('ws:','http:').replace('/screen','/?room='+number));
+  const [remote]=await Promise.all([first.waitForEvent('popup'),first.click('#wallLink')]);
+  await remote.setViewportSize({width:1440,height:900});
+  await remote.waitForSelector('#roomCode:visible');
+  await first.click('#startWithBots');
+  await first.click('#confirm');
+  for (const display of [remote,local]) {
+    await display.waitForFunction(()=>/^진행 [1-9]/.test(document.querySelector('#tick').textContent));
+    assert.equal(await display.textContent('#roomCode'),number);
+    assert.match(await display.textContent('#count'),/\/ 8명/);
+    assert.ok(await display.isVisible('#map'));
+  }
+  await remote.screenshot({path:'Logs/host-remote-battle.png'});
+  await remote.close();
+  await local.close();
   console.log('parallel host logins, rendered QR, numbered entry, wall and reauthentication OK');
 }
 

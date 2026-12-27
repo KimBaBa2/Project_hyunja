@@ -66,6 +66,10 @@ aside p,#settings p,#empty{color:#46546a;font-size:.94rem}
 #roster .away{color:#8b3726}
 #invite{width:248px;flex-direction:column;gap:12px;padding:24px;text-align:center}
 #invite img{width:100%;image-rendering:pixelated;border:1px solid #ddd3c3}
+#wallTools{width:100%;border-top:1px solid #d6c6ad;padding-top:16px}
+#wallLink{display:block;font-weight:700;text-decoration:underline;text-underline-offset:4px}
+#copyWall{margin:10px 0}
+#localWall{font-size:.9rem;color:#46546a}
 dialog{width:min(398px,92vw);padding:26px}
 dialog p{margin:14px 0 22px}
 dialog button,dialog .primary{flex:1;margin:0}
