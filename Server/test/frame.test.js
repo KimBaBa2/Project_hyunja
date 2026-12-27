@@ -9,16 +9,16 @@ import { peer, ticket } from '../tools/peer.js';
 
 const {encodeFrame, decodeFrame} = globalThis.battleFrame;
 
-test('one pull per punch fits the original 13 bytes even for 150 fighters',()=>{
+test('quick fists and pulls fits the original 13 bytes even for 150 fighters',()=>{
   const self={id:1,seq:0};
   const state={tick:42,alive:150,players:[],hits:[],swings:[]};
   const size=encodeFrame(state,self,RULES).byteLength;
   state.swings=Array.from({length:150},(_,i)=>({from:i+1,tick:41,thrust:true,x:850,y:505,
-    angle:-86.2,width:108,reach:i===0?204.7:151.2,...(i%3 && {pull:i%3===1?155:95})}));
+    angle:-86.2,width:108,reach:i===0?204.7:151.2,...(i%3 ? {pull:i%3===1?155:95} : {quick:true})}));
   const bytes=encodeFrame(state,self,RULES);
   assert.equal(bytes.byteLength,size+150*13);
   assert.deepEqual(decodeFrame(bytes,RULES,{},{}).swings,state.swings);
-  for(const invalid of [{pull:160},{pull:94},{reach:204.8}]){
+  for(const invalid of [{width:819.2},{pull:160},{pull:94},{reach:204.8}]){
     Object.assign(state.swings[0],{pull:95},invalid);
     assert.throws(()=>encodeFrame(state,self,RULES),RangeError);
   }
