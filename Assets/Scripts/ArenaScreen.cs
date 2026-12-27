@@ -33,7 +33,8 @@ namespace Hyunja
 
     [Serializable] internal class Fighter
     {
-        public int poisonStage = 0, mountainMark = 0, mountainBreaks = 0;
+        public bool poisonStrong = false;
+        public int poisonAge = 0, poisonStage = 0, mountainMark = 0, mountainBreaks = 0;
         public int id = 0, x = 0, y = 0, hp = 0, impact = 0, walkFrame = 0, hair = 0;
         public string mode = "", augment = "", nickname = "";
         public SwordCut cut;
@@ -149,7 +150,7 @@ namespace Hyunja
         Welcome room;
         BattleState state;
         Texture2D qr, characters, attack, attackStrong, dustSheet, thrust, background;
-        Texture2D skillFist, quickFist, hundredStep, poisonSheet, mountainMarkSheet, skillGold, skillMint, skillWall, poisonWind, skillFan, skillRain, skillInk, skillPlum, skillPlumBlink;
+        Texture2D skillFist, quickFist, hundredStep, poisonSheet, strongPoisonSheet, mountainMarkSheet, skillGold, skillMint, skillWall, poisonWind, skillFan, skillRain, skillInk, skillPlum, skillPlumBlink;
         Texture2D qiGuard, qiGuardHit;
         readonly HashSet<int> qiLabels = new();
         Texture2D veilBack, veilFront, parry, forceStack, forceCombo, whirlBack, whirlFront;
@@ -339,6 +340,7 @@ namespace Hyunja
             skillFist = LoadSheet("SkillFist.png");
             quickFist = LoadSheet("SkillQuickFist.png");
             poisonSheet = LoadSheet("SkillPoisonStack.png");
+            strongPoisonSheet = LoadSheet("SkillPoisonStackStrong.png");
             mountainMarkSheet = LoadSheet("SkillMountainBreakFistMark.png");
             hundredStep = LoadSheet("SkillHundredStepFist.png");
             skillGold = LoadSheet("SkillGold.png");
@@ -387,6 +389,7 @@ namespace Hyunja
             if (skillFist) Destroy(skillFist);
             if (quickFist) Destroy(quickFist);
             if (poisonSheet) Destroy(poisonSheet);
+            if (strongPoisonSheet) Destroy(strongPoisonSheet);
             if (mountainMarkSheet) Destroy(mountainMarkSheet);
             if (hundredStep) Destroy(hundredStep);
             if (skillGold) Destroy(skillGold);
@@ -1049,7 +1052,7 @@ namespace Hyunja
             }
         }
 
-        float EffectGap(Fighter p) => BodyEffectGap(p) + (p.poisonStage > 0 ? 28 : 0);
+        float EffectGap(Fighter p) => BodyEffectGap(p) + (p.poisonStrong ? 48 : p.poisonStage > 0 ? 28 : 0);
 
         float BodyEffectGap(Fighter p)
         {
@@ -2104,7 +2107,17 @@ namespace Hyunja
                 }
                 int r = bodyRadius;
                 DrawMountainMark(p, new Vector2(x,y), r);
-                if (p.hp > 0 && p.poisonStage > 0)
+                if (p.hp > 0 && p.poisonStage > 0 && p.poisonStrong && strongPoisonSheet)
+                {
+                    bool burst = p.poisonStage == 5;
+                    int age = burst ? p.poisonAge : 0;
+                    int index = burst ? 64+age : (p.poisonStage-1)*16 + state.tick/2%16;
+                    // Match the shader's head-to-floor offset and the web client's fall.
+                    float drop = age < 2 ? 0 : age == 2 ? .36f : 1;
+                    float anchor = Mathf.Lerp(y-r-BodyEffectGap(p), y+r-100*9.6f/50, drop);
+                    SkillFrame(strongPoisonSheet, 16, 5, index, new Vector2(x,anchor), 100, .5f, .5f, 0, 1);
+                }
+                else if (p.hp > 0 && p.poisonStage > 0)
                 {
                     int index = (p.poisonStage-1)*16 + state.tick/2%16;
                     var crest = new Vector2(x, y-r-BodyEffectGap(p)-14);

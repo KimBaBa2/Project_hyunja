@@ -36,7 +36,7 @@ try{
   const errors=[];
   page.on('pageerror',e=>errors.push(e.message));
   await page.goto(game.url);
-  await page.waitForFunction(()=>frame&&rules&&background.naturalWidth&&characters.naturalWidth&&attack.naturalHeight&&thrust.naturalHeight&&skills.poison.image.naturalWidth);
+  await page.waitForFunction(()=>frame&&rules&&background.naturalWidth&&characters.naturalWidth&&attack.naturalHeight&&thrust.naturalHeight&&skills.poison.image.naturalWidth&&skills.poisonStrong.image.naturalWidth);
   assert.equal(await page.evaluate(()=>ws.protocol),globalThis.battleFrame.protocol);
   await page.evaluate(()=>{ws.onmessage=null;});
 
@@ -52,7 +52,8 @@ try{
       const drawImage=ctx.drawImage;
       let labels=[],crests=[];
       ctx.drawImage=function(image,...args){
-        if(image===skills.poison.image)crests.push(1+args[1]/64);
+        if(image===skills.poison.image)crests.push([1+args[1]/64,false,0]);
+        if(image===skills.poisonStrong.image)crests.push([1+args[1]/128,true,args[1]===512?args[0]/128:0]);
         return drawImage.call(this,image,...args);
       };
       ctx.fillText=function(s,...args){labels.push(s);return original.call(this,s,...args);};
@@ -68,7 +69,7 @@ try{
       return {initial,repeated,crests};
     },states);
     await page.screenshot({path:'../Logs/feedback/'+name+'.png'});
-    assert.deepEqual(result.crests,states[1].players.filter(p=>p.poisonStage).map(p=>p.poisonStage),name);
+    assert.deepEqual(result.crests,states[1].players.filter(p=>p.poisonStage).map(p=>[p.poisonStage,!!p.poisonStrong,p.poisonAge??0]),name);
     for(const re of expected)assert.match(result.initial.join('|'),re,name+' '+JSON.stringify(result));
     if(absent)assert.doesNotMatch(result.initial.join('|'),absent,name);
     assert.doesNotMatch(result.repeated.join('|'),/−[0-9]|폭발 임박|차력·잔향|추가타|오독 폭발/);
@@ -80,6 +81,7 @@ try{
   await sample('normal-stack',replay('T02 T06 T07 T12 T13 TU1',[36,37]),[],/−[0-9]|독 [0-9]|폭발 임박/);
   await sample('stack',replay('T02 T04 T07 T12 T13 TU1',[36,37]),[],/−[0-9]|독 [0-9]|폭발 임박/);
   await sample('poison',replay('T02 T04 T07 T12 T13 TU1',[48,49]),[/오독 폭발  72/,/−72/],/독 4\/5/);
+  await sample('poison-impact',replay('T02 T04 T07 T12 T13 TU1',[52,53]),[]);
   await sample('wait',replay('S02 S05 S07 S11 S13 SU1',[1,2],'guard'),[/연권 · 공격 대기/],/명중|−[0-9]/);
   await sample('finish',replay('S02 S05 S07 S11 S13 SU1',[61,62],'guard'),[],/연권|명중|−[0-9]/);
   const frames=replay('S02 S05 S07 S11 S13 SU1',[7,8]);

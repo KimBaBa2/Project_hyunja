@@ -770,3 +770,29 @@ test('poison crest shares X without adding bytes for 150 players, including lega
   Object.assign(players[0],{x:8192,poisonStage:0});
   assert.throws(()=>pack(true),RangeError);
 });
+
+test('strong poison preserves coordinates and frame length for v2, v1 and unversioned phones',()=>{
+  const players=Array.from({length:150},(_,i)=>({
+    id:i+1,x:8191-i,y:i?i:8191,hp:300,mode:'guard',poisonStrong:true,
+    poisonStage:Math.min(5,1+i%10),poisonAge:Math.max(0,i%10-4)
+  }));
+  const pack=(poison,strong)=>encodeFrame({tick:12,alive:150,players,hits:[],swings:[]},players[0],RULES,poison,strong);
+  for(const [poison,strong] of [[true,true],[true,false],[false,false]]){
+    const data=pack(poison,strong);
+    assert.equal(data.byteLength,19+150*16);
+    const decoded=decodeFrame(data,RULES,{},{}).players;
+    players.forEach((p,i)=>{
+      const q=decoded[i];
+      assert.equal(q.x,p.x);
+      assert.equal(q.y,p.y);
+      assert.equal(q.poisonStage,poison?p.poisonStage:undefined);
+      assert.equal(!!q.poisonStrong,strong);
+      assert.equal(q.poisonAge,strong&&p.poisonStage===5?p.poisonAge:undefined);
+      if(!strong)assert.equal(new DataView(data).getUint16(19+i*16+4),p.y);
+    });
+  }
+  players[0].y=8192;
+  assert.throws(()=>pack(true,true),RangeError);
+  Object.assign(players[0],{y:0,poisonStage:5,poisonAge:6});
+  assert.throws(()=>pack(true,true),RangeError);
+});

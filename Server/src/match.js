@@ -73,7 +73,7 @@ export class Match {
       shoves:[], extra:[], heals:[], impact:0, shield:0, counter:0, counterReady:0, recover:0,
       lastCombat:0, regenTicks:0, received:0, combo:0, speedStacks:0, count:0, seq: 0, online: true,
       x, y,
-      target:null, turn:1, windup:null, swing:null, blades:[], punch:null, thrust:null, poison:new Map(), poisonBurstUntil:0, sprayUntil:0, remainder:0,
+      target:null, turn:1, windup:null, swing:null, blades:[], punch:null, thrust:null, poison:new Map(), poisonBurstUntil:0, strongBurstUntil:0, sprayUntil:0, remainder:0,
       feedback:[], recentFeedback:[], previousFeedback:[], contacts:new Set(),
       walkTicks: 0, ready: 0, modeReady: 0, watching: 0,
       joined: this.tick, ended: null, rank: 0, tied: false, kills: 0, dealt: 0, environment: 0, stunUntil: 0
@@ -285,7 +285,7 @@ export class Match {
     for (const p of out) {
       p.punch = null;
       p.windup = null;
-      p.poisonBurstUntil = 0;
+      p.poisonBurstUntil = p.strongBurstUntil = 0;
       p.poison.clear();
       if(p.roar){
         this.cues=this.cues.filter(c=>c.kind!=='S13'||c.owner!==p.id);
@@ -334,10 +334,21 @@ export class Match {
     const marked = new Map(), poison = new Map();
     if (!this.result) for (const owner of this.players) {
       if (!owner.hp) continue;
-      if (owner.poisonBurstUntil > this.tick) poison.set(owner,fx.poisonThreshold);
-      for (const [target, stack] of owner.poison)
-        if (target.hp && stack.until > this.tick)
-          poison.set(target, Math.max(poison.get(target) || 0, stack.count));
+      if (owner.poisonBurstUntil > this.tick) {
+        const burst = {poisonStage:fx.poisonThreshold};
+        if (owner.strongBurstUntil > this.tick) {
+          burst.poisonStrong = true;
+          burst.poisonAge = fx.poisonBurstTicks + this.tick - owner.strongBurstUntil;
+        }
+        poison.set(owner,burst);
+      }
+      const strong = owner.cards.includes('T04');
+      for (const [target, stack] of owner.poison) {
+        if (!target.hp || stack.until <= this.tick) continue;
+        const best = poison.get(target)?.poisonStage ?? 0;
+        if (stack.count > best || (stack.count === best && strong))
+          poison.set(target,{poisonStage:stack.count,...(strong && {poisonStrong:true})});
+      }
       if (!owner.cards.includes('S04')) continue;
       for (const [target, until] of owner.marks)
         if (target.hp && until > this.tick)
@@ -345,7 +356,7 @@ export class Match {
     }
     const players = this.players.map(p => ({
       id:p.id, nickname:p.nickname, x:Math.round(p.x), y:Math.round(p.y), hp:p.hp, impact:p.impact, mode:p.mode, augment:p.augment, hair:p.hair ?? 0, online:p.online, seq:p.seq,
-      ...(poison.has(p) && {poisonStage:poison.get(p)}),
+      ...poison.get(p),
       ...(marked.has(p) && {mountainMark:marked.get(p)}),
       ...(p.mountainBreaks && {mountainBreaks:p.mountainBreaks}),
       ...(p.hp && !this.result && p.charged>this.tick && p.stored && {force:p.stored}),
