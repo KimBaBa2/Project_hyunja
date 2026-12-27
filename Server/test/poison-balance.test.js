@@ -30,6 +30,40 @@ test('one full burst per spray by proximity then id, without reordering hits or 
   }
 });
 
+test('only an isolated spray boosts a burst, including instant sprays, without scaling earlier hits',()=>{
+  for(const [card,damage] of [['T04',90],['T05',56],['T06',84]]){
+    for(const instant of [false,true]){
+      const [m,p,q,out]=setup(36,160);
+      p.cards[1]=card;
+      p.poison.set(q,{count:4,until:99});
+      const hits=[[p,out,18]];
+      spray(p,m.players,hits,instant);
+      spray(p,m.players,hits,instant);
+      assert.deepEqual(hits.map(h=>h[2]),[18,damage]);
+      assert.equal(p.poison.has(out),false);
+    }
+  }
+});
+
+test('a transfer outside the spray prevents the bonus even without another burst',()=>{
+  const [m,p,q,edge]=setup(80,134),hits=[];
+  p.poison.set(q,{count:4,until:99});
+  spray(p,m.players,hits);
+  assert.deepEqual(hits.map(h=>h[2]),[54]);
+  assert.equal(p.poison.get(edge).count,2);
+});
+
+test('isolated burst damage receives kills once before guard and shield',()=>{
+  const [m,p,q]=setup(36);
+  Object.assign(p,{ready:0,kills:5});
+  p.cards[1]='T04';
+  p.poison.set(q,{count:4,until:99});
+  Object.assign(q,{cards:['S02'],shield:3,shieldEnd:99});
+  m.step();
+  assert.deepEqual(m.tickHits.map(h=>h.damage),[Math.floor((90+5)*.6)-3]);
+  assert.equal(q.shield,0);
+});
+
 test('T05 leaves two stacks and detonates again after three sprays',()=>{
   const [m,p,q]=setup(36),hits=[];
   p.cards[1]='T05';
@@ -39,7 +73,7 @@ test('T05 leaves two stacks and detonates again after three sprays',()=>{
     if(i===5||i===8)assert.equal(p.poison.get(q).count,2);
     p.now+=12;
   }
-  assert.deepEqual(hits.map(h=>h[2]),[40,40]);
+  assert.deepEqual(hits.map(h=>h[2]),[56,56]);
 });
 
 test('T06 spends one transfer on the first burst with neighbours, including the 1.5 boundary',()=>{

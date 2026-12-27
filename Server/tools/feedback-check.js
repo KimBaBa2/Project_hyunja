@@ -85,7 +85,7 @@ try{
   await sample('follow',replay('S02 S05 S07 S11 S13 SU1',[7,8]),[/추가타  12/,/−12/]);
   await sample('normal-stack',replay('T02 T06 T07 T12 T13 TU1',[36,37]),[],/−[0-9]|독 [0-9]|폭발 임박/);
   await sample('stack',replay('T02 T04 T07 T12 T13 TU1',[36,37]),[],/−[0-9]|독 [0-9]|폭발 임박/);
-  await sample('poison',replay('T02 T04 T07 T12 T13 TU1',[48,49]),[/오독 폭발  72/,/−72/],/독 4\/5/);
+  await sample('poison',replay('T02 T04 T07 T12 T13 TU1',[48,49]),[/오독 폭발  90/,/−90/],/독 4\/5/);
   await sample('poison-impact',replay('T02 T04 T07 T12 T13 TU1',[52,53]),[]);
   await sample('wait',replay('S02 S05 S07 S11 S13 SU1',[1,2],'guard'),[/연권 · 공격 대기/],/명중|−[0-9]/);
   await sample('finish',replay('S02 S05 S07 S11 S13 SU1',[61,62],'guard'),[],/연권|명중|−[0-9]/);

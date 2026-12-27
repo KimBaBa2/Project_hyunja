@@ -61,7 +61,7 @@ test('poison gauge is private, clears on detonation, and only effective healing 
   assert.equal(nearby(m.snapshot(),q).feedback.some(e=>e.kind==='stack'),false);
   advance(m,49);
   assert.equal(nearby(m.snapshot(),p).gauge,undefined);
-  assert.deepEqual(p.recentFeedback.map(e=>[e.kind,e.value]),[['T04',72],['T12',2]]);
+  assert.deepEqual(p.recentFeedback.map(e=>[e.kind,e.value]),[['T04',90],['T12',2]]);
 });
 
 test('spray bonuses share a gauge with poison stacks without corrupting the count',()=>{

@@ -46,7 +46,7 @@ try{
           const ids=await Promise.all(buttons.map(async b=>{
             const img=b.querySelector('img');
             await img.decode();
-            if(['T05','T06'].includes(b.dataset.choice)){
+            if(['T04','T05','T06'].includes(b.dataset.choice)){
               const {width,height}=img.getBoundingClientRect();
               if(Math.abs(height-width*112/184)>1)throw Error('Caption visible on '+b.dataset.choice+' '+width+'x'+height);
             }

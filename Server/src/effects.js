@@ -128,6 +128,7 @@ export function releaseCounter(p,list,hits,cues){
   }
   if(moved)note(p,'counter',p,moved);
 }
+const isolatedBurst={T04:90,T05:56,T06:84};
 function poison(p,q,n,hits){
   if(immune(q)){note(q,'T14');return;}
   const count=(p.poison.get(q)?.count||0)+n;
@@ -165,8 +166,11 @@ export function spray(p,list,hits,instant=false,radius=instant?2.4:range(p)){
     note(p,'T06',v,0,transfer.origin);
     poison(p,v,2,hits);
   }
-  // A spray and its transfers share one full-strength burst. Keep hit order intact.
-  if(hits.length>start+1){
+  // A lone detonation in a crowd or a transfer that only adds stacks is not isolated.
+  if(hits.length===start+1&&targets.length===1&&!transfer){
+    hits[start][2]=isolatedBurst[p.cards[1]]??hits[start][2];
+  }else if(hits.length>start+1){
+    // The spray and its transfers share one full-strength burst. Keep hit order intact.
     const bursts=hits.slice(start);
     const primary=bursts.reduce((a,b)=>{
       const delta=dist(p,a[1])-dist(p,b[1]);
