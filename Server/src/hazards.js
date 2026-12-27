@@ -5,7 +5,8 @@ import { distance2, tickMs } from './combat.js';
 const second = 1000/tickMs;
 const idle = 3*second, radius = 120, rockRadius = 36;
 const rockDelay = 1.5*second, rockInterval = 10*second;
-const weaponDelay = second, weaponWait = 10*second;
+const weaponDelay = second, weaponWait = 10*second, longEvade = 20*second;
+const prolonged = (p,tick) => p.mode==='evade' && tick-(p.evadeSince ?? 0)>=longEvade;
 const speed = 360/second, range = 144, hitRadius = 14;
 const inside = (p,g) => distance2(p,g) <= radius**2;
 const unit = (x,y) => {
@@ -140,25 +141,35 @@ export class Hazards {
     }
   }
 
-  warn(tick,rules) {
+  warnWeapon(p,tick,rules,batch,owner) {
+    if (p.weaponReady===Infinity || (prolonged(p,tick) && tick<p.weaponReady)) return;
+    const data = {id:++this.nextId,batch,start:tick,due:tick+weaponDelay,
+      ...weaponPath(p,this.random,rules)};
+    this.active.push({data,owner,aimedAt:p});
+    p.weaponReady = Infinity;
+    if (owner) owner.weaponReady = Infinity;
+  }
+
+  warn(tick,rules,alive=[]) {
     for (const g of this.groups) {
       if (tick>=g.rockAt) this.warnRocks(g,tick);
       if (g.members.size!==2 || tick<g.weaponReady) continue;
       const batch = this.nextId+1;
       for (const p of g.members.keys()) {
         if (p.mode!=='guard' && p.mode!=='evade') continue;
-        const data = {id:++this.nextId,batch,start:tick,due:tick+weaponDelay,
-          ...weaponPath(p,this.random,rules)};
-        this.active.push({data,owner:g});
-        g.weaponReady = Infinity;
+        this.warnWeapon(p,tick,rules,batch,g);
       }
+    }
+    // A duel warning above already covers the same player.
+    for (const p of alive) {
+      if (p.hp && prolonged(p,tick)) this.warnWeapon(p,tick,rules,this.nextId+1);
     }
   }
 
   resolve(tick,alive,attacks) {
     if (!this.active.length) return;
     const crushed = new Set();
-    this.active = this.active.filter(({data:h,owner,center})=>{
+    this.active = this.active.filter(({data:h,owner,center,aimedAt})=>{
       if (tick<h.due) return true;
       if (h.kind==='rock') {
         // Keep the impact visible briefly, including on 100ms display updates.
@@ -180,11 +191,12 @@ export class Hazards {
       if (!p && tick-h.due<h.travel) return true;
       if (p) attacks.push([null,p,h.kind==='sword'?15:10,h.kind,unit(h.endX-h.x,h.endY-h.y)]);
       // Any surviving projectile below keeps the shared cooldown locked.
-      owner.weaponReady = tick+weaponWait;
+      if (aimedAt) aimedAt.weaponReady = prolonged(aimedAt,tick) ? tick+weaponWait : 0;
+      if (owner) owner.weaponReady = tick+weaponWait;
       return false;
     });
     for (const {owner,data} of this.active) {
-      if (data.kind!=='rock') owner.weaponReady=Infinity;
+      if (owner && data.kind!=='rock') owner.weaponReady=Infinity;
     }
   }
 

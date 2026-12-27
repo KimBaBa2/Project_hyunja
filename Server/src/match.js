@@ -121,6 +121,7 @@ export class Match {
       player.windup = null;
     }
     if (player.mode === 'evade' && previous !== player.mode) {
+      player.evadeSince = this.tick;
       player.sprayUntil = 0;
       for (const p of this.players) if (p.target === player && !player.cards.length) p.target = null;
     }
@@ -208,7 +209,7 @@ export class Match {
     if (!attacks.length && !alive.some(p=>p.counter>=18)) {
       fx.finish(alive);
       for(const p of this.players)finishFeedback(p);
-      this.hazards.warn(this.tick,RULES);
+      this.hazards.warn(this.tick,RULES,alive);
       return;
     }
     // No elimination or victory decision until every simultaneous hit has landed.
@@ -253,7 +254,7 @@ export class Match {
     applyPushes(pushes);
     applyHazardPushes(attacks,RULES);
     this.hazards.prune(this.tick);
-    this.hazards.warn(this.tick,RULES);
+    this.hazards.warn(this.tick,RULES,alive);
     this.walls=this.walls.filter(w=>alive.some(p=>p.id===w.owner&&p.hp));
     const out = alive.filter(p => !p.hp);
     if (!out.length) return;
