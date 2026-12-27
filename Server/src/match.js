@@ -10,7 +10,7 @@ import { Hazards, applyHazardPushes, inSight } from './hazards.js';
 
 // Distances are in world units. All simulation time is counted in server ticks.
 export const RULES = Object.freeze({
-  width: arenaWidth, height: arenaHeight, sight: 300, capacity: 150, countdownSeconds: 5, zoneSeconds: 10, selectionRounds: 6, selectionSeconds: 10, nearbyEnemies: 12, augments,
+  width: arenaWidth, height: arenaHeight, sight: 300, capacity: 150, countdownSeconds: 5, zoneSeconds: 10, selectionRounds: 6, selectionSeconds: 60, nearbyEnemies: 12, augments,
   nameLimit: 12, lineLimit: 60,
   maxHp: 300, tickMs, speed: 5, reach:sword.reach, halfArc:sword.halfArc, windup:sword.windup,
   attackPerKill: 1

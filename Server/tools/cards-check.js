@@ -51,7 +51,13 @@ try{
     await button.waitFor({state:'visible',timeout:18000});
     if(round===6)await phone.screenshot({path:'../Logs/cards.png'});
     await button.tap();
-    await wall.until(m=>m.phase==='selection'&&m.round===round&&m.picked===1);
+    await phone.waitForFunction(n=>frame.cards.length===n,round);
+    if(round===6) {
+      const waiting=await wall.until(m=>m.phase==='selection'&&m.picked===1);
+      assert.equal(waiting.selecting,2);
+      assert.ok(waiting.remaining>0);
+      await other.close();
+    }
     if(round===3)await phone.reload();
   }
   await phone.locator('[data-zone="A"]').waitFor({timeout:13000});
