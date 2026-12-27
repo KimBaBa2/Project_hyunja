@@ -16,6 +16,8 @@ const hwasan = read('Abata_run_hwassan_2');
 const tang = read('Abata_run_dang_2');
 // Atlas rows from the top. Layers within a row are ordered back to front.
 const attack = read('Abata_attack_hwassan_2', 4);
+const fan = read('Abata_attack_dang_2', 4);
+const fist = read('Abata_attack_sorim_1', 4);
 const rows = [
   [read('sage')],
   [sorim],
@@ -32,7 +34,14 @@ const rows = [
   [attack],
   [read('Hair_attack_hwassan_1_1', 4), attack],
   [attack, read('Hair_attack_hwassan_2_3', 4)],
-  [read('Hair_attack_hwassan_3_1', 4), attack]
+  [read('Hair_attack_hwassan_3_1', 4), attack],
+  [fan],
+  [read('Hair_attack_dang_1_1', 4), fan],
+  [read('Hair_attack_dang_2_1', 4), fan],
+  [fan, read('Hair_attack_dang_3_3', 4)],
+  [fist],
+  [fist, read('Hair_attack_sorim_1_1', 4)],
+  [fist, read('Hair_attack_sorim_2_1', 4)]
 ];
 
 const atlas = new PNG({width: frames * cell, height: rows.length * cell});

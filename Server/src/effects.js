@@ -77,6 +77,7 @@ export function ultimate(p,t,alive){
 function counter(p,list){
   if(p.now<p.counterReady)return;
   p.counter=0;p.counterReady=p.now+40;
+  p.actionMask |= 1;
   const victims=near(list,p,2.4);
   if(has(p,'S12')&&victims.length)addShield(p,5*Math.min(4,victims.length),60);
   let moved=0;
@@ -115,6 +116,7 @@ export function spray(p,list,hits,instant=false,radius=instant?2.4:range(p)){
   const extra=first&&has(p,'T01')&&nearest(targets,p);
   const chain={};
   for(const q of targets)poison(p,q,q===extra?2:1,list,hits,chain);
+  p.actionMask |= 1;
   p.sprayRadius=radius*unit;p.sprayed=p.now;p.sprayUntil=p.now+4;
   if(!instant){p.first=false;p.wide=targets.length>=2;}
   if(!instant||p.ready<=p.now||p.fast>p.now){
@@ -382,9 +384,12 @@ export function punch(p,list,hits){
   }
   if(targets.length){
     if(has(p,'S06')){p.combo=Math.min(5,p.combo+1);p.comboEnd=t+60;}
-    if(p.first&&has(p,'S05'))after(p,3,(live,rows)=>{
-      for(const q of strip(live,p,origin,a,r,w))contact(rows,p,q,12,'S05');
-    });
+    if(p.first&&has(p,'S05')){
+      p.swing.doublePunch=true;
+      after(p,3,(live,rows)=>{
+        for(const q of strip(live,p,origin,a,r,w))contact(rows,p,q,12,'S05');
+      });
+    }
     if(p.swing.quick){note(p,'S01');shift(p,a,.8);}
   }
   p.first=false;

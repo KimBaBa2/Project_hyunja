@@ -37,7 +37,7 @@ namespace Hyunja
         public int id = 0, x = 0, y = 0, hp = 0, impact = 0, walkFrame = 0, hair = 0;
         public string mode = "", augment = "", nickname = "";
         public SwordCut cut;
-        public int aim = -1, stunUntil = 0, force = 0;
+        public int actionMask = 0, aim = -1, stunUntil = 0, force = 0;
         public float reach = 0, width = 0;
         public bool hidden = false;
         public bool spraying;
@@ -48,7 +48,7 @@ namespace Hyunja
     {
         public int from = 0, tick = 0, x = 0, y = 0;
         public float angle = 0;
-        public bool thrust, strong, followUp, quick;
+        public bool thrust, strong, followUp, quick, doublePunch;
         public int pull;
         public int force;
         public float reach, width;
@@ -180,7 +180,7 @@ namespace Hyunja
         readonly List<(CombatFeedback cue, Accent accent, double start)> accents = new();
         readonly Dictionary<int, AttackMotion> motions = new();
         // Frame playback survives the short lunge and simultaneous hit recoil.
-        readonly Dictionary<int, (double start, double duration)> swordPoses = new();
+        readonly Dictionary<int, (double start, double duration, bool repeat)> attackPoses = new();
         readonly HashSet<int> facingRight = new();
 
         readonly struct Impact
@@ -466,7 +466,7 @@ namespace Hyunja
             if (state == null || room == null || state.phase == "waiting" || state.phase == "countdown")
                 return;
             // Populate the camera before URP renders. IMGUI draws its texture later in this frame.
-            bool updateBodies = frame != null || impacts.Count > 0 || motions.Count > 0 || swordPoses.Count > 0;
+            bool updateBodies = frame != null || impacts.Count > 0 || motions.Count > 0 || attackPoses.Count > 0;
             bool dense = state.phase == "battle" && state.alive > DetailLimit;
             lighting.Begin(updateBodies, ArenaScale * (dense ? crowdZoom : 1), dense ? crowdOffset : Vector2.zero);
             if (updateBodies)
@@ -493,11 +493,11 @@ namespace Hyunja
                     if (p.hp <= 0 && (dense || pose == p)) continue;
                     var center = dense ? markers[p.id] - new Vector2(68,215) : Position(pose);
                     int cutFrame = -1;
-                    if (swordPoses.TryGetValue(p.id, out var cut))
+                    if (attackPoses.TryGetValue(p.id, out var cut))
                     {
                         double age = now - cut.start;
-                        if (age >= cut.duration) swordPoses.Remove(p.id);
-                        else cutFrame = (int)(4 * age / cut.duration);
+                        if (age >= cut.duration) attackPoses.Remove(p.id);
+                        else cutFrame = (int)(4 * age / (cut.repeat ? .15 : cut.duration)) % 4;
                     }
                     lighting.Body(p, pose, center, compact ? 16 : 19, flash, scale, offset, lean, facingRight.Contains(p.id), cutFrame);
                 }
@@ -562,7 +562,7 @@ namespace Hyunja
             accents.Clear();
             damageLabels.Clear();
             motions.Clear();
-            swordPoses.Clear();
+            attackPoses.Clear();
             facingRight.Clear();
         }
 
@@ -661,6 +661,8 @@ namespace Hyunja
                 if (!swing.followUp && next.phase == "battle" && fighters.TryGetValue(swing.from, out var owner) &&
                     owner.hp > 0 && !owner.hidden && owner.stunUntil <= next.tick)
                 {
+                    if (swing.thrust)
+                        attackPoses[owner.id] = (now, swing.doublePunch ? .30 : .28, swing.doublePunch);
                     var kind = swing.thrust ? Motion.Punch : Motion.Slash;
                     float charge = motions.TryGetValue(owner.id, out var aim) ? aim.Charge(now) : 0;
                     motions[owner.id] = new AttackMotion(kind, Face(owner.id, swing.angle), now, charge);
@@ -672,6 +674,11 @@ namespace Hyunja
                 else if (age < SlashSeconds)
                     slashes.Add((new Vector2(swing.x, swing.y), swing.angle, now - age, swing.reach, swing.strong));
             }
+
+            foreach (var cue in next.cues)
+                if (cue.kind == "TU3Burst" && cue.start > state.tick && cue.start <= next.tick &&
+                    fighters.ContainsKey(cue.owner))
+                    attackPoses[cue.owner] = (now, .25, false);
 
             // Keep the two ticks separate. Healing cannot cancel the weight of an actual hit.
             contacts.Clear();
@@ -693,16 +700,21 @@ namespace Hyunja
             foreach (var previous in state.players)
             {
                 if (!fighters.TryGetValue(previous.id, out var p)) continue;
-                if (next.phase != "battle" || p.hp <= 0 || p.hidden || p.stunUntil > next.tick ||
-                    p.augment != "hwasan" || blinking.Contains(p.id))
-                    swordPoses.Remove(p.id);
+                if (next.phase != "battle" || p.hp <= 0 || p.stunUntil > next.tick ||
+                    (p.hidden && p.augment != "tang") || blinking.Contains(p.id))
+                    attackPoses.Remove(p.id);
+                else if ((p.actionMask & (next.tick - state.tick > 1 ? 3 : 1)) != 0 && next.tick > state.tick)
+                {
+                    bool repeat = p.actionMask == 3 && next.tick - state.tick > 1;
+                    attackPoses[p.id] = (now, repeat ? .30 : p.augment == "tang" ? .25 : .28, repeat);
+                }
                 else if (p.cut != null && p.cut.tick > state.tick && p.cut.tick <= next.tick)
                 {
-                    swordPoses[p.id] = (now, p.cut.ticks * room.rules.tickMs / 1000.0);
+                    attackPoses[p.id] = (now, p.cut.ticks * room.rules.tickMs / 1000.0, false);
                     if (p.cut.right) facingRight.Add(p.id);
                     else facingRight.Remove(p.id);
                 }
-                else if (p.mode == "evade" && previous.mode != "evade") swordPoses.Remove(p.id);
+                else if (p.augment == "hwasan" && p.mode == "evade" && previous.mode != "evade") attackPoses.Remove(p.id);
 
                 int older = next.tick - state.tick > 1 ? p.impact >> 2 : 0;
                 int current = p.impact & 3;

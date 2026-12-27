@@ -182,9 +182,10 @@ namespace Hyunja
             int hair = p.hair >= 1 && p.hair <= 3 ? p.hair : 0;
             int row = p.augment switch
             {
+                "shaolin" when cutFrame >= 0 => 20 + Mathf.Min(hair, 2),
                 "shaolin" => hair switch { 1 => 11, 2 => 2, _ => 1 },
                 "hwasan" => (cutFrame >= 0 ? 12 : 3) + hair,
-                "tang" => 7 + hair,
+                "tang" => (cutFrame >= 0 ? 16 : 7) + hair,
                 _ => 0
             };
             var frame = frames[row, cutFrame >= 0 ? cutFrame : pose.walkFrame];

@@ -146,6 +146,7 @@ export class Match {
     this.tickHits.length = 0;
     // Two 50 ms ticks per broadcast. Low pair = current, high pair = previous.
     for (const p of this.players) {
+      p.actionMask = (p.actionMask & 1) << 1; // Tang spray or Shaolin counter, previous tick.
       p.impact = (p.impact & 3) << 2;
       // Retain eight ticks of distinct breaks across delayed broadcasts.
       p.mountainBreaks = (p.mountainBreaks << 1) & 255;
@@ -329,6 +330,7 @@ export class Match {
         p.augment==='tang'?(p.sprayUntil>this.tick?p.sprayRadius:36*fx.range(p)):36*fx.reach(p),
         width:p.punch?36*fx.width(p):p.punchSize?.w||36,shield:p.shield,hidden:fx.hidden(p)}:{}),
       spraying:p.sprayUntil>this.tick,
+      ...(p.hp && !this.result && p.actionMask && {actionMask:p.actionMask}),
       stunUntil:p.hp && !this.result && this.tick<p.stunUntil ? p.stunUntil : 0,
       ...(p.hp && !this.result && p.cut && this.tick-p.cut.tick<2 && {cut:p.cut}),
       walkFrame:this.walkFrame(p),
