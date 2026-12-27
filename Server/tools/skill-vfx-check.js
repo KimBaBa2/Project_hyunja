@@ -134,6 +134,25 @@ for(let age=0;age<=60;age++){
   casterS.ready=999;
   if([0,1,2,9,60].includes(age))samples.set(1100+age,structuredClone({...combo.snapshot(),spectators:0}));
 }
+// S01 replaces only the first release, including during an ultimate.
+for (const dir of [-1,1]) {
+  const room=new Match();
+  const actor=Object.assign(room.join(),{x:720,y:450,augment:'shaolin',ready:999,
+    cards:'S01 S06 S08 S11 S15 SU1'.split(' ')});
+  for(const d of [72,90])Object.assign(room.join(),{x:720+dir*d,y:450,augment:'shaolin',root:100,ready:999,cards:['S02']});
+  room.tick=20;
+  if(dir===1)assert.equal(ultimate(actor,20,room.players),'applied');
+  actor.first=true;
+  const base=dir===1?1300:1200;
+  for(let age=0;age<=60;age++){
+    if(age===1 || (dir===1 && age===9))actor.punch={x:dir,y:0,due:room.tick+1};
+    room.step();
+    actor.ready=999;
+    if(age===1)assert.equal(actor.x,720+dir*28.8);
+    if([0,1,3,9,10,60].includes(age))samples.set(base+age,structuredClone({...room.snapshot(),spectators:0}));
+  }
+  assert.equal(samples.get(base+1).swings[0].quick,true);
+}
 for(const [age,s] of samples) await writeFile(dir+'/'+age+'.json',JSON.stringify(s));
 await writeFile(dir+'/rules.json',JSON.stringify({rules:RULES,url:'local'}));
 const game=await serve({port:0,screenPort:0});
@@ -309,6 +328,15 @@ try{
     assert.deepEqual(await show(833),{});
     for(const [focus,watching] of mobile?[[1,false],[2,false],[1,true]]:[[1,false]]){
       await page.evaluate(()=>{frame=null;});
+      const quick=age=>show(1200+age,focus,watching);
+      assert.deepEqual(await quick(0),{});
+      assert.deepEqual(await quick(1),{quickFist:0});
+      assert.deepEqual(await quick(3),{quickFist:3});
+      assert.deepEqual(await quick(3),{quickFist:3});
+      if(!watching && focus===1)await page.screenshot({path:dir+'/quick-'+screen+'.png'});
+      assert.deepEqual(await quick(9),{quickFist:12});
+      assert.deepEqual(await quick(10),{});
+      await page.evaluate(()=>{frame=null;});
       const pull=age=>show(1000+age,focus,watching);
       assert.deepEqual(await pull(0),{});
       assert.deepEqual(await pull(1),{hundredStep:0});
@@ -319,6 +347,12 @@ try{
       assert.deepEqual(await pull(9),{hundredStep:12});
       assert.deepEqual(await pull(11),{});
     }
+    await page.evaluate(()=>{frame=null;});
+    assert.deepEqual(await show(1300),{});
+    assert.deepEqual(await show(1301),{quickFist:0});
+    assert.deepEqual(await show(1303),{quickFist:3});
+    assert.deepEqual(await show(1309),{fist:13});
+    assert.deepEqual(await show(1360),{fist:90});
     await page.evaluate(()=>{frame=null;});
     assert.deepEqual(await show(1100),{});
     assert.deepEqual(await show(1101),{hundredStep:0});
@@ -367,7 +401,7 @@ try{
   // The web sheets are lossless WebP. Read stored pixels through WebGL, because a 2D canvas
   // premultiplies alpha and rounds the two formats differently.
   const compare=await browser.newPage();
-  for(const name of ['HundredStepFist','Fist','Gold','Mint','Fan','Rain','Wall','InkSlash','PlumSeal','PlumBlink','VeilBack','VeilFront','Parry','QiGuard','QiGuardHit','ForceStack','ForceCombo','WhirlBack','WhirlFront','PlumAfterimage']){
+  for(const name of ['QuickFist','HundredStepFist','Fist','Gold','Mint','Fan','Rain','Wall','InkSlash','PlumSeal','PlumBlink','VeilBack','VeilFront','Parry','QiGuard','QiGuardHit','ForceStack','ForceCombo','WhirlBack','WhirlFront','PlumAfterimage']){
     const web=await readFile('public/Skill'+name+'.webp','base64');
     const unity=await readFile('../Assets/Resources/Skill'+name+'.png.bytes','base64');
     const same=await compare.evaluate(async urls=>{
@@ -392,7 +426,7 @@ try{
     assert.ok(same,'Skill'+name+' differs from the Unity sheet');
   }
   assert.deepEqual(errors,[]);
-  console.log('Verified all twenty sheets including Hundred Step Fist, Plum Afterimage, Whirlwind Sword, Qi Guard, Sword Veil and three parries, burst/finisher frames, expiry, camera cut, repeated snapshot and Unity pixel parity');
+  console.log('Verified all 21 sheets including Quick Fist, Hundred Step Fist, Plum Afterimage, Whirlwind Sword, Qi Guard, Sword Veil and three parries, burst/finisher frames, expiry, camera cut, repeated snapshot and Unity pixel parity');
 }finally{
   await browser?.close();
   game.close();

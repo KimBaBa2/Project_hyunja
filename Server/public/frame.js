@@ -96,7 +96,10 @@ function encodeFrame({tick, alive, players, hits, swings, cues = [], walls = [],
       throw new RangeError('Swing reach or pull overflow');
     view.setUint16(at + 9, reach | pull << 11);
     // The top two width bits belong to this release, independent of the owner's current stacks.
-    view.setUint16(at + 11, tenths(s.width) | s.force << 14);
+    // Punches use bit 13 for S01 (width <= 108). Blades retain all 14 width bits.
+    const width = tenths(s.width);
+    if (s.thrust && width > 8191) throw new RangeError('Punch width overflow');
+    view.setUint16(at + 11, width | (s.thrust && s.quick ? 0x2000 : 0) | s.force << 14);
     at += swingBytes;
   }
   for (const c of cues) {
@@ -258,7 +261,8 @@ function decodeFrame(data, rules, info, names) {
     swings.push({...(width >> 14 && {force:width >> 14}), ...(x & 0x8000 ? {thrust:true} : {}), from:view.getUint16(at), tick:tick + view.getInt8(at + 2),
       ...(y & 0x8000 ? {strong:true} : {}), ...(y & 0x4000 ? {followUp:true} : {}),
       x:x & 0x7fff, y:y & 0x3fff, angle:view.getInt16(at + 7) / 100,
-      ...(pull && {pull}), ...(reach && {reach:reach / 10, width:(width & 0x3fff) / 10})});
+      ...(pull && {pull}), ...(x & 0x8000 && width & 0x2000 && {quick:true}),
+      ...(reach && {reach:reach / 10, width:(width & (x & 0x8000 ? 0x1fff : 0x3fff)) / 10})});
   }
   const cues = [], walls = [], images = [];
   for (let i = view.getUint8(16); i > 0; i--) {

@@ -347,6 +347,7 @@ export function punch(p,list,hits){
   const origin={x:p.x,y:p.y},r=length(p),w=width(p);
   const targets=strip(list,p,origin,a,r,w);
   p.punchSize={w:w*36,r:r*36};p.swing={...origin,angle:a*180/Math.PI,from:p.id,tick:t,thrust:true};
+  if(p.first&&has(p,'S01'))p.swing.quick=true;
   p.punch=null;
   if(!targets.length)p.combo=0;
   for(const q of targets){
@@ -368,7 +369,7 @@ export function punch(p,list,hits){
     if(p.first&&has(p,'S05'))after(p,3,(live,rows)=>{
       for(const q of strip(live,p,origin,a,r,w))contact(rows,p,q,12,'S05');
     });
-    if(p.first&&has(p,'S01')){note(p,'S01');shift(p,a,.8);}
+    if(p.swing.quick){note(p,'S01');shift(p,a,.8);}
   }
   p.first=false;
   return targets;
