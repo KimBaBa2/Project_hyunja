@@ -25,7 +25,10 @@ test('sword hits once per cycle while circling, locks a tie by ID, chases and dr
   step(m,RULES.windup);
   choose(m,a,'guard');
   step(m);
+  assert.equal(a.target,b);
+  c.x=300; // Keep b nearest on attack entry to isolate sword timing.
   choose(m,a,'attack');
+  c.x=395;
   step(m,4);
   assert.equal(a.target,b);
   assert.equal(a.turn,turn);

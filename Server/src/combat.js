@@ -30,7 +30,7 @@ export function assignSects(players) {
   }
 }
 
-function acquire(p, alive) {
+export function acquire(p, alive) {
   if(p.cards?.length){
     const valid=q=>q?.hp&&q!==p&&!fx.hidden(q)&&!(p.ignore===q&&p.ignoreUntil>p.now);
     if(p.tauntEnd>p.now&&valid(p.taunt))return p.target=p.taunt;

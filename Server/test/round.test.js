@@ -44,6 +44,26 @@ test('switching locks only the owner for one second, including the opening battl
   assert.equal(a.modeReady,2*second);
 });
 
+for (const mode of ['guard','evade']) {
+  test(mode+' to attack picks the closest visible enemy only on a successful switch',()=>{
+    const m=new Match(), a=m.join(), old=m.join(), near=m.join(), hidden=m.join();
+    m.step();
+    Object.assign(a,{mode,target:old,x:600,y:400,modeReady:m.tick+1});
+    Object.assign(old,{mode:'guard',x:400,y:400});
+    Object.assign(near,{mode:'guard',x:700,y:400});
+    Object.assign(hidden,{mode:'evade',x:620,y:400});
+    assert.equal(m.choose(a,choose('attack')),'cooldown');
+    assert.equal(a.target.id,old.id);
+    m.step();
+    assert.equal(m.choose(a,choose('attack',2)),'applied');
+    assert.equal(a.target.id,near.id);
+    old.x=560;
+    assert.equal(m.choose(a,choose('attack',3)),'applied');
+    m.step();
+    assert.equal(a.target.id,near.id);
+  });
+}
+
 test('evade persists beyond ten seconds, with manual exit and re-entry after cooldown', () => {
   const m = new Match();
   const a = m.join(), b = m.join();
