@@ -29,7 +29,9 @@ globalThis.createSfxEvents = function createSfxEvents(play) {
         if (before.phase !== frame.phase) play(frame.phase);
         break;
       case 'finished':
-        if (before.phase !== frame.phase) play(frame.result?.winner ? 'victory' : 'result');
+        if (before.phase === frame.phase) break;
+        if (frame.result?.winner) play('victory', frame);
+        else play('result');
         break;
     }
   }

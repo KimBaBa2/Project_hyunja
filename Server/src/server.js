@@ -24,6 +24,7 @@ const pages = new Map([
   ['/sfx.json', ['sfx.json', 'application/json']],
   ['/sfx.js', ['sfx.js', 'text/javascript']],
   ['/sfx-events.js', ['sfx-events.js', 'text/javascript']],
+  ['/victory-voice.js', ['victory-voice.js', 'text/javascript']],
   ...skillSheets.map(file=>[file,[file.slice(1),'image/webp']]),
   ['/phone', ['index.html', 'text/html']],
   ['/entry', ['entry.html', 'text/html']],
