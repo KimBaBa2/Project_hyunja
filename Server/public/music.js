@@ -4,6 +4,7 @@ globalThis.createArenaMusic = function(ctx, destination, report) {
   level.connect(duck).connect(destination);
   level.gain.value = 0;
   const cache = new Map();
+  const battleTrack = 'epic-boss-battle';
   let target = 0;
   let current, wanted, finalTrack, selected, phase, alive, volume = .55, request = 0;
   let duckUntil = 0, depth = 1;
@@ -49,13 +50,17 @@ globalThis.createArenaMusic = function(ctx, destination, report) {
       source.loop = true;
       source.connect(gain).connect(level);
       source.onended = () => { source.disconnect(); gain.disconnect(); };
-      fadeOut(.65);
+      // Clear the lobby music before the first drum hit fades away.
+      const enteringBattle = track===battleTrack && current?.track==='lotus-pond';
+      fadeOut(enteringBattle ? .10 : .65);
       const now = ctx.currentTime;
       gain.gain.setValueAtTime(0,now);
-      gain.gain.linearRampToValueAtTime(1,now+.85);
+      // Boost only the built-in battle loop. The per-phase level and cue ducking still apply.
+      const trackGain = track===battleTrack ? 3 : 1;
+      gain.gain.linearRampToValueAtTime(trackGain,now+(enteringBattle ? .04 : .85));
       source.start();
       current = {source,gain,track};
-      report(track==='lotus-pond' ? 'Lotus Pond' : track==='dragon-dance' ? 'Dragon Dance' : '선택한 결승곡');
+      report(track==='lotus-pond' ? 'Lotus Pond' : track===battleTrack ? 'Epic Boss Battle' : '선택한 결승곡');
     } catch {
       if (track !== wanted) return;
       fadeOut(.25);
@@ -68,7 +73,7 @@ globalThis.createArenaMusic = function(ctx, destination, report) {
     alive = count;
     const battle = phase==='battle';
     const track = !phase || phase==='finished' || !volume ? null :
-      !battle ? 'lotus-pond' : alive<=8 && finalTrack ? finalTrack : 'dragon-dance';
+      !battle ? 'lotus-pond' : alive<=8 && finalTrack ? finalTrack : battleTrack;
     const scale = phase==='zone' ? .13 : !battle ? .36 : alive<=8 ? .28 : .22;
     const next = track ? volume*scale : 0;
     if (target!==next) {

@@ -467,7 +467,7 @@ credits.innerHTML = `
   <h3>아트</h3>
   <p><span>오지현 백하은</span> <span>박진우 신수현</span></p>
   <h3>배경음</h3>
-  <small>BiteMe Games · Lotus Pond / Dragon Dance (CC0)</small>
+  <small>BiteMe Games · Lotus Pond (CC0)<br>Rafael Krux · Epic Boss Battle (CC0)</small>
   <form method="dialog"><button>닫기</button></form>`;
 $('openCredits').addEventListener('click', () => {
   // Keep the host's QR code and start button available beside the roster.
