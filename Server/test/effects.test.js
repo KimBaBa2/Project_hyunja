@@ -827,7 +827,7 @@ test('10 five poison explosions cap healing at nine and transfer once',()=>{
   const [m,p,...rest]=setup('tang',...Array(5).fill('shaolin'));
   for(const q of rest){q.x=415;p.poison.set(q,{count:4,until:99});}
   const hits=[];fx.spray(p,m.players,hits);
-  assert.deepEqual(hits.map(h=>h[2]),[54,54,54,54,54]);
+  assert.deepEqual(hits.map(h=>h[2]),[54,41,41,41,41]);
   assert.equal(p.feedback.filter(e=>e.kind==='T06').length,2);
   assert.equal(p.recover,9);
 });

@@ -56,12 +56,14 @@ function record(rows,m,duel,signals){
     const keys=[p.augment,...p.cards,p.cards.slice(0,2).join('+')];
     if(duel)keys.push(p.augment+'-'+m.players.find(q=>q!==p).augment);
     for(const key of keys){
-      const row=rows[key]??={n:0,wins:0,damage:0,kills:0,top16:0};
+      const row=rows[key]??={n:0,wins:0,damage:0,kills:0,top16:0,life:0,alive10:0};
       row.n++;
       row.wins+=Number(m.result.winner===p.id);
       row.damage+=p.dealt;
       row.kills+=p.kills;
       row.top16+=Number(p.rank<=16);
+      row.life+=p.ended-p.joined;
+      row.alive10+=Number(p.ended-p.joined>200);
       if(signals&&tracked.has(key)){
         const value=signals.get(p)[key]??0;
         row.shown=(row.shown??0)+Number(value>0);
@@ -132,11 +134,12 @@ for(const name of requested.length?requested:Object.keys(scenarios)){
   const {matches,meanSeconds,rows}=scenarios[name]();
   const duel=name.startsWith('duel');
   const metrics={};
-  for(const [key,{n,wins,damage,kills,top16,shown,total}] of Object.entries(rows)){
+  for(const [key,{n,wins,damage,kills,top16,shown,total,life,alive10}] of Object.entries(rows)){
     metrics[key]={n,wins,damage:+(damage/n).toFixed(2),
       ...(shown!==undefined&&{feedbackPct:+(100*shown/n).toFixed(2),meanFeedbackValue:+(total/n).toFixed(2)}),
       ...(duel?{winPct:+(100*wins/n).toFixed(1)}:
-      {kills:+(kills/n).toFixed(2),top16Pct:+(100*top16/n).toFixed(2)})};
+      {kills:+(kills/n).toFixed(2),top16Pct:+(100*top16/n).toFixed(2),
+       meanLife:+(life/n/20).toFixed(2),alive10Pct:+(100*alive10/n).toFixed(2)})};
   }
   console.log(JSON.stringify({name,matches,meanSeconds,metrics}));
 }

@@ -51,8 +51,8 @@ test('poison can earn multiple kills with uncapped attack, without scaling later
   a.hp=5; b.hp=10; c.x=p.x+54;
   for (const q of [a,b,c]) p.poison.set(q,{count:4,until:99});
   m.step();
-  assert.deepEqual(m.tickHits.map(h=>h.damage),[5,10,172]); // T04 deals 72 + 100 * 1.
-  assert.deepEqual([p.kills,p.hp,p.dealt],[102,p.maxHp,187]);
+  assert.deepEqual(m.tickHits.map(h=>h.damage),[5,10,154]); // Secondary T04 burst gets 54 + the original 100 kills.
+  assert.deepEqual([p.kills,p.hp,p.dealt],[102,p.maxHp,169]);
 });
 
 test('a delayed ultimate gets the bonus and heals its caster on the final elimination',()=>{

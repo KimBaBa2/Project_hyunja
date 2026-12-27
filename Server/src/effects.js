@@ -152,6 +152,7 @@ export function spray(p,list,hits,instant=false,radius=instant?2.4:range(p)){
   const first=!instant&&p.first;
   const extra=first&&has(p,'T01')&&nearest(targets,p);
   // Resolve the original spray first so simultaneous detonations cannot consume a transfer.
+  const start=hits.length;
   let transfer;
   for(const q of targets){
     if(!poison(p,q,q===extra?2:1,hits)||transfer||!has(p,'T06'))continue;
@@ -162,6 +163,15 @@ export function spray(p,list,hits,instant=false,radius=instant?2.4:range(p)){
   if(transfer)for(const v of transfer.recipients){
     note(p,'T06',v,0,transfer.origin);
     poison(p,v,2,hits);
+  }
+  // A spray and its transfers share one full-strength burst. Keep hit order intact.
+  if(hits.length>start+1){
+    const bursts=hits.slice(start);
+    const primary=bursts.reduce((a,b)=>{
+      const delta=dist(p,a[1])-dist(p,b[1]);
+      return delta<0||(!delta&&a[1].id<b[1].id)?a:b;
+    });
+    for(const hit of bursts)if(hit!==primary)hit[2]=Math.round(hit[2]*.75);
   }
   p.actionMask |= 1;
   p.sprayRadius=radius*unit;p.sprayed=p.now;p.sprayUntil=p.now+4;

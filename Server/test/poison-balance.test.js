@@ -13,6 +13,23 @@ function setup(...offsets){
   return [m,p,...others];
 }
 
+test('one full burst per spray by proximity then id, without reordering hits or scaling other skills',()=>{
+  for(const [card,base,reduced] of [['T04',72,54],['T05',40,30],['T06',54,41]]){
+    const [m,p,far,first,other]=setup(84,22,-22);
+    p.cards[1]=card;
+    const hits=[[p,other,18]];
+    for(const q of [far,first,other])p.poison.set(q,{count:4,until:99});
+    spray(p,[p,far,other,first],hits);
+    assert.deepEqual(hits.map(h=>[h[1].id,h[2]]),[[other.id,18],[far.id,reduced],[other.id,reduced],[first.id,base]]);
+    if(card==='T05')assert.equal(p.poison.get(far).count,2);
+    p.now++;
+    p.poison.clear();
+    p.poison.set(far,{count:4,until:99});
+    spray(p,m.players,hits);
+    assert.equal(hits.at(-1)[2],base);
+  }
+});
+
 test('T05 leaves two stacks and detonates again after three sprays',()=>{
   const [m,p,q]=setup(36),hits=[];
   p.cards[1]='T05';
@@ -31,7 +48,7 @@ test('T06 spends one transfer on the first burst with neighbours, including the 
   for(const q of [alone,a,b])p.poison.set(q,{count:4,until:99});
   const hits=[];
   spray(p,m.players,hits);
-  assert.deepEqual(hits.map(h=>h[2]),[54,54,54]);
+  assert.deepEqual(hits.map(h=>h[2]),[54,41,41]);
   assert.deepEqual([edge,out,other].map(q=>p.poison.get(q)?.count),[2,undefined,undefined]);
 });
 
@@ -40,7 +57,7 @@ test('T06 transfers only to the two nearest enemies and a secondary burst cannot
   p.poison.set(a,{count:4,until:99});
   p.poison.set(first,{count:3,until:99});
   spray(p,m.players,hits);
-  assert.deepEqual(hits.map(h=>[h[1].id,h[2]]),[[a.id,54],[first.id,54]]);
+  assert.deepEqual(hits.map(h=>[h[1].id,h[2]]),[[a.id,54],[first.id,41]]);
   assert.deepEqual([a,first,second,third].map(q=>p.poison.get(q)?.count),[undefined,undefined,2,undefined]);
 });
 
