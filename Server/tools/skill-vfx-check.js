@@ -27,7 +27,7 @@ for(let age=0;age<=120;age++){
     caster.punch={x:1,y:0};
     punch(caster,m.players,[]);
   }
-  if([8,12,16,54,60,63,74,120].includes(age))samples.set(age,structuredClone({...m.snapshot(),spectators:0}));
+  if([8,12,16,23,24,30,40,54,60,63,74,120].includes(age))samples.set(age,structuredClone({...m.snapshot(),spectators:0}));
 }
 // Capture a real HU3 cast, including the first snapshot after landing.
 const blinkMatch=new Match();
@@ -287,6 +287,10 @@ try{
     assert.equal((await show(12,6)).rain,15);
     assert.equal((await show(16,6)).rain,19);
     await page.screenshot({path:dir+'/burst-'+screen+'.png'});
+    assert.equal((await show(23,4)).fan,27);
+    assert.equal((await show(24,4)).fan,28);
+    assert.equal((await show(30,4)).fan,36);
+    assert.ok(!('fan' in await show(40,4)));
     assert.equal((await show(54)).fist,81);
     const finish=await show(60);
     assert.equal(finish.fist,90);
